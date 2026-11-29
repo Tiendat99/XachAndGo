@@ -14,6 +14,11 @@ Không cần Shizuku • Không cần PC sau khi ghép đôi • Bảo vệ Fail
 
 [English](README.md) | **Tiếng Việt**
 
+<br/>
+
+[![Tải APK](https://img.shields.io/badge/T%E1%BA%A3i%20APK-Latest%20Release-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Tiendat99/XachAndGo/releases/latest/download/XachAndGo.apk)
+[![Phiên bản](https://img.shields.io/github/v/release/Tiendat99/XachAndGo?style=for-the-badge&label=GitHub%20Release&color=0ea5e9)](https://github.com/Tiendat99/XachAndGo/releases/latest)
+
 </div>
 
 ---
@@ -121,7 +126,7 @@ Toàn bộ 15 driver profile được khai báo tại [`drivers/manifest.json`](
 
 ## Hướng dẫn sử dụng nhanh
 
-1. Tải file `Xach & Go.apk` mới nhất từ [GitHub Releases](https://github.com/Tiendat99/XachAndGo/releases) (hoặc artifact trong [Actions](https://github.com/Tiendat99/XachAndGo/actions)).
+1. Tải trực tiếp file APK hoàn chỉnh bằng nút **[Tải APK mới nhất](https://github.com/Tiendat99/XachAndGo/releases/latest/download/XachAndGo.apk)** ở đầu trang (hoặc xem mã kiểm tra SHA-256 tại [GitHub Releases](https://github.com/Tiendat99/XachAndGo/releases/latest)).
 2. Cài đặt lên điện thoại / máy tính bảng Android 10+ ra mắt từ 2020 trở lên (`first_api_level >= 29`).
 3. Ở tab **Kết nối**:
    - Kiểm tra thông tin máy và driver OEM đã nạp.

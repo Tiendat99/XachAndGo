@@ -14,6 +14,11 @@ No Shizuku • No PC after pairing • Fail-Closed Safety Gate • 1-Tap Snapsho
 
 **English** | [Tiếng Việt](README.vi.md)
 
+<br/>
+
+[![Download APK](https://img.shields.io/badge/Download-Latest%20APK-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Tiendat99/XachAndGo/releases/latest/download/XachAndGo.apk)
+[![All Releases](https://img.shields.io/github/v/release/Tiendat99/XachAndGo?style=for-the-badge&label=GitHub%20Release&color=0ea5e9)](https://github.com/Tiendat99/XachAndGo/releases/latest)
+
 </div>
 
 ---
@@ -121,7 +126,7 @@ All 15 driver profiles live in [`drivers/manifest.json`](drivers/manifest.json) 
 
 ## Quick Start (Users)
 
-1. Download the latest `Xach & Go.apk` from [GitHub Releases](https://github.com/Tiendat99/XachAndGo/releases) (or build artifacts in [Actions](https://github.com/Tiendat99/XachAndGo/actions)).
+1. Download the ready-to-install APK directly using the **[Download Latest APK](https://github.com/Tiendat99/XachAndGo/releases/latest/download/XachAndGo.apk)** button above (or pick a version + SHA-256 checksum from [GitHub Releases](https://github.com/Tiendat99/XachAndGo/releases/latest)).
 2. Install the APK on an Android 10+ device launched in 2020 or newer (`first_api_level >= 29`).
 3. On the **Connect** (`Kết nối`) tab:
    - Verify your detected device info and loaded OEM driver.
