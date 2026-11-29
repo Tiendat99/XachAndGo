@@ -1,0 +1,70 @@
+name: Android CI - Test & Build APK
+
+on:
+  push:
+    branches: [ main, master, develop ]
+  pull_request:
+    branches: [ main, master, develop ]
+  workflow_dispatch:
+
+jobs:
+  validate-and-build:
+    runs-on: ubuntu-latest
+    env:
+      DROIDTUNE_DRIVER_BASE_URL: ${{ vars.DRIVER_BASE_URL || format('https://raw.githubusercontent.com/{0}/{1}/drivers/', github.repository, github.ref_name) }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate OEM drivers & SHA-256 checksums
+        run: python3 scripts/validate_drivers.py
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-home-cache-cleanup: true
+
+      - name: Run unit, Robolectric & Compose tests + Lint
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest lintDebug --no-daemon -PDROIDTUNE_DRIVER_BASE_URL="$DROIDTUNE_DRIVER_BASE_URL"
+
+      - name: Build Debug, Release & AndroidTest APKs
+        run: |
+          ./gradlew assembleDebug assembleRelease assembleDebugAndroidTest --no-daemon -PDROIDTUNE_DRIVER_BASE_URL="$DROIDTUNE_DRIVER_BASE_URL"
+
+      - name: Verify APK size (< 50 MB) and signature
+        run: |
+          RELEASE_APK=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          DEBUG_APK=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          echo "Release APK: $RELEASE_APK"
+          echo "Debug APK: $DEBUG_APK"
+          SIZE_BYTES=$(stat -c%s "$RELEASE_APK")
+          SIZE_MB=$(awk "BEGIN {printf \"%.2f\", $SIZE_BYTES / (1024*1024)}")
+          echo "Release APK size: ${SIZE_MB} MB (${SIZE_BYTES} bytes)"
+          test "$SIZE_BYTES" -lt 52428800
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          "$APKSIGNER" verify --print-certs "$RELEASE_APK"
+          "$APKSIGNER" verify --print-certs "$DEBUG_APK"
+
+      - name: Upload test reports and APKs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xach-and-go-apks-and-reports
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/apk/androidTest/debug/*.apk
+            app/build/reports/tests/
+            app/build/reports/lint-results-debug.html

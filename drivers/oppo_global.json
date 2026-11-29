@@ -1,0 +1,17 @@
+{
+  "id": "oppo_global",
+  "brand": "OPPO / realme (ColorOS / realme UI Global)",
+  "gmsCapable": true,
+  "supportsLocaleForce": false,
+  "limitations": [
+    "Khuyen nghi bat Tu khoi chay + Pin khong han che cho Zalo/Messenger."
+  ],
+  "autostartComponent": "com.coloros.safecenter/com.coloros.safecenter.startupapp.StartupAppListActivity",
+  "protectedPackages": ["com.coloros.safecenter", "com.oplus.battery"],
+  "bloatware": [
+    {"pkg": "com.heytap.browser", "label": "HeyTap Browser", "removal": "Recommended", "desc": "Trinh duyet mac dinh"},
+    {"pkg": "com.facebook.services", "label": "Meta Services", "removal": "Recommended", "desc": "Dich vu chay ngam Meta"},
+    {"pkg": "com.facebook.system", "label": "Meta App Installer", "removal": "Recommended", "desc": "Trinh cai dat ngam Meta"},
+    {"pkg": "com.facebook.appmanager", "label": "Meta App Manager", "removal": "Recommended", "desc": "Trinh cap nhat ngam Meta"}
+  ]
+}

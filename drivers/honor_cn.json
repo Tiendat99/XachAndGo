@@ -1,0 +1,16 @@
+{
+  "id": "honor_cn",
+  "brand": "HONOR (MagicOS CN)",
+  "gmsCapable": true,
+  "supportsLocaleForce": true,
+  "limitations": [
+    "Can bat Dich vu Google trong Cai dat va whitelist pin thu cong."
+  ],
+  "autostartComponent": "com.hihonor.systemmanager/com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
+  "protectedPackages": ["com.hihonor.systemmanager", "com.hihonor.android.launcher"],
+  "bloatware": [
+    {"pkg": "com.hihonor.browser", "label": "HONOR Browser CN", "removal": "Recommended", "desc": "Trinh duyet noi dia TQ"},
+    {"pkg": "com.hihonor.appmarket", "label": "HONOR App Market CN", "removal": "Recommended", "desc": "Kho app noi dia TQ"},
+    {"pkg": "com.hihonor.wallet", "label": "HONOR Wallet CN", "removal": "Recommended", "desc": "Vi noi dia TQ"}
+  ]
+}

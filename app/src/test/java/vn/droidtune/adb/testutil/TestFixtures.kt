@@ -1,0 +1,134 @@
+package vn.droidtune.adb.testutil
+
+import vn.droidtune.adb.adb.AdbShellGateway
+import vn.droidtune.adb.adb.ShellResult
+import vn.droidtune.adb.core.BloatwareEntry
+import vn.droidtune.adb.core.DeviceInfo
+import vn.droidtune.adb.core.DriverLoadResult
+import vn.droidtune.adb.core.OemDriver
+import vn.droidtune.adb.core.OemDriverRepository
+import vn.droidtune.adb.core.RomRegion
+
+class FakeAdbShellGateway(
+    override var isSessionConnected: Boolean = true
+) : AdbShellGateway {
+
+    val executedCommands = mutableListOf<String>()
+    var pairShouldSucceed: Boolean = true
+    var connectShouldSucceed: Boolean = true
+    var handler: (String) -> ShellResult = { ShellResult(0, "") }
+
+    override suspend fun pairLocal(port: Int, pairingCode: String): Result<Boolean> {
+        executedCommands += "PAIR:$port:$pairingCode"
+        return if (pairShouldSucceed) {
+            Result.success(true)
+        } else {
+            Result.failure(IllegalStateException("Pair failed"))
+        }
+    }
+
+    override suspend fun connectLocal(port: Int?): Result<Boolean> {
+        executedCommands += "CONNECT:${port ?: "auto"}"
+        return if (connectShouldSucceed) {
+            isSessionConnected = true
+            Result.success(true)
+        } else {
+            isSessionConnected = false
+            Result.failure(IllegalStateException("Connect failed"))
+        }
+    }
+
+    override suspend fun exec(command: String): ShellResult {
+        if (!isSessionConnected) return ShellResult(-1, "", "Chưa kết nối Wireless ADB.")
+        executedCommands += command
+        return handler(command)
+    }
+
+    override suspend fun execBatch(commands: List<String>): ShellResult {
+        if (!isSessionConnected) return ShellResult(-1, "", "Chưa kết nối Wireless ADB.")
+        if (commands.isEmpty()) return ShellResult(0, "")
+        executedCommands.addAll(commands)
+        val joined = commands.joinToString(" && ")
+        return handler(joined)
+    }
+
+    override fun disconnectSession() {
+        isSessionConnected = false
+        executedCommands += "DISCONNECT"
+    }
+}
+
+class FakeDriverRepository(
+    var result: DriverLoadResult
+) : OemDriverRepository {
+    var requestedBaseUrls = mutableListOf<String>()
+
+    override suspend fun loadForDevice(device: DeviceInfo, baseUrl: String): DriverLoadResult {
+        requestedBaseUrls += baseUrl
+        return result
+    }
+}
+
+object TestFixtures {
+    fun device(
+        manufacturer: String = "Xiaomi",
+        brand: String = "Redmi",
+        model: String = "23127PN0CC",
+        sdkInt: Int = 34,
+        firstApiLevel: Int = 34,
+        romRegion: RomRegion = RomRegion.CN,
+        isTablet: Boolean = false,
+        hasGms: Boolean = true,
+        isGmsSystemApp: Boolean = false
+    ) = DeviceInfo(
+        manufacturer = manufacturer,
+        brand = brand,
+        model = model,
+        sdkInt = sdkInt,
+        firstApiLevel = firstApiLevel,
+        romRegion = romRegion,
+        isTablet = isTablet,
+        hasGms = hasGms,
+        isGmsSystemApp = isGmsSystemApp
+    )
+
+    fun xiaomiCnDriver() = OemDriver(
+        id = "xiaomi_cn",
+        brand = "Xiaomi / Redmi (HyperOS CN)",
+        gmsCapable = true,
+        supportsLocaleForce = true,
+        limitations = listOf("Thong bao GMS dat ~90-95%"),
+        autostartComponent = "com.miui.securitycenter/com.miui.permcenter.autostart.AutoStartManagementActivity",
+        protectedPackages = setOf("com.miui.securitycenter", "com.miui.home", "com.xiaomi.xmsf"),
+        bloatware = listOf(
+            BloatwareEntry("com.miui.analytics", "MIUI Analytics", "Recommended", "Telemetry"),
+            BloatwareEntry("com.xiaomi.joyose", "Joyose", "Advanced", "Game tuner")
+        )
+    )
+
+    fun samsungGlobalDriver() = OemDriver(
+        id = "samsung_global",
+        brand = "Samsung (One UI Global / VN)",
+        gmsCapable = true,
+        supportsLocaleForce = false,
+        limitations = listOf("May chinh hang da co san GMS"),
+        autostartComponent = "com.samsung.android.lool/com.samsung.android.sm.ui.battery.BatteryActivity",
+        protectedPackages = setOf("com.sec.android.app.launcher", "com.samsung.android.lool"),
+        bloatware = listOf(
+            BloatwareEntry("com.samsung.android.app.tips", "Samsung Tips", "Recommended", "Tips")
+        )
+    )
+
+    fun huaweiCnDriver() = OemDriver(
+        id = "huawei_cn",
+        brand = "Huawei (HarmonyOS / EMUI)",
+        gmsCapable = false,
+        supportsLocaleForce = false,
+        limitations = listOf("KHONG co khung GMS goc"),
+        autostartComponent = "com.huawei.systemmanager/com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
+        protectedPackages = setOf("com.huawei.systemmanager", "com.huawei.android.launcher"),
+        bloatware = listOf(
+            BloatwareEntry("com.huawei.browser", "Huawei Browser", "Recommended", "Browser")
+        )
+    )
+}

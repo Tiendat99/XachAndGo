@@ -1,0 +1,171 @@
+package vn.droidtune.adb.core
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import vn.droidtune.adb.testutil.TestFixtures
+import java.io.File
+import java.security.MessageDigest
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class GitHubDriverLoaderTest {
+
+    private lateinit var context: Context
+    private lateinit var cacheDir: File
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        cacheDir = File(context.filesDir, "drivers")
+        cacheDir.deleteRecursively()
+        cacheDir.mkdirs()
+    }
+
+    private fun sha256(text: String): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(text.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+
+    private fun sampleDriverJson(id: String, brand: String) = """
+        {
+          "id": "$id",
+          "brand": "$brand",
+          "gmsCapable": true,
+          "supportsLocaleForce": true,
+          "limitations": ["Note"],
+          "autostartComponent": "com.example/.Auto",
+          "protectedPackages": ["com.example.core"],
+          "bloatware": [
+            {"pkg": "com.example.ads", "label": "Ads", "removal": "Recommended", "desc": "Ad"}
+          ]
+        }
+    """.trimIndent()
+
+    @Test
+    fun `fetches only manifest and single matched driver and verifies SHA-256`() = runBlocking {
+        val oppoDriver = sampleDriverJson("oppo_cn", "OPPO / OnePlus / realme (ColorOS CN)")
+        val oppoSha = sha256(oppoDriver)
+        val manifest = """
+            {
+              "schemaVersion": 1,
+              "minFirstApiLevel": 29,
+              "drivers": [
+                {"id": "oppo_cn", "region": "CN", "file": "oppo_cn.json", "manufacturers": ["oppo", "oneplus", "realme"], "sha256": "$oppoSha"},
+                {"id": "generic_global", "region": "GLOBAL", "file": "generic_global.json", "manufacturers": ["nokia"], "sha256": "unused"}
+              ]
+            }
+        """.trimIndent()
+
+        val requested = mutableListOf<String>()
+        val loader = GitHubDriverLoader(context) { url ->
+            requested += url
+            when {
+                url.endsWith("manifest.json") -> manifest
+                url.endsWith("oppo_cn.json") -> oppoDriver
+                else -> null
+            }
+        }
+
+        val onePlus = TestFixtures.device(manufacturer = "OnePlus", brand = "OnePlus", romRegion = RomRegion.CN)
+        val result = loader.loadForDevice(onePlus, "https://example.test/drivers/")
+
+        assertTrue(result is DriverLoadResult.Success)
+        val loaded = (result as DriverLoadResult.Success).driver
+        assertEquals("oppo_cn", loaded.id)
+        assertFalse(loaded.fromCache)
+        assertEquals(
+            listOf("https://example.test/drivers/manifest.json", "https://example.test/drivers/oppo_cn.json"),
+            requested
+        )
+        assertTrue(File(cacheDir, "oppo_cn.json").exists())
+        assertTrue(File(cacheDir, "manifest.json").exists())
+    }
+
+    @Test
+    fun `rejects driver when SHA-256 does not match manifest (fail-closed)`() = runBlocking {
+        val driver = sampleDriverJson("xiaomi_cn", "Xiaomi CN")
+        val manifest = """
+            {
+              "schemaVersion": 1,
+              "drivers": [
+                {"id": "xiaomi_cn", "region": "CN", "file": "xiaomi_cn.json", "manufacturers": ["xiaomi"], "sha256": "0000deadbeef"}
+              ]
+            }
+        """.trimIndent()
+
+        val loader = GitHubDriverLoader(context) { url ->
+            if (url.endsWith("manifest.json")) manifest else driver
+        }
+
+        val result = loader.loadForDevice(TestFixtures.device(), "https://example.test/drivers/")
+        assertTrue(result is DriverLoadResult.Error)
+        assertTrue((result as DriverLoadResult.Error).message.contains("SHA-256"))
+    }
+
+    @Test
+    fun `offline fallback resolves brand aliases using cached manifest and driver`() = runBlocking {
+        val oppoDriver = sampleDriverJson("oppo_cn", "OPPO / OnePlus / realme (ColorOS CN)")
+        val oppoSha = sha256(oppoDriver)
+        val manifest = """
+            {
+              "schemaVersion": 1,
+              "drivers": [
+                {"id": "oppo_cn", "region": "CN", "file": "oppo_cn.json", "manufacturers": ["oppo", "oneplus", "realme"], "sha256": "$oppoSha"}
+              ]
+            }
+        """.trimIndent()
+
+        val onlineLoader = GitHubDriverLoader(context) { url ->
+            if (url.endsWith("manifest.json")) manifest else oppoDriver
+        }
+        val onePlus = TestFixtures.device(manufacturer = "OnePlus", brand = "OnePlus", romRegion = RomRegion.CN)
+        assertTrue(onlineLoader.loadForDevice(onePlus, "https://example.test/drivers/") is DriverLoadResult.Success)
+
+        val offlineLoader = GitHubDriverLoader(context) { null }
+        val cachedResult = offlineLoader.loadForDevice(onePlus, "https://example.test/drivers/")
+        assertTrue(cachedResult is DriverLoadResult.Success)
+        val cachedDriver = (cachedResult as DriverLoadResult.Success).driver
+        assertEquals("oppo_cn", cachedDriver.id)
+        assertTrue(cachedDriver.fromCache)
+    }
+
+    @Test
+    fun `rejects tampered cached driver when manifest specifies valid hash`() = runBlocking {
+        val tampered = sampleDriverJson("xiaomi_cn", "Tampered")
+        File(cacheDir, "xiaomi_cn.json").writeText(tampered)
+        val manifest = """
+            {
+              "schemaVersion": 1,
+              "drivers": [
+                {"id": "xiaomi_cn", "region": "CN", "file": "xiaomi_cn.json", "manufacturers": ["xiaomi"], "sha256": "ffffffffffffffff"}
+              ]
+            }
+        """.trimIndent()
+
+        val loader = GitHubDriverLoader(context) { url ->
+            if (url.endsWith("manifest.json")) manifest else null
+        }
+        val res = loader.loadForDevice(TestFixtures.device(), "https://example.test/drivers/")
+        assertTrue(res is DriverLoadResult.Error)
+        assertTrue((res as DriverLoadResult.Error).message.contains("SHA-256"))
+    }
+
+    @Test
+    fun `returns clear error on unconfigured placeholder URL without cache`() = runBlocking {
+        val loader = GitHubDriverLoader(context) { error("Must not hit network") }
+        val res = loader.loadForDevice(
+            TestFixtures.device(),
+            "https://raw.githubusercontent.com/YOUR_GITHUB_USER/YOUR_REPO/main/drivers/"
+        )
+        assertTrue(res is DriverLoadResult.Error)
+    }
+}

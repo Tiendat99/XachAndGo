@@ -1,0 +1,24 @@
+{
+  "id": "oppo_cn",
+  "brand": "OPPO / OnePlus / realme (ColorOS CN)",
+  "gmsCapable": true,
+  "supportsLocaleForce": true,
+  "limitations": [
+    "Region Lock nghe goi tren mot so dong BBK noi dia KHONG the mo bang ADB.",
+    "Can bat Cho phep hoat dong nen + Tu khoi chay trong Pin de thong bao no nhanh."
+  ],
+  "autostartComponent": "com.coloros.safecenter/com.coloros.safecenter.startupapp.StartupAppListActivity",
+  "protectedPackages": [
+    "com.coloros.safecenter",
+    "com.oplus.battery",
+    "com.android.launcher"
+  ],
+  "bloatware": [
+    {"pkg": "com.heytap.browser", "label": "HeyTap Browser CN", "removal": "Recommended", "desc": "Trinh duyet noi dia day tin tuc tieng Trung"},
+    {"pkg": "com.heytap.market", "label": "HeyTap App Market", "removal": "Recommended", "desc": "Kho ung dung noi dia TQ"},
+    {"pkg": "com.heytap.yoli", "label": "HeyTap Video", "removal": "Recommended", "desc": "App video noi dia TQ"},
+    {"pkg": "com.nearme.gamecenter", "label": "OPPO Game Center", "removal": "Recommended", "desc": "Trung tam game noi dia"},
+    {"pkg": "com.finshell.wallet", "label": "FinShell Wallet", "removal": "Recommended", "desc": "Vi dien tu noi dia"},
+    {"pkg": "com.oplus.ads", "label": "Oplus Ads", "removal": "Recommended", "desc": "Dich vu quang cao he thong"}
+  ]
+}

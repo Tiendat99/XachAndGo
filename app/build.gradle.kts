@@ -1,0 +1,178 @@
+import com.android.build.gradle.internal.api.BaseVariantOutputImpl
+import java.util.Properties
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+val driverBaseUrl = (project.findProperty("DROIDTUNE_DRIVER_BASE_URL") as String?)
+    ?.takeIf { it.isNotBlank() }
+    ?: System.getenv("DROIDTUNE_DRIVER_BASE_URL")?.takeIf { it.isNotBlank() }
+    ?: "https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/"
+
+val keystorePropsFile = rootProject.file("keystore.properties")
+val keystoreProps = Properties().apply {
+    if (keystorePropsFile.exists()) {
+        keystorePropsFile.inputStream().use { load(it) }
+    }
+}
+val envKeystorePath = System.getenv("DROIDTUNE_KEYSTORE_PATH")
+val localTestKeystore = rootProject.file("keystore/local-release-test.jks")
+val resolvedStoreFile = when {
+    keystoreProps.getProperty("storeFile")?.isNotBlank() == true ->
+        rootProject.file(keystoreProps.getProperty("storeFile"))
+    !envKeystorePath.isNullOrBlank() ->
+        file(envKeystorePath)
+    localTestKeystore.exists() ->
+        localTestKeystore
+    else -> null
+}
+val isUsingLocalTestKeystore = resolvedStoreFile == localTestKeystore && localTestKeystore.exists()
+
+android {
+    namespace = "vn.droidtune.adb"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "vn.droidtune.adb"
+        minSdk = 29
+        targetSdk = 35
+        versionCode = 1
+        versionName = "1.0.0-lean"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // Configure your GitHub raw driver repository URL via -PDROIDTUNE_DRIVER_BASE_URL=... or here
+        buildConfigField(
+            "String",
+            "DRIVER_BASE_URL",
+            "\"$driverBaseUrl\""
+        )
+    }
+
+    signingConfigs {
+        if (resolvedStoreFile != null && resolvedStoreFile.exists()) {
+            create("release") {
+                storeFile = resolvedStoreFile
+                storePassword = keystoreProps.getProperty("storePassword")
+                    ?: System.getenv("DROIDTUNE_KEYSTORE_PASSWORD")
+                    ?: if (isUsingLocalTestKeystore) "droidtune-local-test" else ""
+                keyAlias = keystoreProps.getProperty("keyAlias")
+                    ?: System.getenv("DROIDTUNE_KEY_ALIAS")
+                    ?: if (isUsingLocalTestKeystore) "droidtune-test" else ""
+                keyPassword = keystoreProps.getProperty("keyPassword")
+                    ?: System.getenv("DROIDTUNE_KEY_PASSWORD")
+                    ?: if (isUsingLocalTestKeystore) "droidtune-local-test" else ""
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            signingConfig = if (resolvedStoreFile != null && resolvedStoreFile.exists()) {
+                signingConfigs.getByName("release")
+            } else {
+                logger.warn("DroidTuneVN: No release keystore configured; signing release APK with debug key for testing.")
+                signingConfigs.getByName("debug")
+            }
+        }
+        debug {
+            isMinifyEnabled = false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.isReturnDefaultValues = true
+    }
+
+    lint {
+        abortOnError = true
+        checkReleaseBuilds = true
+        warningsAsErrors = false
+    }
+
+    applicationVariants.all {
+        val variantName = name
+        outputs.all {
+            val out = this as BaseVariantOutputImpl
+            out.outputFileName = if (variantName == "release") {
+                "Xach & Go.apk"
+            } else {
+                "Xach & Go-$variantName.apk"
+            }
+        }
+    }
+
+    packaging {
+        resources {
+            excludes += setOf(
+                "/META-INF/{AL2.0,LGPL2.1}",
+                "META-INF/DEPENDENCIES",
+                "META-INF/LICENSE*",
+                "META-INF/NOTICE*"
+            )
+        }
+    }
+}
+
+dependencies {
+    implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+
+    implementation(platform("androidx.compose:compose-bom:2024.11.00"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation("androidx.compose.material3:material3")
+
+    // Standalone Wireless ADB (No Shizuku required)
+    implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
+    implementation("org.conscrypt:conscrypt-android:2.5.3")
+
+    // JVM & Robolectric Testing
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("org.conscrypt:conscrypt-openjdk-uber:2.5.2")
+    testImplementation("androidx.test:core-ktx:1.6.1")
+    testImplementation("androidx.test.ext:junit-ktx:1.2.1")
+    testImplementation(platform("androidx.compose:compose-bom:2024.11.00"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+
+    debugImplementation("androidx.compose.ui:ui-tooling")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+
+    // Android Instrumented Testing (Device / Emulator)
+    androidTestImplementation(platform("androidx.compose:compose-bom:2024.11.00"))
+    androidTestImplementation("androidx.test.ext:junit-ktx:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:rules:1.6.1")
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+}
+
+configurations.matching { it.name.contains("UnitTest", ignoreCase = true) }.configureEach {
+    exclude(group = "org.conscrypt", module = "conscrypt-android")
+}

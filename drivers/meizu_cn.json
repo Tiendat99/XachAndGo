@@ -1,0 +1,15 @@
+{
+  "id": "meizu_cn",
+  "brand": "Meizu (Flyme OS CN)",
+  "gmsCapable": true,
+  "supportsLocaleForce": true,
+  "limitations": [
+    "Flyme CN quan ly nen kha chat: can mo khoa chay nen trong Security."
+  ],
+  "autostartComponent": "",
+  "protectedPackages": ["com.meizu.flyme.launcher"],
+  "bloatware": [
+    {"pkg": "com.meizu.mstore", "label": "Meizu App Store CN", "removal": "Recommended", "desc": "Kho app noi dia TQ"},
+    {"pkg": "com.android.browser", "label": "Meizu Browser CN", "removal": "Recommended", "desc": "Trinh duyet noi dia TQ"}
+  ]
+}

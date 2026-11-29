@@ -1,0 +1,22 @@
+{
+  "id": "samsung_kr_us",
+  "brand": "Samsung Xach Tay (Han / My / Nhat)",
+  "gmsCapable": true,
+  "supportsLocaleForce": false,
+  "limitations": [
+    "Cac app nha mang Han/My co the tat an toan bang disable-user."
+  ],
+  "autostartComponent": "com.samsung.android.lool/com.samsung.android.sm.ui.battery.BatteryActivity",
+  "protectedPackages": [
+    "com.sec.android.app.launcher",
+    "com.samsung.android.lool"
+  ],
+  "bloatware": [
+    {"pkg": "com.skt.prod.dialer", "label": "T Phone (SKT)", "removal": "Recommended", "desc": "App goi dien nha mang SKT Han Quoc"},
+    {"pkg": "com.kt.olleh.store", "label": "ONE Store (KT)", "removal": "Recommended", "desc": "Kho app nha mang KT Han Quoc"},
+    {"pkg": "com.lguplus.appstore", "label": "U+ Store (LGU+)", "removal": "Recommended", "desc": "Kho app nha mang LGU+ Han Quoc"},
+    {"pkg": "com.vzw.hss.myverizon", "label": "My Verizon", "removal": "Recommended", "desc": "App nha mang Verizon My"},
+    {"pkg": "com.att.myWireless", "label": "myAT&T", "removal": "Recommended", "desc": "App nha mang AT&T My"},
+    {"pkg": "com.facebook.services", "label": "Meta Services", "removal": "Recommended", "desc": "Dich vu chay ngam Meta"}
+  ]
+}

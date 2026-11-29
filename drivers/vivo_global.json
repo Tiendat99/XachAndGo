@@ -1,0 +1,16 @@
+{
+  "id": "vivo_global",
+  "brand": "vivo (Funtouch OS Global)",
+  "gmsCapable": true,
+  "supportsLocaleForce": false,
+  "limitations": [
+    "Funtouch OS quan ly nen kha chat: nen whitelist Doze + AppOps cho app nhan tin."
+  ],
+  "autostartComponent": "com.iqoo.secure/com.iqoo.secure.ui.phoneoptimize.BgStartUpManagerActivity",
+  "protectedPackages": ["com.iqoo.secure", "com.bbk.launcher2"],
+  "bloatware": [
+    {"pkg": "com.vivo.browser", "label": "vivo Browser", "removal": "Recommended", "desc": "Trinh duyet mac dinh vivo"},
+    {"pkg": "com.facebook.services", "label": "Meta Services", "removal": "Recommended", "desc": "Dich vu chay ngam Meta"},
+    {"pkg": "com.facebook.system", "label": "Meta App Installer", "removal": "Recommended", "desc": "Trinh cai dat ngam Meta"}
+  ]
+}

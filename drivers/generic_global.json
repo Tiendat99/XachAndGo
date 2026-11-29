@@ -1,0 +1,18 @@
+{
+  "id": "generic_global",
+  "brand": "Global Standard (Xiaomi/OPPO/Pixel/Nokia/TECNO/Infinix/HONOR)",
+  "gmsCapable": true,
+  "supportsLocaleForce": false,
+  "limitations": [
+    "Ap dung cac toi uu chuan AOSP: Doze whitelist, Private DNS, ART Dexopt va dong bang app."
+  ],
+  "autostartComponent": "",
+  "protectedPackages": [],
+  "bloatware": [
+    {"pkg": "com.facebook.services", "label": "Meta Services", "removal": "Recommended", "desc": "Dich vu chay ngam Meta"},
+    {"pkg": "com.facebook.system", "label": "Meta App Installer", "removal": "Recommended", "desc": "Trinh cai dat ngam Meta"},
+    {"pkg": "com.facebook.appmanager", "label": "Meta App Manager", "removal": "Recommended", "desc": "Trinh cap nhat ngam Meta"},
+    {"pkg": "com.google.android.apps.tachyon", "label": "Google Meet (Legacy Duo)", "removal": "Recommended", "desc": "Co the tat neu khong dung"},
+    {"pkg": "com.google.android.videos", "label": "Google TV", "removal": "Recommended", "desc": "App phim mac dinh it dung tai VN"}
+  ]
+}

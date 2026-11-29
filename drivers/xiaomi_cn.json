@@ -1,0 +1,28 @@
+{
+  "id": "xiaomi_cn",
+  "brand": "Xiaomi / Redmi (HyperOS CN)",
+  "gmsCapable": true,
+  "supportsLocaleForce": true,
+  "limitations": [
+    "Khong co Android Auto / Circle to Search neu ROM khong tich hop san.",
+    "Thong bao GMS dat ~90-95% (can bat them Autostart + Pin khong han che trong Cai dat)."
+  ],
+  "autostartComponent": "com.miui.securitycenter/com.miui.permcenter.autostart.AutoStartManagementActivity",
+  "protectedPackages": [
+    "com.miui.securitycenter",
+    "com.miui.home",
+    "com.xiaomi.xmsf"
+  ],
+  "bloatware": [
+    {"pkg": "com.miui.analytics", "label": "MIUI Analytics", "removal": "Recommended", "desc": "Telemetry & quang cao he thong"},
+    {"pkg": "com.miui.msa.global", "label": "MSA Ad Service", "removal": "Recommended", "desc": "Dich vu hien thi quang cao MIUI"},
+    {"pkg": "com.xiaomi.ab", "label": "Xiaomi A/B Testing", "removal": "Recommended", "desc": "Thu nghiem tinh nang & thu thap du lieu"},
+    {"pkg": "com.xiaomi.joyose", "label": "Joyose", "removal": "Advanced", "desc": "Luu y: Co the anh huong gioi han xung game tren mot so may"},
+    {"pkg": "com.miui.systemAdSolution", "label": "System Ad Solution", "removal": "Recommended", "desc": "Dich vu quang cao noi dia TQ"},
+    {"pkg": "com.android.browser", "label": "Mi Browser CN", "removal": "Recommended", "desc": "Trinh duyet noi dia hay day tin tuc tieng Trung"},
+    {"pkg": "com.miui.player", "label": "Mi Music CN", "removal": "Recommended", "desc": "App nhac noi dia TQ"},
+    {"pkg": "com.miui.video", "label": "Mi Video CN", "removal": "Recommended", "desc": "App video noi dia TQ"},
+    {"pkg": "com.xiaomi.shop", "label": "Mi Store CN", "removal": "Recommended", "desc": "Cua hang mua sam noi dia TQ"},
+    {"pkg": "com.mipay.wallet", "label": "Mi Wallet CN", "removal": "Recommended", "desc": "Vi dien tu noi dia TQ"}
+  ]
+}

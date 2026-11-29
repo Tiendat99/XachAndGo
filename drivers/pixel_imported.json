@@ -1,0 +1,16 @@
+{
+  "id": "pixel_imported",
+  "brand": "Google Pixel (US / JP)",
+  "gmsCapable": true,
+  "supportsLocaleForce": false,
+  "limitations": [
+    "Pixel ban Nhat khong the tat am chup anh chi bang ADB thuong neu bi khoa o muc he thong.",
+    "5G/VoLTE tai VN co the can kich hoat qua IMS/Pixel IMS (Shizuku)."
+  ],
+  "autostartComponent": "",
+  "protectedPackages": ["com.google.android.apps.nexuslauncher"],
+  "bloatware": [
+    {"pkg": "com.google.android.apps.tips", "label": "Pixel Tips", "removal": "Recommended", "desc": "Meo su dung Pixel"},
+    {"pkg": "com.google.android.videos", "label": "Google TV", "removal": "Recommended", "desc": "App phim it dung tai VN"}
+  ]
+}

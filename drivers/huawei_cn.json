@@ -1,0 +1,21 @@
+{
+  "id": "huawei_cn",
+  "brand": "Huawei (HarmonyOS / EMUI)",
+  "gmsCapable": false,
+  "supportsLocaleForce": false,
+  "limitations": [
+    "KHONG co khung GMS goc: ADB khong the cai CH Play truc tiep (can dung MicroG hoac GBox).",
+    "Chi cho phep don bloatware an toan va toi uu pin/ART."
+  ],
+  "autostartComponent": "com.huawei.systemmanager/com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
+  "protectedPackages": [
+    "com.huawei.systemmanager",
+    "com.huawei.android.launcher"
+  ],
+  "bloatware": [
+    {"pkg": "com.huawei.browser", "label": "Huawei Browser", "removal": "Recommended", "desc": "Trinh duyet mac dinh Huawei"},
+    {"pkg": "com.huawei.himovie", "label": "Huawei Video", "removal": "Recommended", "desc": "App xem phim Huawei"},
+    {"pkg": "com.huawei.music", "label": "Huawei Music", "removal": "Recommended", "desc": "App nghe nhac Huawei"},
+    {"pkg": "com.huawei.wallet", "label": "Huawei Wallet", "removal": "Recommended", "desc": "Vi Huawei"}
+  ]
+}

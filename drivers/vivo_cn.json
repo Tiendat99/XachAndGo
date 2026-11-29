@@ -1,0 +1,21 @@
+{
+  "id": "vivo_cn",
+  "brand": "vivo / iQOO (OriginOS CN)",
+  "gmsCapable": true,
+  "supportsLocaleForce": true,
+  "limitations": [
+    "OriginOS quan ly RAM/nen rat gat: can bat Cho phep chay nen cao trong iManager."
+  ],
+  "autostartComponent": "com.iqoo.secure/com.iqoo.secure.ui.phoneoptimize.BgStartUpManagerActivity",
+  "protectedPackages": [
+    "com.iqoo.secure",
+    "com.bbk.launcher2"
+  ],
+  "bloatware": [
+    {"pkg": "com.vivo.browser", "label": "vivo Browser CN", "removal": "Recommended", "desc": "Trinh duyet noi dia day thong bao tieng Trung"},
+    {"pkg": "com.bbk.appstore", "label": "vivo App Store CN", "removal": "Recommended", "desc": "Kho ung dung noi dia TQ"},
+    {"pkg": "com.vivo.game", "label": "vivo Game Center", "removal": "Recommended", "desc": "Trung tam game noi dia"},
+    {"pkg": "com.vivo.wallet", "label": "vivo Wallet CN", "removal": "Recommended", "desc": "Vi dien tu noi dia"},
+    {"pkg": "com.vivo.ad", "label": "vivo Ad Service", "removal": "Recommended", "desc": "Dich vu quang cao he thong"}
+  ]
+}
