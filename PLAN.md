@@ -1,61 +1,72 @@
-# Plan: DroidTune VN — Lean Standalone ADB Optimizer APK
+# Architecture & Implementation Plan — Xach & Go (`vn.droidtune.adb`)
 
-Mục tiêu: Xây dựng ứng dụng Android (`.apk`) **siêu nhẹ (< 50 MB, mục tiêu ~5–12 MB khi release)**, **KHÔNG cần cài Shizuku**, **chỉ tải APK và chạy**, ưu tiên **tính năng và an toàn tuyệt đối (Fail-Closed Safety)** cho **Điện thoại & Máy tính bảng Android (>= 2020)** tại **Việt Nam** (Top 10 hãng chính hãng + Top 10 hãng/dòng xách tay).
+> **Status:** Core standalone Wireless ADB client, 15 OEM driver profiles, Fail-Closed `SafetyGate`, 1-tap `SnapshotManager`, Compose Material 3 Phone/Tablet UI, unit/Robolectric/Compose test suite, and GitHub Actions CI/CD pipelines are implemented. Open-source optimization PRs are welcome via [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
----
-
-## 1. Kiến trúc Standalone ADB (Không cần Shizuku, không cần PC)
-
-Thay vì phụ thuộc app Shizuku trung gian, ứng dụng tích hợp thẳng **Built-in Wireless ADB Client** (`com.github.MuntashirAkon:libadb-android:3.1.1` + `org.conscrypt:conscrypt-android:2.5.3`):
-- **Ghép đôi 1 lần (Android 11+ Wireless Debugging)**: Người dùng bật *Gỡ lỗi không dây (Wireless Debugging)*, nhập mã ghép đôi 6 số + cổng ngay trong app (`AdbConnectionManager.pair`), app tự lưu cặp khóa RSA/X.509 nội bộ.
-- **Tự động kết nối (`autoConnect` / `connectTls`)**: Tự dò mDNS (`_adb-tls-connect._tcp`) trên `127.0.0.1` để kết nối trực tiếp vào `adbd` cục bộ và mở shell stream (`openStream("shell:")`) thực thi lệnh quyền `shell` (UID 2000).
-- **Lean APK (< 50 MB)**: Không nhúng database bloatware khổng lồ vào APK, bật **R8 Full Mode** (`isMinifyEnabled = true`, `isShrinkResources = true`), không dùng thư viện nặng (chỉ dùng `HttpURLConnection` chuẩn của Android để tải Driver JSON).
+**Goal:** Deliver a lean Android application (`< 50 MB` hard cap; ~5–12 MB release target with R8 Full Mode) that runs **without Shizuku** and **without a PC after initial Wireless Debugging pairing**, prioritizing **Fail-Closed Safety** and **1-tap Snapshot Rollback** for Android phones and tablets launched from 2020 onward (`first_api_level >= 29`, Android 10+).
 
 ---
 
-## 2. Quy trình "Check trước – Tải đúng Driver trên GitHub – An toàn mới cho Apply"
+## 1. Standalone Wireless ADB Architecture
 
-1. **Inspect trước (`DeviceInspector`)**:
-   - Đọc `Build.MANUFACTURER`, `Build.MODEL`, `Build.DEVICE`, `Build.VERSION.SDK_INT`, `ro.product.first_api_level`, vùng ROM (`CN / Global / KR / US / JP`), loại thiết bị (`Phone / Tablet`), và trạng thái GMS.
-   - **Kiểm tra đời máy >= 2020**: Xác thực `first_api_level >= 29` (Android 10+ / máy ra mắt từ 2020 trở lên). Máy `< 2020` bị khóa các thao tác can thiệp sâu (chỉ cho phép chế độ xem).
-2. **Tải đúng 1 Driver từ GitHub (`GitHubDriverLoader`)**:
-   - Đọc `drivers/manifest.json` từ GitHub Raw → khớp đúng `driverId` theo hãng + vùng ROM → chỉ tải **1 file `drivers/<driverId>.json`** duy nhất.
-   - Xác thực **SHA-256 checksum** (nếu manifest cung cấp) + lưu cache offline tại `filesDir/drivers/`.
+Instead of depending on Shizuku as an external middleware service, **Xach & Go** embeds a built-in Wireless ADB client powered by `com.github.MuntashirAkon:libadb-android:3.1.1` and `org.conscrypt:conscrypt-android:2.5.3`:
+
+- **One-time on-device pairing (Android 11+ Wireless Debugging)**: Users enable *Wireless Debugging*, enter the 6-digit pairing code and port in the app (`LocalAdbManager.pairLocal`), and persist a locally generated RSA-2048 keypair plus minimal X.509 v3 certificate inside app-private storage (`filesDir`).
+- **Automatic mDNS reconnection (`connectLocal` / `autoConnect`)**: Discovers `_adb-tls-connect._tcp` on `127.0.0.1` to connect directly to local `adbd` and execute `shell:` streams (`sh -c ...` with exit-code wrapping).
+- **Lean APK footprint (< 50 MB)**: No bundled bloatware database inside the APK; relies on R8 Full Mode (`isMinifyEnabled = true`, `isShrinkResources = true`) and Android's standard `HttpURLConnection` + `org.json` for on-demand driver fetching.
+
+---
+
+## 2. "Inspect First -> Fetch Single Driver -> Fail-Closed Apply" Flow
+
+1. **Inspect First (`DeviceInspector`)**:
+   - Reads `Build.MANUFACTURER`, `Build.BRAND`, `Build.MODEL`, `Build.VERSION.SDK_INT`, `ro.product.first_api_level`, ROM region (`CN` / `GLOBAL` / `CARRIER`), device form factor (`smallestScreenWidthDp >= 600` for Tablet vs. Phone), and GMS installation/system status.
+   - **2020+ Device Gate**: Enforces `firstApiLevel >= 29 && sdkInt >= 29`. Pre-2020 devices are locked to read-only inspection.
+2. **Fetch Only the Matched Driver (`GitHubDriverLoader`)**:
+   - Downloads `drivers/manifest.json` from `BuildConfig.DRIVER_BASE_URL` (defaulting to `https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/`).
+   - Matches exactly one `<driverId>.json` profile for the device's OEM + ROM region, validates its **SHA-256** checksum, and caches it under `filesDir/drivers/` for offline reuse.
 3. **Fail-Closed Safety Gate (`SafetyGate`)**:
-   - Chưa kết nối ADB → Khóa Apply.
-   - Máy `< 2020` hoặc không tải được Driver / sai checksum → Khóa Debloat & Tweaks đặc thù hãng.
-   - Không có GMS (như Huawei nội địa) → Khóa module sửa thông báo GMS.
-   - Lưu **Snapshot** trạng thái cũ thất bại → Hủy Apply ngay lập tức.
-   - Gói hệ thống lõi (`android`, `systemui`, `settings`, `phone`, `gms`...) hoặc gói mức `Expert`/`Unsafe` → **Khóa cứng**, không cho disable/uninstall.
+   - Blocks all apply operations if Wireless ADB is disconnected or `first_api_level < 29`.
+   - Locks debloat & freeze actions if no verified driver is loaded.
+   - Blocks GMS notification fixes on non-GMS devices (e.g., Huawei CN) and locale forcing (`vi-VN`) when `supportsLocaleForce == false`.
+   - Hard-blocks `ProtectedPackages.CORE_SYSTEM`, driver-level `protectedPackages`, and non-`Recommended` debloat tiers (`Advanced`, `Expert`, `Unsafe`).
+   - Aborts any mutation if `SnapshotManager.record()` fails, and cleans up the snapshot if the ADB shell command returns an error or `SecurityException`.
 
 ---
 
-## 3. Cấu trúc thư mục Project (`e:\Android`)
+## 3. Repository Layout
 
-- `drivers/`: Chứa `manifest.json` + các file driver JSON cho Top 10 chính hãng & Top 10 xách tay tại VN (sẵn sàng push lên GitHub).
-- `app/`: Source code Kotlin + Jetpack Compose (Material 3):
-  - `adb/`: `LocalAdbManager` (`AbsAdbConnectionManager`), `AdbShellExecutor` (batching & timeout).
-  - `core/`: `DeviceInspector`, `GitHubDriverLoader`, `SafetyGate`, `SnapshotManager`, `ProtectedPackages`.
-  - `features/`: `NotificationFixer`, `SafeDebloater` (kèm `AppFreezer`), `SystemTweaks` (Locale `vi-VN`, Animation, Private DNS, Banking toggle), `ArtOptimizer`.
-  - `ui/`: Giao diện Lean Material 3 hỗ trợ cả Phone & Tablet.
+- `drivers/`: `manifest.json` + 15 OEM driver JSON files covering Top 10 official Global/VN brands and Top 10 imported CN/Carrier devices.
+- `app/`: Kotlin + Jetpack Compose (Material 3) application (`vn.droidtune.adb`):
+  - `adb/`: `LocalAdbManager`, `AdbShellGateway`, `MinimalX509`.
+  - `core/`: `DeviceInspector`, `GitHubDriverLoader`, `SafetyGate`, `ProtectedPackages`, `SnapshotManager`.
+  - `features/`: `OptimizationEngine` (GMS/App notification fix, Safe Debloat + App Freezer, Private DNS, Animation Scale `0.5x`, `vi-VN` Locale Force, ART `bg-dexopt-job`, Banking ADB Hide, and Rollback).
+  - `ui/`: `MainActivity`, `MainViewModel`, adaptive `NavigationBar` (Phone) / `NavigationRail` (Tablet).
+- `scripts/`: `setup-android-env.ps1` (Windows toolchain bootstrap), `verify-apk.ps1` (end-to-end validation + APK verification), `validate_drivers.py` (driver schema + LF + SHA-256 validator).
+- `docs/`: Deep-dive contributor guides (`ARCHITECTURE.md`, `DRIVER_GUIDE.md`).
 
 ---
 
-## 4. Lộ trình thực hiện ngay
+## 4. Roadmap & Community Optimization Opportunities
 
-1. Tạo `drivers/manifest.json` + bộ driver JSON cho Top 10 chính hãng & Top 10 xách tay VN.
-2. Tạo cấu trúc Gradle project chuẩn tại `e:\Android` (`settings.gradle.kts`, `build.gradle.kts`, `app/build.gradle.kts`, `proguard-rules.pro`).
-3. Implement đầy đủ Core ADB, SafetyGate, SnapshotManager, DriverLoader, 5 module tối ưu và UI Compose.
-4. Kiểm tra build (nếu có Android SDK/JDK trên máy sẽ build thử; nếu chưa có sẽ hướng dẫn 1 lệnh build ra `.apk` < 50 MB).
+Contributions via Pull Request are welcome in these areas:
 
-## 5. Dự án tham khảo
-1.	RikkaApps/Shizuku	Android / TV	Cấp quyền API hệ thống trực tiếp qua ADB cho ứng dụng thường	ADB (Không Root)
-2.	Universal-Debloater-Alliance/universal-android-debloater-next-generation	Android / TV	Gỡ bloatware qua giao diện PC (bản kế thừa chính thức của UAD)	ADB qua PC
-3.	samolego/Canta	Android / TV	Gỡ bỏ app hệ thống trực tiếp trên thiết bị dùng dữ liệu UAD	Shizuku
-4.	aistra0528/Hail	Android / TV	Đóng băng (Disable/Hide/Suspend) ứng dụng chạy ngầm	Shizuku / Device Owner
-5.	MuntashirAkon/AppManager	Android	Quản lý gói toàn diện, chặn tracker, kiểm soát quyền & tiến trình	ADB / Shizuku / Root
-6.	celzero/rethink-app	Android / TV	Tường lửa theo từng app, DNS mã hóa (DoH/DNSCrypt) & chặn theo dõi	VPN nội bộ (Không Root)
-7.	AdAway/AdAway	Android / TV	Chặn quảng cáo & telemetry toàn hệ thống qua tệp hosts / VPN	VPN nội bộ / Root
-8.	yuliskov/SmartTube	Android TV	Thay thế YouTube TV: nhẹ, không quảng cáo, tích hợp SponsorBlock	Cài đặt APK thường
-9.	svrooij/flauncher (GitLab: etienn01/flauncher)	Android TV	Launcher mã nguồn mở siêu nhẹ, loại bỏ hoàn toàn quảng cáo màn hình chính	ADB (để đặt mặc định)
-10. termux/termux-app	Android / TV	Môi trường dòng lệnh Linux để chạy script tối ưu, ADB cục bộ & tự động hóa	Không yêu cầu
+1. **Driver Catalog Expansion**: Verify additional OEM models, regional props, `autostartComponent` activities, and safe `Recommended` bloatware packages.
+2. **Wireless ADB & UX Ergonomics**: Faster mDNS port discovery hints, pairing notification helper, per-app package search/filter on the Debloat tab, and English/Vietnamese in-app UI string resources.
+3. **Reliability & Test Coverage**: Additional `DeviceInspector` OEM property fixtures, `OptimizationEngine` edge-case tests, and Android Emulator instrumented smoke checks.
+
+---
+
+## 5. Reference Projects
+
+| Project | Platform | Role / Inspiration | Connection Method |
+|---|---|---|---|
+| [RikkaApps/Shizuku](https://github.com/RikkaApps/Shizuku) | Android / TV | Direct system API access for regular apps | ADB (No Root) |
+| [Universal-Debloater-Alliance/universal-android-debloater-next-generation](https://github.com/Universal-Debloater-Alliance/universal-android-debloater-next-generation) | Android / TV | Community debloat lists & removal tiers (UAD-NG) | PC ADB |
+| [samolego/Canta](https://github.com/samolego/Canta) | Android / TV | On-device system app removal powered by UAD data | Shizuku |
+| [aistra0528/Hail](https://github.com/aistra0528/Hail) | Android / TV | Freeze (Disable/Hide/Suspend) background apps | Shizuku / Device Owner |
+| [MuntashirAkon/AppManager](https://github.com/MuntashirAkon/AppManager) | Android | Comprehensive package, tracker, permission & ADB control | ADB / Shizuku / Root |
+| [celzero/rethink-app](https://github.com/celzero/rethink-app) | Android / TV | Per-app firewall, encrypted DNS (DoH/DNSCrypt) & tracker blocking | Local VPN (No Root) |
+| [AdAway/AdAway](https://github.com/AdAway/AdAway) | Android / TV | System-wide ad & telemetry blocking | Local VPN / Root |
+| [yuliskov/SmartTube](https://github.com/yuliskov/SmartTube) | Android TV | Lightweight ad-free YouTube TV client with SponsorBlock | Standard APK |
+| [svrooij/flauncher](https://github.com/svrooij/flauncher) | Android TV | Lightweight open-source ad-free TV launcher | ADB default launcher |
+| [termux/termux-app](https://github.com/termux/termux-app) | Android / TV | Linux terminal environment for scripting & local ADB | Standalone |

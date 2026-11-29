@@ -1,0 +1,108 @@
+# OEM Driver Authoring Guide
+
+**Xach & Go** fetches only `drivers/manifest.json` and **one matching `<driver_id>.json`** per device. This guide explains how to add or update OEM driver profiles safely via Pull Request.
+
+---
+
+## 1. File Layout
+
+All driver files live in `drivers/` and **must use LF (`\n`) line endings** so GitHub Raw responses match the local SHA-256 checksums byte-for-byte (enforced in `.gitattributes` and `scripts/validate_drivers.py`).
+
+```text
+drivers/
+├── manifest.json          # Index of all OEM profiles + SHA-256 checksums
+├── xiaomi_cn.json         # Individual driver JSON referenced by manifest.json
+├── xiaomi_global.json
+└── ...
+```
+
+---
+
+## 2. `drivers/manifest.json` Schema
+
+Top-level fields:
+- `schemaVersion` (`int`): Must be `1`.
+- `minFirstApiLevel` (`int`): Must be `29` (Android 10+ / 2020+ devices).
+- `drivers` (`array`): At least 15 driver objects.
+
+Each entry in `drivers[]`:
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `string` | Unique driver ID (must match `"id"` inside `<file>`) |
+| `brand` | `string` | Human-readable brand/series label |
+| `region` | `string` | `"CN"`, `"GLOBAL"`, or `"CARRIER"` (matched against `RomRegion`) |
+| `os` | `string` | ROM / skin name (e.g., `"HyperOS / MIUI CN"`) |
+| `file` | `string` | Filename inside `drivers/` (e.g., `"xiaomi_cn.json"`) |
+| `manufacturers` | `string[]` | Lowercase tokens matched against `Build.MANUFACTURER` or `Build.BRAND` |
+| `gmsCapable` | `boolean` | Must match `"gmsCapable"` in `<file>` (`false` for Huawei CN) |
+| `supportsLocaleForce` | `boolean` | Must match `"supportsLocaleForce"` in `<file>` (`true` only for CN ROMs supporting `vi-VN`) |
+| `sha256` | `string` | Lowercase hex SHA-256 of `<file>` with LF endings (auto-updated by `--sync`) |
+
+### Routing Precedence (`GitHubDriverLoader.matchManifestEntry`)
+
+1. Finds entries where any token in `manufacturers` is a substring of `device.manufacturer` or `device.brand`.
+2. Prefers an entry whose `region` matches `device.romRegion.name`.
+3. Falls back to the first manufacturer-matching entry, and finally to `generic_global`.
+
+If your device needs new ROM region system properties, inspect `DeviceInspector.detectRegion()` in `app/src/main/java/vn/droidtune/adb/core/DeviceInspector.kt` and add matching unit tests in `DeviceInspectorTest.kt`.
+
+---
+
+## 3. Individual Driver JSON Schema (`drivers/<id>.json`)
+
+```json
+{
+  "id": "xiaomi_cn",
+  "brand": "Xiaomi / Redmi (HyperOS CN)",
+  "gmsCapable": true,
+  "supportsLocaleForce": true,
+  "limitations": [
+    "Optional user-facing notes shown on the Connect tab."
+  ],
+  "autostartComponent": "com.miui.securitycenter/com.miui.permcenter.autostart.AutoStartManagementActivity",
+  "protectedPackages": [
+    "com.miui.securitycenter",
+    "com.miui.home",
+    "com.xiaomi.xmsf"
+  ],
+  "bloatware": [
+    {
+      "pkg": "com.miui.analytics",
+      "label": "MIUI Analytics",
+      "removal": "Recommended",
+      "desc": "Telemetry & system ads"
+    }
+  ]
+}
+```
+
+### Field Rules & Safety Invariants
+
+- **`protectedPackages`**: OEM-critical packages (security center, launcher, push framework, system services). Every entry must pass `^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+$`.
+- **`bloatware[].pkg`**: Must be a valid package name and **must NEVER overlap** with `ProtectedPackages.CORE_SYSTEM` or this driver's `protectedPackages`.
+- **`bloatware[].removal`**: Must be one of:
+  - `"Recommended"` — Safe to disable (`pm disable-user --user 0`) on the Debloat tab.
+  - `"Advanced"` — Locked from disabling in the UI; only eligible for freeze (`pm suspend --user 0`) or informational listing when risk depends on user features (e.g., `com.xiaomi.joyose`).
+  - `"Expert"` / `"Unsafe"` — Hard-blocked from disabling by `SafetyGate`.
+- **`autostartComponent`**: Optional `package/activity` string launched via `ComponentName.unflattenFromString` for the OEM's Autostart settings page. Verify the exported activity exists on real devices before submitting.
+
+---
+
+## 4. Mandatory Validation Before Opening a PR
+
+Whenever you add or modify any file in `drivers/`:
+
+```bash
+# 1. Normalize LF line endings and update SHA-256 digests in drivers/manifest.json
+python3 scripts/validate_drivers.py --sync
+
+# 2. Verify validation passes cleanly without --sync
+python3 scripts/validate_drivers.py
+
+# 3. Run JVM & Robolectric tests (includes DriverCatalogValidationTest)
+./gradlew testDebugUnitTest --no-daemon
+```
+
+> [!TIP]
+> On Windows, running `.\scripts\verify-apk.ps1` automatically runs `validate_drivers.py`, all unit/Compose tests, Android Lint, and Debug/Release APK verification.

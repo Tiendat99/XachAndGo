@@ -1,0 +1,26 @@
+name: Optimization / Feature Proposal
+description: Propose an app optimization, UX enhancement, or new Wireless ADB capability.
+title: "[Optimize]: "
+labels:
+  - enhancement
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Optimization Opportunity
+      description: What bottleneck, friction, or missing feature does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the design, ADB commands (if any), and how SafetyGate / SnapshotManager rollback should apply.
+    validations:
+      required: true
+  - type: checkboxes
+    id: pr_intent
+    attributes:
+      label: Contribution
+      options:
+        - label: I plan to open a Pull Request for this improvement

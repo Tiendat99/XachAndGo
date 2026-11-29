@@ -1,0 +1,34 @@
+name: OEM Driver Request / Package Update
+description: Request support for an unlisted Android 10+ device/ROM or suggest verified Recommended bloatware packages.
+title: "[Driver]: "
+labels:
+  - driver
+body:
+  - type: input
+    id: device_info
+    attributes:
+      label: Brand, Model & ROM Region
+      placeholder: "e.g. OnePlus Ace 3 (ColorOS CN, Android 14)"
+    validations:
+      required: true
+  - type: textarea
+    id: props
+    attributes:
+      label: Relevant Device Properties
+      description: Helpful `getprop` values (`ro.product.manufacturer`, `ro.product.brand`, `ro.product.first_api_level`, region props).
+      render: bash
+    validations:
+      required: true
+  - type: textarea
+    id: packages
+    attributes:
+      label: Suggested Bloatware / Protected Packages / Autostart Activity
+      description: List package IDs and whether removing/disabling them was tested without breaking notifications or system UI.
+    validations:
+      required: false
+  - type: checkboxes
+    id: pr_intent
+    attributes:
+      label: Contribution
+      options:
+        - label: I can submit a PR after validating with `python scripts/validate_drivers.py --sync`
