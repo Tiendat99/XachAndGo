@@ -14,6 +14,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import vn.droidtune.adb.adb.AdbErrorKind
+import vn.droidtune.adb.adb.AdbFailureException
 import vn.droidtune.adb.adb.FloatingPairingBridge
 import vn.droidtune.adb.adb.ShellResult
 import vn.droidtune.adb.core.ApkDownloadResult
@@ -298,10 +300,10 @@ class MainViewModelTest {
         )
         awaitCondition { vm.uiState.value.driver != null }
 
-        // Test inline IP:Port + spaced code parsing
+        // Test inline IP:Port + spaced code parsing (retaining pasted IP host)
         vm.pairWirelessAdb("192.168.1.8:39111", "445 566")
         awaitCondition { vm.uiState.value.isAdbConnected }
-        assertTrue(adb.executedCommands.contains("PAIR:39111:445566"))
+        assertTrue(adb.executedCommands.contains("PAIR:39111:445566@192.168.1.8"))
 
         // Simulate floating bubble running & reporting error -> success
         FloatingPairingBridge.setRunning(running = true, expanded = false)
@@ -321,5 +323,174 @@ class MainViewModelTest {
         vm.notifyFloatingBubbleStarted()
         assertNull(vm.uiState.value.activeError)
         assertTrue(vm.uiState.value.isFloatingBubbleActive)
+
+        vm.reportNotificationPermissionNeeded()
+        assertEquals("NotificationPermission", vm.uiState.value.activeError?.source)
+
+        vm.notifyNotificationPairingStarted()
+        assertNull(vm.uiState.value.activeError)
+        assertTrue(vm.uiState.value.isNotificationPairingActive)
+        assertEquals(AdbConnectionPhase.DISCOVERING, vm.uiState.value.adbConnectionPhase)
+    }
+
+    @Test
+    fun `theme mode toggles and persists across MainViewModel restarts`() {
+        val vm = MainViewModel(
+            application = app,
+            adb = adb,
+            driverLoader = FakeDriverRepository(DriverLoadResult.Success(TestFixtures.xiaomiCnDriver())),
+            snapshotManager = snapshots,
+            initialDevice = TestFixtures.device(),
+            autoLoadDriver = false
+        )
+        assertEquals(ThemeMode.SYSTEM, vm.uiState.value.themeMode)
+
+        vm.toggleThemeMode(currentlyDark = false)
+        assertEquals(ThemeMode.DARK, vm.uiState.value.themeMode)
+
+        val reloaded = MainViewModel(
+            application = app,
+            adb = adb,
+            driverLoader = FakeDriverRepository(DriverLoadResult.Success(TestFixtures.xiaomiCnDriver())),
+            snapshotManager = snapshots,
+            initialDevice = TestFixtures.device(),
+            autoLoadDriver = false
+        )
+        assertEquals(ThemeMode.DARK, reloaded.uiState.value.themeMode)
+
+        reloaded.toggleThemeMode(currentlyDark = true)
+        assertEquals(ThemeMode.LIGHT, reloaded.uiState.value.themeMode)
+    }
+
+    @Test
+    fun `applyAllRecommended runs 1-tap optimization to 100 percent and handles partial failure cleanly`() {
+        var dnsMode = "opportunistic"
+        var dnsHost = ""
+        var animScale = "1.0"
+        var locale = "zh-CN"
+        var whitelisted = false
+        var failLocale = false
+
+        adb.isSessionConnected = true
+        adb.handler = { cmd ->
+            when {
+                cmd.contains("dumpsys deviceidle whitelist +") -> {
+                    whitelisted = true
+                    ShellResult(0, "")
+                }
+                cmd == "dumpsys deviceidle whitelist" -> ShellResult(
+                    0,
+                    if (whitelisted) "user,com.google.android.gms,1000\nuser,com.zing.zalo,1001" else ""
+                )
+                cmd.contains("private_dns_specifier dns.adguard-dns.com") -> {
+                    dnsMode = "hostname"
+                    dnsHost = "dns.adguard-dns.com"
+                    ShellResult(0, "")
+                }
+                cmd == "settings get global private_dns_mode" -> ShellResult(0, dnsMode)
+                cmd == "settings get global private_dns_specifier" -> ShellResult(0, dnsHost)
+                cmd.contains("window_animation_scale 0.5") -> {
+                    animScale = "0.5"
+                    ShellResult(0, "")
+                }
+                cmd.startsWith("settings get global window_animation_scale") -> ShellResult(0, animScale)
+                cmd.startsWith("settings get global transition_animation_scale") -> ShellResult(0, animScale)
+                cmd.startsWith("settings get global animator_duration_scale") -> ShellResult(0, animScale)
+                cmd.contains("settings put system system_locales vi-VN") -> {
+                    if (failLocale) ShellResult(1, "", "Locale denied") else {
+                        locale = "vi-VN"
+                        ShellResult(0, "")
+                    }
+                }
+                cmd == "settings get system system_locales" -> ShellResult(0, locale)
+                else -> ShellResult(0, "")
+            }
+        }
+
+        val vm = MainViewModel(
+            application = app,
+            adb = adb,
+            driverLoader = FakeDriverRepository(DriverLoadResult.Success(TestFixtures.xiaomiCnDriver())),
+            snapshotManager = snapshots,
+            initialDevice = TestFixtures.device(),
+            autoLoadDriver = true
+        )
+        awaitCondition { vm.uiState.value.driver != null }
+        assertEquals(0, vm.uiState.value.appliedPercent)
+
+        // Partial failure on locale keeps the other 3 features APPLIED (75%) and shows activeError
+        failLocale = true
+        vm.applyAllRecommended(listOf("com.zing.zalo"))
+        awaitCondition { !vm.uiState.value.isBusy && vm.uiState.value.operationProgress == null && vm.uiState.value.appliedPercent == 75 }
+        assertEquals(ApplyPhase.APPLIED, vm.uiState.value.featureStatuses[FeatureId.NOTIFICATIONS]?.phase)
+        assertEquals(ApplyPhase.APPLIED, vm.uiState.value.featureStatuses[FeatureId.PRIVATE_DNS]?.phase)
+        assertEquals(ApplyPhase.APPLIED, vm.uiState.value.featureStatuses[FeatureId.ANIMATION_SCALE]?.phase)
+        assertEquals(ApplyPhase.FAILED, vm.uiState.value.featureStatuses[FeatureId.FORCE_LOCALE_VI]?.phase)
+        assertNotNull(vm.uiState.value.activeError)
+
+        // Retry 1-tap when locale succeeds -> reaches 100%
+        failLocale = false
+        vm.applyAllRecommended(listOf("com.zing.zalo"))
+        awaitCondition { !vm.uiState.value.isBusy && vm.uiState.value.appliedPercent == 100 }
+        assertEquals(100, vm.uiState.value.appliedPercent)
+        assertNull(vm.uiState.value.activeError)
+    }
+
+    @Test
+    fun `debloatAllRecommended disables all recommended bloatware with rollback snapshots and updates percent`() {
+        val disabled = mutableSetOf<String>()
+        adb.isSessionConnected = true
+        adb.handler = { cmd ->
+            when {
+                cmd == "pm list packages" -> ShellResult(0, "package:com.miui.analytics\npackage:com.xiaomi.joyose")
+                cmd == "pm list packages -e" -> {
+                    val active = listOf("com.miui.analytics", "com.xiaomi.joyose").filter { it !in disabled }
+                    ShellResult(0, active.joinToString("\n") { "package:$it" })
+                }
+                cmd == "pm list packages -d" -> ShellResult(0, disabled.joinToString("\n") { "package:$it" })
+                cmd.startsWith("pm disable-user --user 0 ") -> {
+                    disabled += cmd.removePrefix("pm disable-user --user 0 ").trim()
+                    ShellResult(0, "Success")
+                }
+                else -> ShellResult(0, "")
+            }
+        }
+
+        val vm = MainViewModel(
+            application = app,
+            adb = adb,
+            driverLoader = FakeDriverRepository(DriverLoadResult.Success(TestFixtures.xiaomiCnDriver())),
+            snapshotManager = snapshots,
+            initialDevice = TestFixtures.device(),
+            autoLoadDriver = true
+        )
+        awaitCondition { vm.uiState.value.driver != null }
+
+        vm.debloatAllRecommended()
+        awaitCondition { !vm.uiState.value.isBusy && "com.miui.analytics" in vm.uiState.value.disabledPackages }
+        assertEquals(100, vm.uiState.value.debloatRecommendedPercent)
+        assertFalse("com.xiaomi.joyose" in vm.uiState.value.disabledPackages) // Advanced tier remains protected
+        assertTrue(vm.uiState.value.snapshots.any { it.target == "com.miui.analytics" })
+    }
+
+    @Test
+    fun `connectWirelessAdb maps PAIRING_REQUIRED to AdbConnectionPhase_PAIRING_REQUIRED`() {
+        adb.isSessionConnected = false
+        adb.connectShouldSucceed = false
+        adb.connectExceptionOverride = AdbFailureException(
+            AdbErrorKind.PAIRING_REQUIRED,
+            "Device requires new pairing"
+        )
+        val vm = MainViewModel(
+            application = app,
+            adb = adb,
+            driverLoader = FakeDriverRepository(DriverLoadResult.Success(TestFixtures.xiaomiCnDriver())),
+            snapshotManager = snapshots,
+            initialDevice = TestFixtures.device(),
+            autoLoadDriver = false
+        )
+        vm.connectWirelessAdb()
+        awaitCondition { !vm.uiState.value.isBusy && vm.uiState.value.activeError != null }
+        assertEquals(AdbConnectionPhase.PAIRING_REQUIRED, vm.uiState.value.adbConnectionPhase)
     }
 }

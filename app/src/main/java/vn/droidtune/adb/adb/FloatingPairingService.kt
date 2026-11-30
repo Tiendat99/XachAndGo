@@ -54,6 +54,8 @@ class FloatingPairingService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var bridgeObserverJob: Job? = null
+    private var discoveryObserverJob: Job? = null
+    private var latestDiscoveredHost: String? = null
 
     private var windowManager: WindowManager? = null
     private var rootFrame: FrameLayout? = null
@@ -131,6 +133,8 @@ class FloatingPairingService : Service() {
 
     override fun onDestroy() {
         bridgeObserverJob?.cancel()
+        discoveryObserverJob?.cancel()
+        runCatching { LocalAdbManager.getInstance(applicationContext).discoveryGateway.stopDiscovery() }
         detachOverlay()
         FloatingPairingBridge.setRunning(running = false, expanded = false)
         serviceScope.cancel()
@@ -138,6 +142,8 @@ class FloatingPairingService : Service() {
     }
 
     private fun stopSelfCleanly() {
+        discoveryObserverJob?.cancel()
+        runCatching { LocalAdbManager.getInstance(applicationContext).discoveryGateway.stopDiscovery() }
         detachOverlay()
         FloatingPairingBridge.setRunning(running = false, expanded = false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -255,6 +261,7 @@ class FloatingPairingService : Service() {
             panelView = panel
             FloatingPairingBridge.setRunning(running = true, expanded = false)
             observeBridgeStatus()
+            observeMdnsDiscovery()
             true
         }.getOrElse { e ->
             FloatingPairingBridge.emitResult(
@@ -457,7 +464,7 @@ class FloatingPairingService : Service() {
                 val p = portInput?.text?.toString().orEmpty()
                 val c = codeInput?.text?.toString().orEmpty()
                 serviceScope.launch {
-                    controller.submitPairAndConnect(p, c, currentLanguage)
+                    controller.submitPairAndConnect(p, c, currentLanguage, hostOverride = latestDiscoveredHost)
                 }
             }
         }
@@ -578,6 +585,37 @@ class FloatingPairingService : Service() {
             val metrics = resources.displayMetrics
             params.x = (metrics.widthPixels - dp(68)).coerceAtLeast(0)
             runCatching { wm.updateViewLayout(root, params) }
+        }
+    }
+
+    private fun observeMdnsDiscovery() {
+        val discovery = LocalAdbManager.getInstance(applicationContext).discoveryGateway
+        discovery.startDiscovery(includePairing = true, includeConnect = true)
+        discoveryObserverJob?.cancel()
+        discoveryObserverJob = serviceScope.launch {
+            discovery.state.collectLatest { st ->
+                FloatingPairingBridge.updateDiscoveredEndpoints(
+                    pairingPort = st.pairingEndpoint?.port,
+                    connectPort = st.connectEndpoint?.port
+                )
+                val endpoint = st.pairingEndpoint
+                if (endpoint != null) {
+                    latestDiscoveredHost = endpoint.host
+                    val currentPortText = portInput?.text?.toString().orEmpty().trim()
+                    if (currentPortText.isEmpty()) {
+                        portInput?.setText(endpoint.port.toString())
+                        codeInput?.requestFocus()
+                    }
+                    if (!FloatingPairingBridge.status.value.isBusy && !FloatingPairingBridge.status.value.isConnected) {
+                        statusLabel?.text = if (currentLanguage == AppLanguage.VI) {
+                            "Đã tự nhận cổng ${endpoint.port}! Chỉ cần nhập mã 6 số."
+                        } else {
+                            "Auto-detected port ${endpoint.port}! Just enter the 6-digit code."
+                        }
+                        statusLabel?.setTextColor(Color.parseColor("#33B5E5"))
+                    }
+                }
+            }
         }
     }
 

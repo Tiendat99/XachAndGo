@@ -3,12 +3,22 @@ package vn.droidtune.adb.adb
 import android.content.Context
 import android.os.Build
 import io.github.muntashirakon.adb.AbsAdbConnectionManager
+import io.github.muntashirakon.adb.AdbAuthenticationFailedException
+import io.github.muntashirakon.adb.AdbPairingRequiredException
+import io.github.muntashirakon.adb.AdbStream
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.math.BigInteger
+import java.net.ConnectException
+import java.net.SocketTimeoutException
 import java.nio.charset.StandardCharsets
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
@@ -18,6 +28,8 @@ import java.security.cert.Certificate
 import java.security.cert.CertificateFactory
 import java.security.spec.PKCS8EncodedKeySpec
 import java.util.Date
+import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLProtocolException
 
 data class ShellResult(
     val exitCode: Int,
@@ -27,26 +39,62 @@ data class ShellResult(
     val isSuccess: Boolean get() = exitCode == 0
 }
 
+enum class AdbErrorKind {
+    PAIRING_REQUIRED,
+    AUTH_FAILED,
+    TIMEOUT,
+    CONNECTION_REFUSED,
+    STREAM_CLOSED,
+    UNKNOWN
+}
+
+class AdbFailureException(
+    val kind: AdbErrorKind,
+    message: String,
+    cause: Throwable? = null
+) : Exception(message, cause)
+
 /**
  * Abstraction over local Wireless ADB shell execution so OptimizationEngine and ViewModel
  * can be verified in deterministic JVM and UI tests without a physical ADB daemon.
  */
 interface AdbShellGateway {
     val isSessionConnected: Boolean
+    val hasPairedPreviously: Boolean get() = false
     suspend fun pairLocal(port: Int, pairingCode: String): Result<Boolean>
+    suspend fun pairLocal(port: Int, pairingCode: String, host: String?): Result<Boolean> =
+        pairLocal(port, pairingCode)
     suspend fun connectLocal(port: Int? = null): Result<Boolean>
+    suspend fun connectLocal(port: Int?, host: String?): Result<Boolean> =
+        connectLocal(port)
     suspend fun exec(command: String): ShellResult
     suspend fun execBatch(commands: List<String>): ShellResult
     fun disconnectSession()
 }
 
+private class LibAdbStreamAdapter(private val stream: AdbStream) : AdbShellStream {
+    override val inputStream: InputStream = stream.openInputStream()
+    override val outputStream: OutputStream = stream.openOutputStream()
+    override val isClosed: Boolean get() = stream.isClosed
+    override fun close() {
+        runCatching { stream.close() }
+    }
+}
+
 /**
  * Standalone Wireless ADB manager built on libadb-android (no Shizuku required).
- * Persists an RSA-2048 keypair and self-signed X.509 certificate in app-private storage.
+ * Persists an RSA-2048 keypair + self-signed X.509 certificate in app-private storage,
+ * reuses one persistent `shell:` stream to avoid `Stream closed.` races and `adbd` half-open
+ * socket exhaustion, and integrates mDNS endpoint discovery for 1-tap pairing/connecting.
  */
-class LocalAdbManager private constructor(context: Context) : AbsAdbConnectionManager(), AdbShellGateway {
+class LocalAdbManager internal constructor(
+    context: Context,
+    private val customDiscovery: WirelessDiscoveryGateway? = null,
+    prefsName: String = ADB_PREFS_NAME
+) : AbsAdbConnectionManager(), AdbShellGateway {
 
     private val appContext: Context = context.applicationContext
+    private val prefs = appContext.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
     private val filesDir: File = appContext.filesDir
     private val keyFile = File(filesDir, "adb_private.pk8")
     private val certFile = File(filesDir, "adb_cert.der")
@@ -54,8 +102,34 @@ class LocalAdbManager private constructor(context: Context) : AbsAdbConnectionMa
     private val privateKey: PrivateKey
     private val certificate: Certificate
 
+    @Volatile
+    private var intentionallyDisconnected = false
+
+    @Volatile
+    private var lastConnectHost: String? = prefs.getString(KEY_LAST_HOST, null)
+
+    @Volatile
+    private var lastConnectPort: Int? = prefs.getInt(KEY_LAST_PORT, -1).takeIf { it in 1..65535 }
+
+    @Volatile
+    private var discoveryInitialized = false
+
+    val discoveryGateway: WirelessDiscoveryGateway by lazy {
+        discoveryInitialized = true
+        customDiscovery ?: WirelessAdbDiscovery(appContext)
+    }
+
+    private fun existingDiscoveryOrNull(): WirelessDiscoveryGateway? =
+        customDiscovery ?: if (discoveryInitialized) discoveryGateway else null
+
+    internal val persistentShell = PersistentAdbShellSession {
+        LibAdbStreamAdapter(openStream("shell:"))
+    }
+
     init {
         setApi(Build.VERSION.SDK_INT)
+        setTimeout(8, TimeUnit.SECONDS)
+        setThrowOnUnauthorised(true)
         val (key, cert) = loadOrCreateCredentials()
         privateKey = key
         certificate = cert
@@ -64,39 +138,150 @@ class LocalAdbManager private constructor(context: Context) : AbsAdbConnectionMa
     override val isSessionConnected: Boolean
         get() = super.isConnected()
 
+    override val hasPairedPreviously: Boolean
+        get() = prefs.getBoolean(KEY_HAS_PAIRED, false)
+
     override fun getPrivateKey(): PrivateKey = privateKey
 
     override fun getCertificate(): Certificate = certificate
 
-    override fun getDeviceName(): String = "DroidTuneVN-${Build.MODEL}"
+    override fun getDeviceName(): String = "XachAndGo-${Build.MODEL}"
 
-    override suspend fun pairLocal(port: Int, pairingCode: String): Result<Boolean> = withContext(Dispatchers.IO) {
-        runCatching { pair("127.0.0.1", port, pairingCode.trim()) }
-    }
+    override suspend fun pairLocal(port: Int, pairingCode: String): Result<Boolean> =
+        pairLocal(port, pairingCode, host = null)
 
-    override suspend fun connectLocal(port: Int?): Result<Boolean> = connectLocal(appContext, port)
+    override suspend fun pairLocal(
+        port: Int,
+        pairingCode: String,
+        host: String?
+    ): Result<Boolean> = withContext(Dispatchers.IO) {
+        val cleanCode = pairingCode.trim()
+        val discoveredHost = existingDiscoveryOrNull()?.state?.value?.pairingEndpoint?.host
+        val candidates = listOfNotNull(
+            host?.let { LocalEndpointSelector.stripIpv6Zone(it) }?.takeIf { it.isNotBlank() },
+            discoveredHost?.takeIf { it.isNotBlank() },
+            "127.0.0.1"
+        ).distinct()
 
-    suspend fun connectLocal(context: Context, port: Int? = null): Result<Boolean> = withContext(Dispatchers.IO) {
-        runCatching {
-            if (port != null && port > 0) {
-                connect("127.0.0.1", port)
-            } else {
-                autoConnect(context.applicationContext, 6000)
+        var lastError: Throwable? = null
+        for (candidate in candidates) {
+            val attempt = runCatching { pair(candidate, port, cleanCode) }
+            if (attempt.isSuccess && attempt.getOrDefault(false)) {
+                lastConnectHost = candidate
+                prefs.edit()
+                    .putBoolean(KEY_HAS_PAIRED, true)
+                    .putString(KEY_LAST_HOST, candidate)
+                    .apply()
+                return@withContext Result.success(true)
+            }
+            lastError = attempt.exceptionOrNull()
+            // Only try next candidate host if the socket refused/failed to connect to this IP.
+            if (lastError != null && !isNetworkConnectFailure(lastError)) {
+                break
             }
         }
+        val mapped = lastError?.let { mapException(it) }
+            ?: AdbFailureException(AdbErrorKind.UNKNOWN, "Ghép đôi thất bại.")
+        Result.failure(mapped)
+    }
+
+    override suspend fun connectLocal(port: Int?): Result<Boolean> =
+        connectLocal(port, host = null)
+
+    override suspend fun connectLocal(port: Int?, host: String?): Result<Boolean> =
+        connectLocal(appContext, port, host)
+
+    suspend fun connectLocal(
+        context: Context,
+        port: Int? = null,
+        host: String? = null
+    ): Result<Boolean> = withContext(Dispatchers.IO) {
+        intentionallyDisconnected = false
+
+        // Verify if an existing connection is genuinely responsive; otherwise reset stale socket
+        // so AbsAdbConnectionManager.connect() never returns false on a dead handle.
+        if (super.isConnected()) {
+            val alive = withTimeoutOrNull(1500L) {
+                runCatching { persistentShell.exec("echo __XG_PING__") }
+                    .getOrNull()?.let { it.isSuccess && it.output.contains("__XG_PING__") } == true
+            } == true
+            if (alive) {
+                return@withContext Result.success(true)
+            }
+            resetConnectionAndShell()
+        }
+
+        val outcome = runCatching {
+            if (port != null && port > 0) {
+                connectWithCandidates(host ?: lastConnectHost, port)
+            } else {
+                connectAutoDiscovered(context.applicationContext)
+            }
+        }
+
+        if (outcome.isSuccess && outcome.getOrDefault(false) && super.isConnected()) {
+            prefs.edit().putBoolean(KEY_HAS_PAIRED, true).apply()
+            return@withContext Result.success(true)
+        }
+
+        val err = outcome.exceptionOrNull()
+        val mapped = err?.let { mapException(it) }
+            ?: AdbFailureException(
+                AdbErrorKind.TIMEOUT,
+                "Không tìm thấy dịch vụ Gỡ lỗi không dây đang bật trên máy."
+            )
+        Result.failure(mapped)
     }
 
     override suspend fun exec(command: String): ShellResult = withContext(Dispatchers.IO) {
-        if (!super.isConnected()) {
-            return@withContext ShellResult(-1, "", "Chưa kết nối Gỡ lỗi không dây (ADB).")
+        if (intentionallyDisconnected) {
+            return@withContext ShellResult(-1, "", "Phiên ADB đã được ngắt an toàn.")
         }
-        runCatching {
-            val wrapped = "sh -c ${shellQuote(command)} 2>&1; echo \"__EXIT__:$?\""
-            openStream("shell:$wrapped").use { stream ->
-                val raw = stream.openInputStream().bufferedReader(StandardCharsets.UTF_8).readText()
-                parseWrappedOutput(raw)
+        if (!super.isConnected()) {
+            val reconnected = attemptSilentReconnect()
+            if (!reconnected) {
+                return@withContext ShellResult(-1, "", "Chưa kết nối Gỡ lỗi không dây (ADB).")
             }
-        }.getOrElse { e ->
+        }
+
+        try {
+            persistentShell.exec(command)
+        } catch (e: AdbStreamClosedException) {
+            // Special case: disabling adb_enabled stops adbd mid-command; treat clean socket drop after send as success.
+            if (e.commandAlreadySent && command.contains("adb_enabled 0")) {
+                resetConnectionAndShell()
+                return@withContext ShellResult(0, "")
+            }
+
+            val canRetry = !e.commandAlreadySent || isIdempotentReadCommand(command)
+            if (canRetry) {
+                if (!super.isConnected()) {
+                    attemptSilentReconnect()
+                }
+                if (super.isConnected()) {
+                    val retry = runCatching { persistentShell.exec(command) }
+                    if (retry.isSuccess) {
+                        return@withContext retry.getOrThrow()
+                    }
+                }
+            }
+
+            ShellResult(
+                -1,
+                "",
+                "Luồng ADB bị đóng (Stream closed): ${e.message ?: "Kết nối tới adbd bị ngắt"}"
+            )
+        } catch (e: Throwable) {
+            if (isStreamOrSocketFailure(e)) {
+                runCatching { persistentShell.reset() }
+                if (!super.isConnected()) {
+                    val reconnected = attemptSilentReconnect()
+                    if (reconnected && isIdempotentReadCommand(command)) {
+                        val retry = runCatching { persistentShell.exec(command) }
+                        if (retry.isSuccess) return@withContext retry.getOrThrow()
+                    }
+                }
+            }
             ShellResult(-1, "", e.message ?: "Lỗi thực thi lệnh ADB")
         }
     }
@@ -107,10 +292,190 @@ class LocalAdbManager private constructor(context: Context) : AbsAdbConnectionMa
     }
 
     override fun disconnectSession() {
+        intentionallyDisconnected = true
+        resetConnectionAndShell()
+    }
+
+    private fun connectWithCandidates(hostHint: String?, port: Int): Boolean {
+        val candidates = LocalEndpointSelector.buildConnectCandidates(hostHint, preferLoopback = true)
+        var lastError: Throwable? = null
+        for (candidate in candidates) {
+            resetConnectionAndShell()
+            val result = runCatching { connect(candidate, port) }
+            if (result.isSuccess && result.getOrDefault(false) && super.isConnected()) {
+                rememberConnectedEndpoint(candidate, port)
+                return true
+            }
+            lastError = result.exceptionOrNull()
+            if (lastError != null && !isNetworkConnectFailure(lastError)) {
+                throw lastError
+            }
+        }
+        if (lastError != null) throw lastError
+        return false
+    }
+
+    private suspend fun connectAutoDiscovered(context: Context): Boolean {
+        val discovery = discoveryGateway
+        // 1. Check already-discovered mDNS connect endpoint
+        val immediate = discovery.state.value.connectEndpoint
+        if (immediate != null) {
+            val res = runCatching { connectWithCandidates(immediate.host, immediate.port) }
+            if (res.getOrDefault(false)) return true
+            res.exceptionOrNull()?.let { if (!isNetworkConnectFailure(it)) throw it }
+        }
+
+        // 2. Scan via resilient NsdManager discovery (without libadb's 127.0.0.1 bind bug)
+        discovery.startDiscovery(includePairing = false, includeConnect = true)
+        val deadline = System.currentTimeMillis() + 3200L
+        var waitedEndpoint: DiscoveredAdbEndpoint? = null
+        while (System.currentTimeMillis() < deadline) {
+            waitedEndpoint = discovery.state.value.connectEndpoint
+            if (waitedEndpoint != null) break
+            delay(120)
+        }
+        if (waitedEndpoint != null) {
+            val res = runCatching { connectWithCandidates(waitedEndpoint.host, waitedEndpoint.port) }
+            if (res.getOrDefault(false)) return true
+            res.exceptionOrNull()?.let { if (!isNetworkConnectFailure(it)) throw it }
+        }
+
+        // 3. Fallback to saved endpoint if still listening (instant when mDNS is blocked by VPN/ROM)
+        val savedPort = lastConnectPort
+        if (savedPort != null && savedPort in 1..65535) {
+            val candidates = LocalEndpointSelector.buildConnectCandidates(lastConnectHost, preferLoopback = true)
+            val reachable = LocalEndpointSelector.probeReachableHost(candidates, savedPort, timeoutMs = 450)
+            if (reachable != null) {
+                val res = runCatching { connectWithCandidates(reachable, savedPort) }
+                if (res.getOrDefault(false)) return true
+                res.exceptionOrNull()?.let { if (!isNetworkConnectFailure(it)) throw it }
+            }
+        }
+
+        // 4. Final fallback to libadb's built-in connectTls / autoConnect
+        resetConnectionAndShell()
+        val tlsAttempt = runCatching { connectTls(context, 3000) }
+        if (tlsAttempt.getOrDefault(false) && super.isConnected()) {
+            return true
+        }
+        tlsAttempt.exceptionOrNull()?.let { if (!isNetworkConnectFailure(it) && it !is InterruptedException) throw it }
+
+        resetConnectionAndShell()
+        val autoAttempt = runCatching { autoConnect(context, 2500) }
+        if (autoAttempt.getOrDefault(false) && super.isConnected()) {
+            return true
+        }
+        autoAttempt.exceptionOrNull()?.let { throw it }
+        return false
+    }
+
+    private suspend fun attemptSilentReconnect(): Boolean {
+        if (intentionallyDisconnected) return false
+        val endpoint = existingDiscoveryOrNull()?.state?.value?.connectEndpoint
+        if (endpoint != null) {
+            val ok = runCatching { connectWithCandidates(endpoint.host, endpoint.port) }.getOrDefault(false)
+            if (ok && super.isConnected()) return true
+        }
+        val port = lastConnectPort ?: return false
+        val ok = runCatching { connectWithCandidates(lastConnectHost, port) }.getOrDefault(false)
+        return ok && super.isConnected()
+    }
+
+    private fun rememberConnectedEndpoint(host: String, port: Int) {
+        lastConnectHost = host
+        lastConnectPort = port
+        prefs.edit()
+            .putString(KEY_LAST_HOST, host)
+            .putInt(KEY_LAST_PORT, port)
+            .apply()
+    }
+
+    private fun resetConnectionAndShell() {
+        persistentShell.close()
         runCatching { disconnect() }
     }
 
-    private fun shellQuote(arg: String): String = "'${arg.replace("'", "'\"'\"'")}'"
+    private fun isIdempotentReadCommand(command: String): Boolean {
+        val c = command.trim()
+        return c.startsWith("pm list ") ||
+            c.startsWith("settings get ") ||
+            c.startsWith("dumpsys deviceidle whitelist") && !c.contains("+") && !c.contains("-") ||
+            c.startsWith("echo ") ||
+            c.startsWith("getprop ")
+    }
+
+    private fun isNetworkConnectFailure(t: Throwable): Boolean {
+        var cur: Throwable? = t
+        while (cur != null) {
+            if (cur is ConnectException || cur is SocketTimeoutException) return true
+            cur = cur.cause
+        }
+        return false
+    }
+
+    private fun isStreamOrSocketFailure(t: Throwable): Boolean {
+        var cur: Throwable? = t
+        while (cur != null) {
+            val msg = cur.message.orEmpty()
+            if (cur is IOException || msg.contains("Stream closed", ignoreCase = true)) return true
+            cur = cur.cause
+        }
+        return false
+    }
+
+    private fun mapException(t: Throwable): AdbFailureException {
+        var cur: Throwable? = t
+        while (cur != null) {
+            when (cur) {
+                is AdbFailureException -> return cur
+                is AdbPairingRequiredException -> return AdbFailureException(
+                    AdbErrorKind.PAIRING_REQUIRED,
+                    "Thiết bị chưa ghép đôi khóa ADB. Hãy ghép đôi bằng mã 6 số trước.",
+                    t
+                )
+                is AdbAuthenticationFailedException -> return AdbFailureException(
+                    AdbErrorKind.AUTH_FAILED,
+                    "Xác thực khóa RSA thất bại. Hãy hủy ghép đôi cũ trong Gỡ lỗi không dây và ghép lại.",
+                    t
+                )
+                is SSLProtocolException -> {
+                    val m = cur.message.orEmpty()
+                    if (m.contains("protocol error", ignoreCase = true) ||
+                        m.contains("alert", ignoreCase = true)
+                    ) {
+                        return AdbFailureException(
+                            AdbErrorKind.PAIRING_REQUIRED,
+                            "Thiết bị yêu cầu ghép đôi mới (TLS handshake bị từ chối).",
+                            t
+                        )
+                    }
+                }
+                is InterruptedException, is SocketTimeoutException -> return AdbFailureException(
+                    AdbErrorKind.TIMEOUT,
+                    "Hết thời gian chờ Gỡ lỗi không dây. Hãy kiểm tra Wi-Fi đang bật và Gỡ lỗi không dây đang mở.",
+                    t
+                )
+                is ConnectException -> return AdbFailureException(
+                    AdbErrorKind.CONNECTION_REFUSED,
+                    "Không kết nối được tới cổng ADB (${cur.message ?: "Connection refused"}).",
+                    t
+                )
+            }
+            if (cur.message?.contains("Stream closed", ignoreCase = true) == true) {
+                return AdbFailureException(
+                    AdbErrorKind.STREAM_CLOSED,
+                    "Luồng ADB bị đóng đột ngột (Stream closed). Đã đặt lại phiên; vui lòng kết nối lại.",
+                    t
+                )
+            }
+            cur = cur.cause
+        }
+        return AdbFailureException(
+            AdbErrorKind.UNKNOWN,
+            t.message ?: "Lỗi kết nối ADB không xác định.",
+            t
+        )
+    }
 
     private fun loadOrCreateCredentials(): Pair<PrivateKey, Certificate> {
         if (keyFile.exists() && certFile.exists()) {
@@ -132,6 +497,11 @@ class LocalAdbManager private constructor(context: Context) : AbsAdbConnectionMa
     }
 
     companion object {
+        private const val ADB_PREFS_NAME = "xach_and_go_adb_prefs"
+        private const val KEY_LAST_HOST = "last_adb_host"
+        private const val KEY_LAST_PORT = "last_adb_port"
+        private const val KEY_HAS_PAIRED = "has_paired_once"
+
         @Volatile
         private var instance: LocalAdbManager? = null
 

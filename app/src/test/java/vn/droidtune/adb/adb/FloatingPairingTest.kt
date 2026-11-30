@@ -1,6 +1,9 @@
 package vn.droidtune.adb.adb
 
 import android.app.Application
+import android.app.RemoteInput
+import android.content.Intent
+import android.os.Bundle
 import android.view.View
 import android.widget.FrameLayout
 import androidx.test.core.app.ApplicationProvider
@@ -84,11 +87,11 @@ class FloatingPairingTest {
         assertTrue(FloatingPairingBridge.status.value.isError)
         assertFalse(FloatingPairingBridge.status.value.isConnected)
 
-        // Pair + connect succeed
+        // Pair + connect succeed (preserving pasted Wi-Fi IP host)
         adb.executedCommands.clear()
         adb.connectShouldSucceed = true
         assertTrue(controller.submitPairAndConnect("192.168.1.5:38000", "987654", AppLanguage.VI))
-        assertEquals(listOf("PAIR:38000:987654", "CONNECT:auto"), adb.executedCommands)
+        assertEquals(listOf("PAIR:38000:987654@192.168.1.5", "CONNECT:auto"), adb.executedCommands)
         assertTrue(FloatingPairingBridge.status.value.isConnected)
         assertFalse(FloatingPairingBridge.status.value.isError)
     }
@@ -156,5 +159,86 @@ class FloatingPairingTest {
         service.onStartCommand(FloatingPairingService.stopIntent(ctx), 0, 3)
         serviceCtrl.destroy()
         assertFalse(FloatingPairingBridge.status.value.isRunning)
+    }
+
+    @Test
+    fun `PairingInputParser parseNotificationReply handles auto-detected port and manual port-code`() {
+        val withPort = PairingInputParser.parseNotificationReply("123 456", discoveredPort = 38123, discoveredHost = "127.0.0.1")
+        assertTrue(withPort is PairingParseResult.Valid)
+        withPort as PairingParseResult.Valid
+        assertEquals(38123, withPort.port)
+        assertEquals("123456", withPort.code)
+        assertEquals("127.0.0.1", withPort.host)
+
+        val missingPort = PairingInputParser.parseNotificationReply("123456", discoveredPort = null)
+        assertTrue(missingPort is PairingParseResult.Invalid)
+
+        val manualBoth = PairingInputParser.parseNotificationReply("192.168.1.10:39999 654321", discoveredPort = null)
+        assertTrue(manualBoth is PairingParseResult.Valid)
+        manualBoth as PairingParseResult.Valid
+        assertEquals(39999, manualBoth.port)
+        assertEquals("654321", manualBoth.code)
+        assertEquals("192.168.1.10", manualBoth.host)
+
+        val colonPair = PairingInputParser.parseNotificationReply("37429:112233", discoveredPort = null)
+        assertTrue(colonPair is PairingParseResult.Valid)
+        assertEquals(37429, (colonPair as PairingParseResult.Valid).port)
+    }
+
+    @Test
+    fun `FloatingPairingController submitNotificationReply pairs with mDNS host and retries delayed adbd connect`() = runBlocking {
+        var connectAttempts = 0
+        val adb = object : FakeAdbShellGateway(isSessionConnected = false) {
+            override suspend fun connectLocal(port: Int?, host: String?): Result<Boolean> {
+                connectAttempts++
+                return if (connectAttempts == 1) {
+                    Result.failure(IllegalStateException("adbd still switching from pairing to connect"))
+                } else {
+                    super.connectLocal(port, host)
+                }
+            }
+        }
+        val controller = FloatingPairingController(adb, postPairConnectDelayMs = 0L)
+        val ok = controller.submitNotificationReply(
+            replyText = "445566",
+            discoveredPort = 37429,
+            discoveredHost = "192.168.1.88",
+            language = AppLanguage.VI
+        )
+        assertTrue(ok)
+        assertEquals(2, connectAttempts)
+        assertTrue(adb.executedCommands.contains("PAIR:37429:445566@192.168.1.88"))
+        assertTrue(FloatingPairingBridge.status.value.isConnected)
+    }
+
+    @Test
+    fun `WirelessPairingNotificationService starts, accepts RemoteInput reply, and stops cleanly`() {
+        val ctx = ApplicationProvider.getApplicationContext<Application>()
+        val svcCtrl = Robolectric.buildService(
+            WirelessPairingNotificationService::class.java,
+            WirelessPairingNotificationService.startIntent(ctx, AppLanguage.VI)
+        ).create().startCommand(0, 0)
+
+        assertTrue(FloatingPairingBridge.status.value.isNotificationRunning)
+
+        val replyIntent = Intent(ctx, WirelessPairingNotificationService::class.java).apply {
+            action = WirelessPairingNotificationService.ACTION_REPLY_PAIRING
+        }
+        val bundle = Bundle().apply {
+            putCharSequence(WirelessPairingNotificationService.KEY_PAIRING_REPLY, "123456")
+        }
+        RemoteInput.addResultsToIntent(
+            arrayOf(RemoteInput.Builder(WirelessPairingNotificationService.KEY_PAIRING_REPLY).build()),
+            replyIntent,
+            bundle
+        )
+        svcCtrl.get().onStartCommand(replyIntent, 0, 1)
+
+        // With no live mDNS port in Robolectric, reply safely produces actionable error without crash
+        assertTrue(FloatingPairingBridge.status.value.isError)
+
+        svcCtrl.get().onStartCommand(WirelessPairingNotificationService.stopIntent(ctx), 0, 2)
+        svcCtrl.destroy()
+        assertFalse(FloatingPairingBridge.status.value.isNotificationRunning)
     }
 }

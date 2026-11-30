@@ -14,32 +14,43 @@ import vn.droidtune.adb.core.RomRegion
 import vn.droidtune.adb.core.UpdateCheckResult
 import java.io.File
 
-class FakeAdbShellGateway(
+open class FakeAdbShellGateway(
     override var isSessionConnected: Boolean = true
 ) : AdbShellGateway {
 
     val executedCommands = mutableListOf<String>()
     var pairShouldSucceed: Boolean = true
     var connectShouldSucceed: Boolean = true
+    var connectExceptionOverride: Throwable? = null
+    override var hasPairedPreviously: Boolean = false
     var handler: (String) -> ShellResult = { ShellResult(0, "") }
 
-    override suspend fun pairLocal(port: Int, pairingCode: String): Result<Boolean> {
-        executedCommands += "PAIR:$port:$pairingCode"
+    override suspend fun pairLocal(port: Int, pairingCode: String): Result<Boolean> =
+        pairLocal(port, pairingCode, host = null)
+
+    override suspend fun pairLocal(port: Int, pairingCode: String, host: String?): Result<Boolean> {
+        val suffix = if (!host.isNullOrBlank()) "@$host" else ""
+        executedCommands += "PAIR:$port:$pairingCode$suffix"
         return if (pairShouldSucceed) {
+            hasPairedPreviously = true
             Result.success(true)
         } else {
             Result.failure(IllegalStateException("Pair failed"))
         }
     }
 
-    override suspend fun connectLocal(port: Int?): Result<Boolean> {
+    override suspend fun connectLocal(port: Int?): Result<Boolean> =
+        connectLocal(port, host = null)
+
+    override suspend fun connectLocal(port: Int?, host: String?): Result<Boolean> {
         executedCommands += "CONNECT:${port ?: "auto"}"
         return if (connectShouldSucceed) {
             isSessionConnected = true
+            hasPairedPreviously = true
             Result.success(true)
         } else {
             isSessionConnected = false
-            Result.failure(IllegalStateException("Connect failed"))
+            Result.failure(connectExceptionOverride ?: IllegalStateException("Connect failed"))
         }
     }
 

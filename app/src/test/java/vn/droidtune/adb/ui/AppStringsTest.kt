@@ -19,7 +19,10 @@ class AppStringsTest {
             vi.featLocaleTitle, vi.featArtTitle, vi.featBankingTitle,
             vi.btnApplyNotif, vi.btnOpenAutostart, vi.btnHideAdb,
             vi.sectionRollback, vi.sectionLogsAndReport,
-            vi.bubbleHint, vi.btnStartBubbleAndSettings, vi.btnStopBubble, vi.bubbleActiveBadge
+            vi.bubbleHint, vi.btnStartBubbleAndSettings, vi.btnStopBubble, vi.bubbleActiveBadge,
+            vi.btnQuickPairNotif, vi.btnStopQuickPairNotif, vi.quickPairNotifActiveBadge,
+            vi.quickPairNotifDesc, vi.btnApplyAllOneTap, vi.btnApplyAllDone,
+            vi.sectionCoreTweaks, vi.sectionExtraTools, vi.toggleThemeDesc
         )
         val forbiddenMixedFragments = listOf(
             "ADB Online", "Whitelist Doze", "AppOps", "Port ghép", "Phone", "Tablet",
@@ -49,7 +52,10 @@ class AppStringsTest {
             en.sectionDeviceAndDriver, en.sectionWirelessAdb,
             en.featNotifTitle, en.featDnsTitle, en.featAnimTitle,
             en.sectionRollback, en.sectionLogsAndReport,
-            en.bubbleHint, en.btnStartBubbleAndSettings, en.btnStopBubble, en.bubbleActiveBadge
+            en.bubbleHint, en.btnStartBubbleAndSettings, en.btnStopBubble, en.bubbleActiveBadge,
+            en.btnQuickPairNotif, en.btnStopQuickPairNotif, en.quickPairNotifActiveBadge,
+            en.quickPairNotifDesc, en.btnApplyAllOneTap, en.btnApplyAllDone,
+            en.sectionCoreTweaks, en.sectionExtraTools, en.toggleThemeDesc
         )
         val viChars = Regex("[ăâđêôơưàáạảãằắặẳẵầấậẩẫèéẹẻẽềếệểễìíịỉĩòóọỏõồốộổỗờớợởỡùúụủũừứựửữỳýỵỷỹ]", RegexOption.IGNORE_CASE)
         uiValues.forEach { text ->

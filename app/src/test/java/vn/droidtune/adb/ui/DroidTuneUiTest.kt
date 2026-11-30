@@ -408,4 +408,157 @@ class DroidTuneUiTest {
         assert(bubbleStoppedCount == 1)
         composeRule.onNodeWithTag("bubble_active_badge").assertDoesNotExist()
     }
+
+    @Test
+    fun `theme toggle switches Light-Dark mode and 1-tap Apply All reaches 100 percent`() {
+        var dnsApplied = false
+        var animApplied = false
+        var localeApplied = false
+        var notifApplied = false
+        val adb = FakeAdbShellGateway(isSessionConnected = true)
+        adb.handler = { cmd ->
+            when {
+                cmd.contains("dumpsys deviceidle whitelist +") -> { notifApplied = true; ShellResult(0, "") }
+                cmd == "dumpsys deviceidle whitelist" -> ShellResult(
+                    0,
+                    if (notifApplied) "user,com.google.android.gms,1000\nuser,com.zing.zalo,1001\nuser,com.facebook.orca,1002" else ""
+                )
+                cmd.contains("private_dns_specifier dns.adguard-dns.com") -> { dnsApplied = true; ShellResult(0, "") }
+                cmd == "settings get global private_dns_mode" -> ShellResult(0, if (dnsApplied) "hostname" else "opportunistic")
+                cmd == "settings get global private_dns_specifier" -> ShellResult(0, if (dnsApplied) "dns.adguard-dns.com" else "")
+                cmd.contains("window_animation_scale 0.5") -> { animApplied = true; ShellResult(0, "") }
+                cmd.startsWith("settings get global window_animation_scale") -> ShellResult(0, if (animApplied) "0.5" else "1.0")
+                cmd.startsWith("settings get global transition_animation_scale") -> ShellResult(0, if (animApplied) "0.5" else "1.0")
+                cmd.startsWith("settings get global animator_duration_scale") -> ShellResult(0, if (animApplied) "0.5" else "1.0")
+                cmd.contains("system_locales vi-VN") -> { localeApplied = true; ShellResult(0, "") }
+                cmd == "settings get system system_locales" -> ShellResult(0, if (localeApplied) "vi-VN" else "zh-CN")
+                else -> ShellResult(0, "")
+            }
+        }
+        val vm = createVm(isConnected = true, supportsLocaleForce = true, adbGateway = adb)
+
+        composeRule.setContent {
+            XachAndGoTheme(darkTheme = false) { DroidTuneApp(vm = vm) }
+        }
+        composeRule.waitForIdle()
+
+        // Toggle Dark / Light theme cleanly
+        assert(vm.uiState.value.themeMode == ThemeMode.SYSTEM)
+        composeRule.onNodeWithTag("btn_theme_toggle").performClick()
+        composeRule.waitForIdle()
+        assert(vm.uiState.value.themeMode == ThemeMode.DARK)
+        composeRule.onNodeWithTag("btn_theme_toggle").performClick()
+        composeRule.waitForIdle()
+        assert(vm.uiState.value.themeMode == ThemeMode.LIGHT)
+
+        // Verify TopBar state badge and 0% pill -> 1-tap Apply All -> 100%
+        composeRule.onNodeWithTag("brand_state_badge").assertIsDisplayed()
+        composeRule.onNodeWithTag("topbar_percent_pill").assertTextEquals("0%")
+
+        composeRule.onNodeWithTag("nav_tab_1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("optimize_percent_badge").assertTextEquals("0%")
+        composeRule.onNodeWithTag("btn_apply_all").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("optimize_percent_badge").assertTextEquals("100%")
+        composeRule.onNodeWithTag("topbar_percent_pill").assertTextEquals("100%")
+        composeRule.onNodeWithText("Đã tối ưu 100%").assertIsDisplayed()
+    }
+
+    @Test
+    fun `notification quick pairing button handles permission check and active state cleanly`() {
+        val vm = createVm(isConnected = false)
+        var hasNotifPerm = false
+        var startedCount = 0
+
+        composeRule.setContent {
+            XachAndGoTheme {
+                DroidTuneApp(
+                    vm = vm,
+                    notificationPermissionChecker = { hasNotifPerm },
+                    onToggleNotificationPairing = { _, enable, _ ->
+                        if (enable) {
+                            startedCount++
+                            FloatingPairingBridge.setNotificationRunning(true)
+                        } else {
+                            FloatingPairingBridge.setNotificationRunning(false)
+                        }
+                    }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        hasNotifPerm = true
+        composeRule.onNodeWithTag("btn_quick_pair_notification").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assert(startedCount == 1)
+        composeRule.onNodeWithTag("notif_pair_active_badge").performScrollTo().assertIsDisplayed()
+
+        // Toggle off
+        composeRule.onNodeWithTag("btn_quick_pair_notification").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("notif_pair_active_badge").assertDoesNotExist()
+    }
+
+    @Test
+    fun `loading progress banner shows clear percent during batch optimize and debloat 1-tap works`() {
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val disabled = mutableSetOf<String>()
+        val adb = object : FakeAdbShellGateway(isSessionConnected = true) {
+            override suspend fun execBatch(commands: List<String>): ShellResult {
+                if (commands.any { it.contains("private_dns_specifier") }) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        gate.await(2, java.util.concurrent.TimeUnit.SECONDS)
+                    }
+                }
+                return super.execBatch(commands)
+            }
+        }
+        adb.handler = { cmd ->
+            when {
+                cmd == "pm list packages" -> ShellResult(0, "package:com.miui.analytics\npackage:com.xiaomi.joyose")
+                cmd == "pm list packages -e" -> ShellResult(
+                    0,
+                    listOf("com.miui.analytics", "com.xiaomi.joyose")
+                        .filter { it !in disabled }
+                        .joinToString("\n") { "package:$it" }
+                )
+                cmd == "pm list packages -d" -> ShellResult(0, disabled.joinToString("\n") { "package:$it" })
+                cmd.startsWith("pm disable-user --user 0 ") -> {
+                    disabled += cmd.removePrefix("pm disable-user --user 0 ").trim()
+                    ShellResult(0, "Disabled")
+                }
+                else -> ShellResult(0, "")
+            }
+        }
+
+        val vm = createVm(isConnected = true, supportsLocaleForce = false, adbGateway = adb)
+        composeRule.setContent {
+            XachAndGoTheme { DroidTuneApp(vm = vm) }
+        }
+        composeRule.waitForIdle()
+
+        // 1. Trigger 1-tap apply all & verify loading_progress_banner + loading_progress_percent are shown
+        composeRule.onNodeWithTag("nav_tab_1").performClick()
+        composeRule.onNodeWithTag("btn_apply_all").performClick()
+
+        val deadline = System.currentTimeMillis() + 2000L
+        while (System.currentTimeMillis() < deadline && vm.uiState.value.operationProgress == null) {
+            Thread.sleep(10)
+        }
+        composeRule.onNodeWithTag("loading_progress_banner").assertIsDisplayed()
+        composeRule.onNodeWithTag("loading_progress_percent").assertIsDisplayed()
+
+        gate.countDown()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("loading_progress_banner").assertDoesNotExist()
+
+        // 2. Switch to Debloat tab and verify 1-tap Clean All Recommended
+        composeRule.onNodeWithTag("nav_tab_2").performClick()
+        composeRule.onNodeWithTag("btn_debloat_all_recommended").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("100%").assertIsDisplayed()
+    }
 }

@@ -1,0 +1,341 @@
+package vn.droidtune.adb.adb
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import androidx.core.app.RemoteInput
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import vn.droidtune.adb.MainActivity
+import vn.droidtune.adb.R
+import vn.droidtune.adb.ui.AppLanguage
+
+/**
+ * Shizuku-style Wireless ADB pairing service using mDNS (`_adb-tls-pairing._tcp`) auto-port
+ * discovery and an inline `RemoteInput` notification so users only type the 6-digit code
+ * directly from the notification shade without Overlay permission or leaving Settings.
+ */
+class WirelessPairingNotificationService : Service() {
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var discoveryObserverJob: Job? = null
+    private var currentLanguage = AppLanguage.VI
+
+    private var latestPairingEndpoint: DiscoveredAdbEndpoint? = null
+    private var latestConnectEndpoint: DiscoveredAdbEndpoint? = null
+    private var statusOverride: String? = null
+    private var isBusy = false
+    private var isConnected = false
+    private var isError = false
+
+    private val adbManager by lazy { LocalAdbManager.getInstance(applicationContext) }
+    private val controller by lazy { FloatingPairingController(adbManager) }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        currentLanguage = readSavedLanguage()
+        ensureNotificationChannel()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        currentLanguage = when (intent?.getStringExtra(EXTRA_LANGUAGE)) {
+            AppLanguage.EN.code -> AppLanguage.EN
+            AppLanguage.VI.code -> AppLanguage.VI
+            else -> readSavedLanguage()
+        }
+
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopSelfCleanly()
+                return START_NOT_STICKY
+            }
+            ACTION_REPLY_PAIRING -> {
+                startForegroundCompat(buildNotification())
+                val replyText = RemoteInput.getResultsFromIntent(intent)
+                    ?.getCharSequence(KEY_PAIRING_REPLY)
+                    ?.toString()
+                    .orEmpty()
+                handleReplySubmission(replyText)
+                return START_STICKY
+            }
+            else -> {
+                statusOverride = null
+                isBusy = false
+                isError = false
+                isConnected = adbManager.isSessionConnected
+                FloatingPairingBridge.setNotificationRunning(true)
+                startForegroundCompat(buildNotification())
+                startMdnsObservation()
+                return START_STICKY
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        discoveryObserverJob?.cancel()
+        runCatching { adbManager.discoveryGateway.stopDiscovery() }
+        FloatingPairingBridge.setNotificationRunning(false)
+        serviceScope.cancel()
+        super.onDestroy()
+    }
+
+    private fun startMdnsObservation() {
+        val discovery = adbManager.discoveryGateway
+        discovery.startDiscovery(includePairing = true, includeConnect = true)
+        discoveryObserverJob?.cancel()
+        discoveryObserverJob = serviceScope.launch {
+            discovery.state.collectLatest { st ->
+                latestPairingEndpoint = st.pairingEndpoint
+                latestConnectEndpoint = st.connectEndpoint
+                FloatingPairingBridge.updateDiscoveredEndpoints(
+                    pairingPort = st.pairingEndpoint?.port,
+                    connectPort = st.connectEndpoint?.port
+                )
+                updateNotification()
+            }
+        }
+    }
+
+    private fun handleReplySubmission(replyText: String) {
+        isBusy = true
+        isError = false
+        statusOverride = if (currentLanguage == AppLanguage.VI) {
+            "Đang ghép đôi & kết nối ADB..."
+        } else {
+            "Pairing & connecting ADB..."
+        }
+        updateNotification()
+
+        serviceScope.launch {
+            val endpoint = latestPairingEndpoint
+            val ok = controller.submitNotificationReply(
+                replyText = replyText,
+                discoveredPort = endpoint?.port,
+                discoveredHost = endpoint?.host,
+                language = currentLanguage
+            )
+            val bridgeState = FloatingPairingBridge.status.value
+            isBusy = false
+            isConnected = ok
+            isError = !ok
+            statusOverride = bridgeState.statusMessage.takeIf { it.isNotBlank() }
+            updateNotification()
+        }
+    }
+
+    private fun stopSelfCleanly() {
+        discoveryObserverJob?.cancel()
+        runCatching { adbManager.discoveryGateway.stopDiscovery() }
+        FloatingPairingBridge.setNotificationRunning(false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } else {
+            @Suppress("DEPRECATION")
+            stopForeground(true)
+        }
+        stopSelf()
+    }
+
+    private fun startForegroundCompat(notification: Notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun updateNotification() {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        nm.notify(NOTIFICATION_ID, buildNotification())
+    }
+
+    private fun ensureNotificationChannel() {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        if (nm.getNotificationChannel(CHANNEL_ID) == null) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "Ghép đôi ADB qua thông báo",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "Tự tìm cổng Gỡ lỗi không dây và cho phép nhập mã 6 số ngay trên thông báo."
+                setShowBadge(false)
+                setSound(null, null)
+                enableVibration(false)
+            }
+            nm.createNotificationChannel(channel)
+        }
+    }
+
+    private fun buildNotification(): Notification {
+        val openAppPending = PendingIntent.getActivity(
+            this,
+            101,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        val stopPending = PendingIntent.getService(
+            this,
+            102,
+            stopIntent(this),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        val pairingPort = latestPairingEndpoint?.port
+        val (title, body) = when {
+            isConnected -> {
+                if (currentLanguage == AppLanguage.VI) {
+                    "Đã kết nối ADB thành công!" to "Chạm vào thông báo để quay lại Xach & Go tối ưu 1 chạm."
+                } else {
+                    "Wireless ADB Connected!" to "Tap to return to Xach & Go for 1-tap optimization."
+                }
+            }
+            isBusy -> {
+                if (currentLanguage == AppLanguage.VI) {
+                    "Đang xử lý ghép đôi..." to (statusOverride ?: "Vui lòng đợi giây lát...")
+                } else {
+                    "Pairing in progress..." to (statusOverride ?: "Please wait...")
+                }
+            }
+            isError && !statusOverride.isNullOrBlank() -> {
+                if (currentLanguage == AppLanguage.VI) {
+                    "Ghép đôi chưa thành công" to statusOverride!!
+                } else {
+                    "Pairing Failed" to statusOverride!!
+                }
+            }
+            pairingPort != null -> {
+                if (currentLanguage == AppLanguage.VI) {
+                    "Đã thấy cổng ghép đôi: $pairingPort" to
+                        "Bấm 'Nhập mã 6 số' bên dưới và gõ 6 chữ số (không cần gõ cổng)."
+                } else {
+                    "Pairing port found: $pairingPort" to
+                        "Tap 'Enter 6-digit code' below and type the 6 digits (port auto-filled)."
+                }
+            }
+            else -> {
+                if (currentLanguage == AppLanguage.VI) {
+                    "Đang tìm hộp thoại Ghép đôi ADB..." to
+                        "Mở Gỡ lỗi không dây -> Ghép đôi bằng mã, rồi nhập mã ngay tại đây."
+                } else {
+                    "Searching for ADB pairing service..." to
+                        "Open Wireless Debugging -> Pair with pairing code, then reply here."
+                }
+            }
+        }
+
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_hand)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setOngoing(!isConnected)
+            .setAutoCancel(isConnected)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(openAppPending)
+
+        if (!isConnected) {
+            val replyHint = when {
+                pairingPort != null && currentLanguage == AppLanguage.VI ->
+                    "Nhập mã 6 số (cổng $pairingPort)"
+                pairingPort != null ->
+                    "6-digit code (port $pairingPort)"
+                currentLanguage == AppLanguage.VI ->
+                    "Mã 6 số (hoặc: Cổng Mã6Số)"
+                else ->
+                    "6-digit code (or: Port Code)"
+            }
+            val remoteInput = RemoteInput.Builder(KEY_PAIRING_REPLY)
+                .setLabel(replyHint)
+                .build()
+
+            val replyIntent = Intent(this, WirelessPairingNotificationService::class.java).apply {
+                action = ACTION_REPLY_PAIRING
+                putExtra(EXTRA_LANGUAGE, currentLanguage.code)
+            }
+            val replyFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            } else {
+                PendingIntent.FLAG_UPDATE_CURRENT
+            }
+            val replyPending = PendingIntent.getService(this, 103, replyIntent, replyFlags)
+
+            val actionLabel = if (currentLanguage == AppLanguage.VI) {
+                if (pairingPort != null) "Nhập mã 6 số ($pairingPort)" else "Nhập mã ghép đôi"
+            } else {
+                if (pairingPort != null) "Enter 6-digit code ($pairingPort)" else "Enter pairing code"
+            }
+
+            val replyAction = NotificationCompat.Action.Builder(
+                R.drawable.ic_stat_hand,
+                actionLabel,
+                replyPending
+            )
+                .addRemoteInput(remoteInput)
+                .setAllowGeneratedReplies(false)
+                .build()
+
+            builder.addAction(replyAction)
+        } else {
+            val openLabel = if (currentLanguage == AppLanguage.VI) "Mở Xach & Go" else "Open Xach & Go"
+            builder.addAction(0, openLabel, openAppPending)
+        }
+
+        val closeLabel = if (currentLanguage == AppLanguage.VI) "Đóng" else "Stop"
+        builder.addAction(0, closeLabel, stopPending)
+        return builder.build()
+    }
+
+    private fun readSavedLanguage(): AppLanguage {
+        val prefs = getSharedPreferences("xach_and_go_prefs", Context.MODE_PRIVATE)
+        return if (prefs.getString("app_language", "vi") == AppLanguage.EN.code) {
+            AppLanguage.EN
+        } else {
+            AppLanguage.VI
+        }
+    }
+
+    companion object {
+        const val ACTION_START = "vn.droidtune.adb.action.START_NOTIF_PAIRING"
+        const val ACTION_REPLY_PAIRING = "vn.droidtune.adb.action.REPLY_NOTIF_PAIRING"
+        const val ACTION_STOP = "vn.droidtune.adb.action.STOP_NOTIF_PAIRING"
+        const val EXTRA_LANGUAGE = "extra_language"
+        const val KEY_PAIRING_REPLY = "key_adb_pairing_code"
+
+        private const val CHANNEL_ID = "xach_go_notif_pairing"
+        private const val NOTIFICATION_ID = 4402
+
+        fun startIntent(context: Context, language: AppLanguage): Intent =
+            Intent(context, WirelessPairingNotificationService::class.java).apply {
+                action = ACTION_START
+                putExtra(EXTRA_LANGUAGE, language.code)
+            }
+
+        fun stopIntent(context: Context): Intent =
+            Intent(context, WirelessPairingNotificationService::class.java).apply {
+                action = ACTION_STOP
+            }
+    }
+}

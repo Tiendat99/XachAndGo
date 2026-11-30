@@ -274,4 +274,196 @@ object KitKatIcons {
             }
         }.build()
     }
+
+    val SunLight: ImageVector by lazy {
+        ImageVector.Builder("SunLight", 20.dp, 20.dp, 24f, 24f).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2.0f,
+                strokeLineCap = StrokeCap.Round
+            ) {
+                moveTo(12f, 7.5f)
+                curveTo(14.48f, 7.5f, 16.5f, 9.52f, 16.5f, 12f)
+                reflectiveCurveTo(14.48f, 16.5f, 12f, 16.5f)
+                reflectiveCurveTo(7.5f, 14.48f, 7.5f, 12f)
+                reflectiveCurveTo(9.52f, 7.5f, 12f, 7.5f)
+                close()
+                moveTo(12f, 2.5f); lineTo(12f, 4.5f)
+                moveTo(12f, 19.5f); lineTo(12f, 21.5f)
+                moveTo(2.5f, 12f); lineTo(4.5f, 12f)
+                moveTo(19.5f, 12f); lineTo(21.5f, 12f)
+                moveTo(5.3f, 5.3f); lineTo(6.7f, 6.7f)
+                moveTo(17.3f, 17.3f); lineTo(18.7f, 18.7f)
+                moveTo(18.7f, 5.3f); lineTo(17.3f, 6.7f)
+                moveTo(6.7f, 17.3f); lineTo(5.3f, 18.7f)
+            }
+        }.build()
+    }
+
+    val MoonDark: ImageVector by lazy {
+        ImageVector.Builder("MoonDark", 20.dp, 20.dp, 24f, 24f).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(12.2f, 3f)
+                curveTo(7.3f, 3.1f, 3.4f, 7.1f, 3.4f, 12f)
+                curveTo(3.4f, 16.97f, 7.43f, 21f, 12.4f, 21f)
+                curveTo(16.1f, 21f, 19.25f, 18.76f, 20.6f, 15.55f)
+                curveTo(19.5f, 16f, 18.3f, 16.25f, 17f, 16.25f)
+                curveTo(12.45f, 16.25f, 8.75f, 12.55f, 8.75f, 8f)
+                curveTo(8.75f, 6.1f, 9.4f, 4.35f, 10.5f, 2.96f)
+                curveTo(11.05f, 2.98f, 11.6f, 2.99f, 12.2f, 3f)
+                close()
+            }
+        }.build()
+    }
+
+    val BellNotif: ImageVector by lazy {
+        ImageVector.Builder("BellNotif", 20.dp, 20.dp, 24f, 24f).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(12f, 22f)
+                curveTo(13.1f, 22f, 14f, 21.1f, 14f, 20f)
+                horizontalLineTo(10f)
+                curveTo(10f, 21.1f, 10.9f, 22f, 12f, 22f)
+                close()
+                moveTo(18f, 16f)
+                verticalLineTo(11f)
+                curveTo(18f, 7.93f, 16.36f, 5.36f, 13.5f, 4.68f)
+                verticalLineTo(4f)
+                curveTo(13.5f, 3.17f, 12.83f, 2.5f, 12f, 2.5f)
+                reflectiveCurveTo(10.5f, 3.17f, 10.5f, 4f)
+                verticalLineTo(4.68f)
+                curveTo(7.63f, 5.36f, 6f, 7.92f, 6f, 11f)
+                verticalLineTo(16f)
+                lineTo(4f, 18f)
+                verticalLineTo(19f)
+                horizontalLineTo(20f)
+                verticalLineTo(18f)
+                lineTo(18f, 16f)
+                close()
+            }
+        }.build()
+    }
+
+    val ShieldDns: ImageVector by lazy {
+        ImageVector.Builder("ShieldDns", 20.dp, 20.dp, 24f, 24f).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(12f, 2f)
+                lineTo(4f, 5.5f)
+                verticalLineTo(11.1f)
+                curveTo(4f, 16.1f, 7.4f, 20.7f, 12f, 22f)
+                curveTo(16.6f, 20.7f, 20f, 16.1f, 20f, 11.1f)
+                verticalLineTo(5.5f)
+                lineTo(12f, 2f)
+                close()
+                moveTo(10.5f, 16.2f)
+                lineTo(7.2f, 12.9f)
+                lineTo(8.6f, 11.5f)
+                lineTo(10.5f, 13.4f)
+                lineTo(15.4f, 8.5f)
+                lineTo(16.8f, 9.9f)
+                lineTo(10.5f, 16.2f)
+                close()
+            }
+        }.build()
+    }
+
+    val GlobeLocale: ImageVector by lazy {
+        ImageVector.Builder("GlobeLocale", 20.dp, 20.dp, 24f, 24f).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.9f
+            ) {
+                moveTo(12f, 3f)
+                curveTo(16.97f, 3f, 21f, 7.03f, 21f, 12f)
+                reflectiveCurveTo(16.97f, 21f, 12f, 21f)
+                reflectiveCurveTo(3f, 16.97f, 3f, 12f)
+                reflectiveCurveTo(7.03f, 3f, 12f, 3f)
+                close()
+                moveTo(3.5f, 12f); lineTo(20.5f, 12f)
+                moveTo(12f, 3f)
+                curveTo(14.5f, 6f, 14.5f, 18f, 12f, 21f)
+                moveTo(12f, 3f)
+                curveTo(9.5f, 6f, 9.5f, 18f, 12f, 21f)
+            }
+        }.build()
+    }
+
+    val CpuChip: ImageVector by lazy {
+        ImageVector.Builder("CpuChip", 20.dp, 20.dp, 24f, 24f).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.9f,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(7f, 7f); horizontalLineTo(17f); verticalLineTo(17f); horizontalLineTo(7f); close()
+                moveTo(9f, 3f); lineTo(9f, 6f)
+                moveTo(15f, 3f); lineTo(15f, 6f)
+                moveTo(9f, 18f); lineTo(9f, 21f)
+                moveTo(15f, 18f); lineTo(15f, 21f)
+                moveTo(3f, 9f); lineTo(6f, 9f)
+                moveTo(3f, 15f); lineTo(6f, 15f)
+                moveTo(18f, 9f); lineTo(21f, 9f)
+                moveTo(18f, 15f); lineTo(21f, 15f)
+            }
+        }.build()
+    }
+
+    val BankLock: ImageVector by lazy {
+        ImageVector.Builder("BankLock", 20.dp, 20.dp, 24f, 24f).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(18f, 9f)
+                horizontalLineTo(17f)
+                verticalLineTo(7f)
+                curveTo(17f, 4.24f, 14.76f, 2f, 12f, 2f)
+                reflectiveCurveTo(7f, 4.24f, 7f, 7f)
+                verticalLineTo(9f)
+                horizontalLineTo(6f)
+                curveTo(4.9f, 9f, 4f, 9.9f, 4f, 11f)
+                verticalLineTo(20f)
+                curveTo(4f, 21.1f, 4.9f, 22f, 6f, 22f)
+                horizontalLineTo(18f)
+                curveTo(19.1f, 22f, 20f, 21.1f, 20f, 20f)
+                verticalLineTo(11f)
+                curveTo(20f, 9.9f, 19.1f, 9f, 18f, 9f)
+                close()
+                moveTo(9f, 7f)
+                curveTo(9f, 5.34f, 10.34f, 4f, 12f, 4f)
+                reflectiveCurveTo(15f, 5.34f, 15f, 7f)
+                verticalLineTo(9f)
+                horizontalLineTo(9f)
+                verticalLineTo(7f)
+                close()
+                moveTo(12f, 17f)
+                curveTo(10.9f, 17f, 10f, 16.1f, 10f, 15f)
+                reflectiveCurveTo(10.9f, 13f, 12f, 13f)
+                reflectiveCurveTo(14f, 13.9f, 14f, 15f)
+                reflectiveCurveTo(13.1f, 17f, 12f, 17f)
+                close()
+            }
+        }.build()
+    }
+
+    val WifiAdb: ImageVector by lazy {
+        ImageVector.Builder("WifiAdb", 24.dp, 24.dp, 24f, 24f).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2.1f,
+                strokeLineCap = StrokeCap.Round
+            ) {
+                moveTo(2.5f, 8.5f)
+                curveTo(7.8f, 3.8f, 16.2f, 3.8f, 21.5f, 8.5f)
+                moveTo(6f, 12.2f)
+                curveTo(9.4f, 9.1f, 14.6f, 9.1f, 18f, 12.2f)
+                moveTo(9.5f, 15.8f)
+                curveTo(11f, 14.4f, 13f, 14.4f, 14.5f, 15.8f)
+            }
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(12f, 18.2f)
+                curveTo(13.1f, 18.2f, 14f, 19.1f, 14f, 20.2f)
+                reflectiveCurveTo(13.1f, 22.2f, 12f, 22.2f)
+                reflectiveCurveTo(10f, 21.3f, 10f, 20.2f)
+                reflectiveCurveTo(10.9f, 18.2f, 12f, 18.2f)
+                close()
+            }
+        }.build()
+    }
 }

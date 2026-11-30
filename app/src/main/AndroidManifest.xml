@@ -53,6 +53,15 @@
                 android:value="Floating input bubble for entering Android Wireless Debugging pairing port and code while keeping the system dialog open." />
         </service>
 
+        <service
+            android:name=".adb.WirelessPairingNotificationService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Notification RemoteInput pairing assistant that discovers the Wireless Debugging pairing port via mDNS and pairs in-place." />
+        </service>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

@@ -20,10 +20,15 @@ import androidx.compose.ui.unit.sp
 
 @Immutable
 data class KitKatExtendedColors(
+    val isDark: Boolean,
     val headerContainer: Color,
     val headerOnContainer: Color,
+    val headerControlBg: Color,
     val holoCyan: Color,
+    val holoBlueDark: Color,
     val cardBorder: Color,
+    val cardBevelBottom: Color,
+    val sectionDivider: Color,
     val successContainer: Color,
     val successContent: Color,
     val warningContainer: Color,
@@ -37,10 +42,15 @@ data class KitKatExtendedColors(
 )
 
 private val LightKitKatExtended = KitKatExtendedColors(
-    headerContainer = Color(0xFF131922),
-    headerOnContainer = Color(0xFFF8FAFC),
-    holoCyan = Color(0xFF33B5E5),
-    cardBorder = Color(0xFFD0DCE8),
+    isDark = false,
+    headerContainer = Color(0xFFF6F9FC),
+    headerOnContainer = Color(0xFF0F172A),
+    headerControlBg = Color(0xFFE2EBF4),
+    holoCyan = Color(0xFF0099CC),
+    holoBlueDark = Color(0xFF0077AA),
+    cardBorder = Color(0xFFCBD7E4),
+    cardBevelBottom = Color(0xFFB4C4D6),
+    sectionDivider = Color(0xFF0099CC),
     successContainer = Color(0xFFDCFCE7),
     successContent = Color(0xFF15803D),
     warningContainer = Color(0xFFFEF3C7),
@@ -54,10 +64,15 @@ private val LightKitKatExtended = KitKatExtendedColors(
 )
 
 private val DarkKitKatExtended = KitKatExtendedColors(
-    headerContainer = Color(0xFF0E131A),
+    isDark = true,
+    headerContainer = Color(0xFF11161D),
     headerOnContainer = Color(0xFFF8FAFC),
+    headerControlBg = Color(0xFF1D2633),
     holoCyan = Color(0xFF33B5E5),
-    cardBorder = Color(0xFF263344),
+    holoBlueDark = Color(0xFF0099CC),
+    cardBorder = Color(0xFF283546),
+    cardBevelBottom = Color(0xFF090D12),
+    sectionDivider = Color(0xFF33B5E5),
     successContainer = Color(0xFF113524),
     successContent = Color(0xFF4ADE80),
     warningContainer = Color(0xFF3A280D),
@@ -66,7 +81,7 @@ private val DarkKitKatExtended = KitKatExtendedColors(
     errorContent = Color(0xFFF87171),
     neutralBadgeBg = Color(0xFF1E293B),
     neutralBadgeText = Color(0xFFCBD5E1),
-    terminalContainer = Color(0xFF090D12),
+    terminalContainer = Color(0xFF080C10),
     terminalText = Color(0xFFE2E8F0)
 )
 
@@ -83,14 +98,14 @@ private val KitKatLightScheme = lightColorScheme(
     onSecondaryContainer = Color(0xFF1E293B),
     tertiary = Color(0xFF16A34A),
     onTertiary = Color.White,
-    background = Color(0xFFEEF3F8),
+    background = Color(0xFFE9EFF5),
     onBackground = Color(0xFF0F172A),
     surface = Color(0xFFFFFFFF),
     onSurface = Color(0xFF0F172A),
-    surfaceVariant = Color(0xFFE6EEF6),
+    surfaceVariant = Color(0xFFE3ECF5),
     onSurfaceVariant = Color(0xFF475569),
     outline = Color(0xFF94A3B8),
-    outlineVariant = Color(0xFFD0DCE8),
+    outlineVariant = Color(0xFFCBD7E4),
     error = Color(0xFFDC2626),
     onError = Color.White,
     errorContainer = Color(0xFFFEE2E2),
@@ -108,26 +123,27 @@ private val KitKatDarkScheme = darkColorScheme(
     onSecondaryContainer = Color(0xFFE2E8F0),
     tertiary = Color(0xFF4ADE80),
     onTertiary = Color(0xFF052E16),
-    background = Color(0xFF0B0F14),
+    background = Color(0xFF0A0E13),
     onBackground = Color(0xFFF1F5F9),
     surface = Color(0xFF141B24),
     onSurface = Color(0xFFF1F5F9),
     surfaceVariant = Color(0xFF1B2532),
     onSurfaceVariant = Color(0xFF94A3B8),
     outline = Color(0xFF475569),
-    outlineVariant = Color(0xFF263344),
+    outlineVariant = Color(0xFF283546),
     error = Color(0xFFF87171),
     onError = Color(0xFF450A0A),
     errorContainer = Color(0xFF3B1519),
     onErrorContainer = Color(0xFFFECACA)
 )
 
+// Android 4.4 KitKat signature crisp corners (4-8dp rather than oversized rounded bubbles)
 private val KitKatShapes = Shapes(
-    extraSmall = RoundedCornerShape(6.dp),
-    small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(12.dp),
-    large = RoundedCornerShape(14.dp),
-    extraLarge = RoundedCornerShape(18.dp)
+    extraSmall = RoundedCornerShape(4.dp),
+    small = RoundedCornerShape(5.dp),
+    medium = RoundedCornerShape(7.dp),
+    large = RoundedCornerShape(9.dp),
+    extraLarge = RoundedCornerShape(12.dp)
 )
 
 private val KitKatTypography = Typography(

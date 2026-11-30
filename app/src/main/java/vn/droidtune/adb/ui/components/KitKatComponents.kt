@@ -1,6 +1,14 @@
 package vn.droidtune.adb.ui.components
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +30,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -39,18 +48,27 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import vn.droidtune.adb.R
 import vn.droidtune.adb.core.DiagnosticReportBuilder
 import vn.droidtune.adb.core.GitHubUpdateChecker
+import vn.droidtune.adb.ui.AdbConnectionPhase
 import vn.droidtune.adb.ui.AppErrorInfo
 import vn.droidtune.adb.ui.AppStrings
 import vn.droidtune.adb.ui.ApplyPhase
 import vn.droidtune.adb.ui.FeatureStatus
 import vn.droidtune.adb.ui.MainUiState
+import vn.droidtune.adb.ui.OperationProgress
 import vn.droidtune.adb.ui.UpdateUiState
 import vn.droidtune.adb.ui.theme.LocalKitKatColors
 
@@ -66,21 +84,297 @@ fun KitKatCard(
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, accentColor?.copy(alpha = 0.55f) ?: ext.cardBorder),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = if (ext.isDark) 0.dp else 1.dp)
     ) {
         if (accentColor != null) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(3.dp)
+                    .height(2.5.dp)
                     .background(accentColor)
             )
         }
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             content = content
         )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.dp)
+                .background(ext.cardBevelBottom.copy(alpha = 0.45f))
+        )
+    }
+}
+
+/**
+ * Classic Android 4.4 KitKat uppercase Holo section header with crisp 1.5dp underline.
+ */
+@Composable
+fun KitKatSectionHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    trailingText: String? = null
+) {
+    val ext = LocalKitKatColors.current
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title.uppercase(),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.9.sp
+                ),
+                color = ext.holoCyan,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!trailingText.isNullOrBlank()) {
+                Text(
+                    text = trailingText,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.5.dp)
+                .background(ext.sectionDivider.copy(alpha = 0.85f))
+        )
+    }
+}
+
+/**
+ * State-reactive KitKat 5-finger hand emblem whose ring & status indicator reflect live
+ * ADB connection state, optimization %, and loading activity.
+ */
+@Composable
+fun KitKatBrandStateBadge(
+    isConnected: Boolean,
+    phase: AdbConnectionPhase,
+    isBusy: Boolean,
+    appliedPercent: Int,
+    modifier: Modifier = Modifier,
+    size: Dp = 36.dp
+) {
+    val ext = LocalKitKatColors.current
+    val ringColor = when {
+        isBusy -> ext.holoCyan
+        phase == AdbConnectionPhase.ERROR -> ext.errorContent
+        phase == AdbConnectionPhase.PAIRING_REQUIRED -> ext.warningContent
+        isConnected && appliedPercent >= 100 -> ext.successContent
+        isConnected -> ext.holoCyan
+        else -> ext.warningContent.copy(alpha = 0.75f)
+    }
+    val pipColor = when {
+        isBusy -> ext.holoCyan
+        phase == AdbConnectionPhase.ERROR -> ext.errorContent
+        isConnected -> ext.successContent
+        else -> ext.warningContent
+    }
+
+    val spinAngle = if (isBusy) {
+        val transition = rememberInfiniteTransition(label = "kitkat_brand_spin")
+        val angle by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1100, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "kitkat_spin_angle"
+        )
+        angle
+    } else {
+        0f
+    }
+
+    Box(
+        modifier = modifier.size(size),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.size(size)) {
+            val strokePx = 2.4.dp.toPx()
+            drawCircle(
+                color = Color(0xFF17202B),
+                radius = (this.size.minDimension / 2f) - strokePx
+            )
+            if (isBusy) {
+                drawArc(
+                    color = ringColor.copy(alpha = 0.25f),
+                    startAngle = 0f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    style = Stroke(width = strokePx)
+                )
+                drawArc(
+                    color = ringColor,
+                    startAngle = spinAngle,
+                    sweepAngle = 115f,
+                    useCenter = false,
+                    style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                )
+            } else {
+                drawCircle(
+                    color = ringColor,
+                    radius = (this.size.minDimension / 2f) - (strokePx / 2f),
+                    style = Stroke(width = strokePx)
+                )
+            }
+        }
+        Image(
+            painter = painterResource(id = R.drawable.ic_hand_brand),
+            contentDescription = null,
+            modifier = Modifier.size(size * 0.56f)
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .size(size * 0.28f)
+                .clip(CircleShape)
+                .background(ext.headerContainer)
+                .padding(1.5.dp)
+                .clip(CircleShape)
+                .background(pipColor)
+        )
+    }
+}
+
+/**
+ * State-reactive icon tile for Optimization & Connection cards.
+ */
+@Composable
+fun FeatureIconBox(
+    icon: ImageVector,
+    phase: ApplyPhase,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalKitKatColors.current
+    val (bg, fg) = when (phase) {
+        ApplyPhase.APPLIED -> ext.successContainer to ext.successContent
+        ApplyPhase.APPLYING -> MaterialTheme.colorScheme.primaryContainer to ext.holoCyan
+        ApplyPhase.FAILED -> ext.errorContainer to ext.errorContent
+        ApplyPhase.UNAVAILABLE -> ext.warningContainer to ext.warningContent
+        ApplyPhase.NOT_APPLIED -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Surface(
+        modifier = modifier.size(34.dp),
+        shape = MaterialTheme.shapes.small,
+        color = bg,
+        border = BorderStroke(1.dp, fg.copy(alpha = 0.35f))
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            if (phase == ApplyPhase.APPLYING) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = ext.holoCyan
+                )
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = fg,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Global KitKat Loading Banner displaying clear live progress %, step counter, and current task.
+ */
+@Composable
+fun OperationProgressBanner(
+    progress: OperationProgress,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalKitKatColors.current
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("loading_progress_banner"),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        border = BorderStroke(1.dp, ext.holoCyan)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.2.dp,
+                        color = ext.holoCyan
+                    )
+                    Text(
+                        text = progress.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (!progress.isIndeterminate && progress.totalSteps > 0) {
+                    StatusPill(
+                        text = "${progress.percent}%",
+                        containerColor = ext.holoCyan,
+                        contentColor = Color.White,
+                        modifier = Modifier.testTag("loading_progress_percent")
+                    )
+                }
+            }
+            if (progress.currentStepLabel.isNotBlank()) {
+                Text(
+                    text = progress.currentStepLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (progress.isIndeterminate || progress.totalSteps <= 0) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(3.dp)),
+                    color = ext.holoCyan,
+                    trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.45f)
+                )
+            } else {
+                LinearProgressIndicator(
+                    progress = { progress.fraction },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp)),
+                    color = ext.holoCyan,
+                    trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.45f)
+                )
+            }
+        }
     }
 }
 
@@ -98,9 +392,9 @@ fun StatusPill(
         color = containerColor
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             if (dotColor != null) {
                 Box(
