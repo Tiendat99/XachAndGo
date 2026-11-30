@@ -4,7 +4,7 @@
   "gmsCapable": true,
   "supportsLocaleForce": true,
   "limitations": [
-    "OriginOS quan ly RAM/nen rat gat: can bat Cho phep chay nen cao trong iManager."
+    "OriginOS quản lý bộ nhớ và chạy nền rất chặt: nên bật Cho phép chạy nền cao trong iManager."
   ],
   "autostartComponent": "com.iqoo.secure/com.iqoo.secure.ui.phoneoptimize.BgStartUpManagerActivity",
   "protectedPackages": [
@@ -12,10 +12,10 @@
     "com.bbk.launcher2"
   ],
   "bloatware": [
-    {"pkg": "com.vivo.browser", "label": "vivo Browser CN", "removal": "Recommended", "desc": "Trinh duyet noi dia day thong bao tieng Trung"},
-    {"pkg": "com.bbk.appstore", "label": "vivo App Store CN", "removal": "Recommended", "desc": "Kho ung dung noi dia TQ"},
-    {"pkg": "com.vivo.game", "label": "vivo Game Center", "removal": "Recommended", "desc": "Trung tam game noi dia"},
-    {"pkg": "com.vivo.wallet", "label": "vivo Wallet CN", "removal": "Recommended", "desc": "Vi dien tu noi dia"},
-    {"pkg": "com.vivo.ad", "label": "vivo Ad Service", "removal": "Recommended", "desc": "Dich vu quang cao he thong"}
+    {"pkg": "com.vivo.browser", "label": "vivo Browser (Nội địa)", "removal": "Recommended", "desc": "Trình duyệt nội địa hay đẩy thông báo tiếng Trung"},
+    {"pkg": "com.bbk.appstore", "label": "vivo App Store (Nội địa)", "removal": "Recommended", "desc": "Kho ứng dụng nội địa Trung Quốc"},
+    {"pkg": "com.vivo.game", "label": "vivo Game Center", "removal": "Recommended", "desc": "Trung tâm trò chơi nội địa"},
+    {"pkg": "com.vivo.wallet", "label": "vivo Wallet (Nội địa)", "removal": "Recommended", "desc": "Ví điện tử nội địa"},
+    {"pkg": "com.vivo.ad", "label": "vivo Ad Service", "removal": "Recommended", "desc": "Dịch vụ quảng cáo hệ thống"}
   ]
 }

@@ -2,12 +2,17 @@ package vn.droidtune.adb.testutil
 
 import vn.droidtune.adb.adb.AdbShellGateway
 import vn.droidtune.adb.adb.ShellResult
+import vn.droidtune.adb.core.ApkDownloadResult
+import vn.droidtune.adb.core.AppReleaseInfo
+import vn.droidtune.adb.core.AppUpdateRepository
 import vn.droidtune.adb.core.BloatwareEntry
 import vn.droidtune.adb.core.DeviceInfo
 import vn.droidtune.adb.core.DriverLoadResult
 import vn.droidtune.adb.core.OemDriver
 import vn.droidtune.adb.core.OemDriverRepository
 import vn.droidtune.adb.core.RomRegion
+import vn.droidtune.adb.core.UpdateCheckResult
+import java.io.File
 
 class FakeAdbShellGateway(
     override var isSessionConnected: Boolean = true
@@ -66,6 +71,29 @@ class FakeDriverRepository(
     override suspend fun loadForDevice(device: DeviceInfo, baseUrl: String): DriverLoadResult {
         requestedBaseUrls += baseUrl
         return result
+    }
+}
+
+class FakeUpdateRepository(
+    var checkResult: UpdateCheckResult = UpdateCheckResult.UpToDate("1.1.0"),
+    var downloadResult: ApkDownloadResult = ApkDownloadResult.Error("No binary configured")
+) : AppUpdateRepository {
+    var checkCalls = 0
+    var downloadCalls = 0
+
+    override suspend fun checkForUpdate(currentVersion: String, githubRepo: String): UpdateCheckResult {
+        checkCalls++
+        return checkResult
+    }
+
+    override suspend fun downloadAndVerifyApk(
+        release: AppReleaseInfo,
+        onProgress: (Float) -> Unit
+    ): ApkDownloadResult {
+        downloadCalls++
+        onProgress(0.5f)
+        onProgress(1.0f)
+        return downloadResult
     }
 }
 

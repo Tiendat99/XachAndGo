@@ -10,11 +10,26 @@ import vn.droidtune.adb.core.SafetyDecision
 import vn.droidtune.adb.core.SafetyGate
 import vn.droidtune.adb.core.SnapshotEntry
 import vn.droidtune.adb.core.SnapshotManager
+import vn.droidtune.adb.ui.ApplyPhase
+import vn.droidtune.adb.ui.FeatureId
+import vn.droidtune.adb.ui.FeatureStatus
 
 data class PackageInventory(
     val allPackages: Set<String> = emptySet(),
     val enabledPackages: Set<String> = emptySet(),
     val disabledPackages: Set<String> = emptySet()
+)
+
+data class AppliedSystemInspection(
+    val privateDnsMode: String = "",
+    val privateDnsHost: String = "",
+    val windowScale: String = "",
+    val transitionScale: String = "",
+    val animatorScale: String = "",
+    val systemLocales: String = "",
+    val whitelistedPackages: Set<String> = emptySet(),
+    val adbEnabled: String = "",
+    val featureStatuses: Map<FeatureId, FeatureStatus> = emptyMap()
 )
 
 /**
@@ -38,6 +53,165 @@ class OptimizationEngine(
             disabledPackages = disabled
         )
     }
+
+    suspend fun inspectAppliedFeatures(
+        device: DeviceInfo,
+        driver: OemDriver?,
+        notificationTargets: List<String>,
+        artAlreadyApplied: Boolean = false,
+        bankingAlreadyApplied: Boolean = false
+    ): AppliedSystemInspection {
+        if (!adb.isSessionConnected) {
+            return AppliedSystemInspection(
+                featureStatuses = buildOfflineStatuses(device, driver, artAlreadyApplied, bankingAlreadyApplied)
+            )
+        }
+
+        val now = System.currentTimeMillis()
+        val dnsMode = normalizeSettingValue(adb.exec("settings get global private_dns_mode").output)
+        val dnsHost = normalizeSettingValue(adb.exec("settings get global private_dns_specifier").output)
+        val winScale = normalizeSettingValue(adb.exec("settings get global window_animation_scale").output)
+        val transScale = normalizeSettingValue(adb.exec("settings get global transition_animation_scale").output)
+        val animScale = normalizeSettingValue(adb.exec("settings get global animator_duration_scale").output)
+        val locales = normalizeSettingValue(adb.exec("settings get system system_locales").output)
+        val adbEnabled = normalizeSettingValue(adb.exec("settings get global adb_enabled").output)
+        val whitelistRaw = adb.exec("dumpsys deviceidle whitelist")
+        val whitelisted = if (whitelistRaw.isSuccess) parseWhitelistPackages(whitelistRaw.output) else emptySet()
+
+        val cleanTargets = notificationTargets.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val notifStatus = when {
+            !device.hasGms && (driver == null || !driver.gmsCapable) -> FeatureStatus(
+                phase = ApplyPhase.UNAVAILABLE,
+                detail = "no_gms",
+                verifiedFromDevice = true,
+                updatedAtMs = now
+            )
+            cleanTargets.isNotEmpty() && cleanTargets.all { it in whitelisted } -> FeatureStatus(
+                phase = ApplyPhase.APPLIED,
+                detail = "${cleanTargets.size}/${cleanTargets.size}",
+                verifiedFromDevice = true,
+                updatedAtMs = now
+            )
+            else -> {
+                val matched = cleanTargets.count { it in whitelisted }
+                FeatureStatus(
+                    phase = ApplyPhase.NOT_APPLIED,
+                    detail = if (matched > 0) "$matched/${cleanTargets.size}" else "",
+                    verifiedFromDevice = true,
+                    updatedAtMs = now
+                )
+            }
+        }
+
+        val dnsStatus = if (dnsMode.equals("hostname", ignoreCase = true) && dnsHost.isNotBlank()) {
+            FeatureStatus(
+                phase = ApplyPhase.APPLIED,
+                detail = dnsHost,
+                verifiedFromDevice = true,
+                updatedAtMs = now
+            )
+        } else {
+            FeatureStatus(
+                phase = ApplyPhase.NOT_APPLIED,
+                detail = dnsMode,
+                verifiedFromDevice = true,
+                updatedAtMs = now
+            )
+        }
+
+        val scaleNums = listOf(winScale, transScale, animScale).mapNotNull { it.toDoubleOrNull() }
+        val animStatus = if (scaleNums.size == 3 && scaleNums.all { it <= 0.5 }) {
+            FeatureStatus(
+                phase = ApplyPhase.APPLIED,
+                detail = "${winScale}x",
+                verifiedFromDevice = true,
+                updatedAtMs = now
+            )
+        } else {
+            FeatureStatus(
+                phase = ApplyPhase.NOT_APPLIED,
+                detail = if (winScale.isNotBlank()) "${winScale}x" else "",
+                verifiedFromDevice = true,
+                updatedAtMs = now
+            )
+        }
+
+        val localeStatus = when {
+            locales.contains("vi", ignoreCase = true) -> FeatureStatus(
+                phase = ApplyPhase.APPLIED,
+                detail = locales,
+                verifiedFromDevice = true,
+                updatedAtMs = now
+            )
+            driver == null || !driver.supportsLocaleForce -> FeatureStatus(
+                phase = ApplyPhase.UNAVAILABLE,
+                detail = locales,
+                verifiedFromDevice = true,
+                updatedAtMs = now
+            )
+            else -> FeatureStatus(
+                phase = ApplyPhase.NOT_APPLIED,
+                detail = locales,
+                verifiedFromDevice = true,
+                updatedAtMs = now
+            )
+        }
+
+        val artStatus = if (artAlreadyApplied) {
+            FeatureStatus(phase = ApplyPhase.APPLIED, verifiedFromDevice = false, updatedAtMs = now)
+        } else {
+            FeatureStatus(phase = ApplyPhase.NOT_APPLIED, verifiedFromDevice = false, updatedAtMs = now)
+        }
+
+        val bankingStatus = if (adbEnabled == "0" || bankingAlreadyApplied) {
+            FeatureStatus(phase = ApplyPhase.APPLIED, verifiedFromDevice = adbEnabled == "0", updatedAtMs = now)
+        } else {
+            FeatureStatus(phase = ApplyPhase.NOT_APPLIED, verifiedFromDevice = adbEnabled.isNotBlank(), updatedAtMs = now)
+        }
+
+        val map = mapOf(
+            FeatureId.NOTIFICATIONS to notifStatus,
+            FeatureId.PRIVATE_DNS to dnsStatus,
+            FeatureId.ANIMATION_SCALE to animStatus,
+            FeatureId.FORCE_LOCALE_VI to localeStatus,
+            FeatureId.ART_DEXOPT to artStatus,
+            FeatureId.BANKING_HIDE_ADB to bankingStatus
+        )
+
+        return AppliedSystemInspection(
+            privateDnsMode = dnsMode,
+            privateDnsHost = dnsHost,
+            windowScale = winScale,
+            transitionScale = transScale,
+            animatorScale = animScale,
+            systemLocales = locales,
+            whitelistedPackages = whitelisted,
+            adbEnabled = adbEnabled,
+            featureStatuses = map
+        )
+    }
+
+    fun buildOfflineStatuses(
+        device: DeviceInfo,
+        driver: OemDriver?,
+        artAlreadyApplied: Boolean = false,
+        bankingAlreadyApplied: Boolean = false
+    ): Map<FeatureId, FeatureStatus> = mapOf(
+        FeatureId.NOTIFICATIONS to FeatureStatus(
+            phase = if (!device.hasGms && (driver == null || !driver.gmsCapable)) ApplyPhase.UNAVAILABLE else ApplyPhase.NOT_APPLIED
+        ),
+        FeatureId.PRIVATE_DNS to FeatureStatus(ApplyPhase.NOT_APPLIED),
+        FeatureId.ANIMATION_SCALE to FeatureStatus(ApplyPhase.NOT_APPLIED),
+        FeatureId.FORCE_LOCALE_VI to FeatureStatus(
+            phase = if (driver?.supportsLocaleForce == true) ApplyPhase.NOT_APPLIED else ApplyPhase.UNAVAILABLE
+        ),
+        FeatureId.ART_DEXOPT to FeatureStatus(
+            phase = if (artAlreadyApplied) ApplyPhase.APPLIED else ApplyPhase.NOT_APPLIED
+        ),
+        FeatureId.BANKING_HIDE_ADB to FeatureStatus(
+            phase = if (bankingAlreadyApplied) ApplyPhase.APPLIED else ApplyPhase.NOT_APPLIED
+        )
+    )
 
     suspend fun fixGmsNotifications(
         device: DeviceInfo,
@@ -341,6 +515,13 @@ class OptimizationEngine(
         }
         return result
     }
+
+    private fun parseWhitelistPackages(raw: String): Set<String> =
+        raw.lineSequence()
+            .flatMap { line -> line.split(',', ':').asSequence() }
+            .map { it.trim() }
+            .filter { SafetyGate.isValidPackageName(it) }
+            .toSet()
 
     private fun parsePackageList(result: ShellResult): Set<String> {
         if (!result.isSuccess) return emptySet()

@@ -61,13 +61,14 @@ class DeviceAndAppSmokeTest {
     @Test
     fun mainActivityLaunchesAndSwitchesTabs() {
         composeRule.onNodeWithTag("topbar_title").assertIsDisplayed()
-        composeRule.onNodeWithText("Thông tin thiết bị").assertIsDisplayed()
+        composeRule.onNodeWithTag("adb_status_pill").assertIsDisplayed()
+        composeRule.onNodeWithText("Thông tin máy & Hồ sơ tối ưu").assertIsDisplayed()
 
         composeRule.onNodeWithTag("nav_tab_1").performClick()
-        composeRule.onNodeWithText("Sửa trễ thông báo GMS / Zalo / Messenger").assertIsDisplayed()
+        composeRule.onNodeWithText("Chống trễ thông báo").assertIsDisplayed()
 
         composeRule.onNodeWithTag("nav_tab_2").performClick()
         composeRule.onNodeWithTag("nav_tab_3").performClick()
-        composeRule.onNodeWithText("Lịch sử Snapshot (Hoàn tác 1 chạm)").assertIsDisplayed()
+        composeRule.onNodeWithText("Khôi phục nhanh (1 chạm)").assertIsDisplayed()
     }
 }

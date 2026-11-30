@@ -4,13 +4,13 @@
   "gmsCapable": true,
   "supportsLocaleForce": false,
   "limitations": [
-    "Pixel ban Nhat khong the tat am chup anh chi bang ADB thuong neu bi khoa o muc he thong.",
-    "5G/VoLTE tai VN co the can kich hoat qua IMS/Pixel IMS (Shizuku)."
+    "Pixel bản Nhật không thể tắt âm chụp ảnh chỉ bằng ADB thông thường nếu bị khóa ở mức hệ thống.",
+    "5G hoặc VoLTE tại Việt Nam có thể cần kích hoạt bổ sung qua IMS."
   ],
   "autostartComponent": "",
   "protectedPackages": ["com.google.android.apps.nexuslauncher"],
   "bloatware": [
-    {"pkg": "com.google.android.apps.tips", "label": "Pixel Tips", "removal": "Recommended", "desc": "Meo su dung Pixel"},
-    {"pkg": "com.google.android.videos", "label": "Google TV", "removal": "Recommended", "desc": "App phim it dung tai VN"}
+    {"pkg": "com.google.android.apps.tips", "label": "Pixel Tips", "removal": "Recommended", "desc": "Mẹo sử dụng Pixel"},
+    {"pkg": "com.google.android.videos", "label": "Google TV", "removal": "Recommended", "desc": "Ứng dụng phim ít dùng tại Việt Nam"}
   ]
 }

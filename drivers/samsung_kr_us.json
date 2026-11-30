@@ -1,10 +1,10 @@
 {
   "id": "samsung_kr_us",
-  "brand": "Samsung Xach Tay (Han / My / Nhat)",
+  "brand": "Samsung Xách Tay (Hàn / Mỹ / Nhật)",
   "gmsCapable": true,
   "supportsLocaleForce": false,
   "limitations": [
-    "Cac app nha mang Han/My co the tat an toan bang disable-user."
+    "Các ứng dụng nhà mạng Hàn / Mỹ có thể tắt an toàn không ảnh hưởng hệ thống."
   ],
   "autostartComponent": "com.samsung.android.lool/com.samsung.android.sm.ui.battery.BatteryActivity",
   "protectedPackages": [
@@ -12,11 +12,11 @@
     "com.samsung.android.lool"
   ],
   "bloatware": [
-    {"pkg": "com.skt.prod.dialer", "label": "T Phone (SKT)", "removal": "Recommended", "desc": "App goi dien nha mang SKT Han Quoc"},
-    {"pkg": "com.kt.olleh.store", "label": "ONE Store (KT)", "removal": "Recommended", "desc": "Kho app nha mang KT Han Quoc"},
-    {"pkg": "com.lguplus.appstore", "label": "U+ Store (LGU+)", "removal": "Recommended", "desc": "Kho app nha mang LGU+ Han Quoc"},
-    {"pkg": "com.vzw.hss.myverizon", "label": "My Verizon", "removal": "Recommended", "desc": "App nha mang Verizon My"},
-    {"pkg": "com.att.myWireless", "label": "myAT&T", "removal": "Recommended", "desc": "App nha mang AT&T My"},
-    {"pkg": "com.facebook.services", "label": "Meta Services", "removal": "Recommended", "desc": "Dich vu chay ngam Meta"}
+    {"pkg": "com.skt.prod.dialer", "label": "T Phone (SKT)", "removal": "Recommended", "desc": "Ứng dụng gọi điện nhà mạng SKT Hàn Quốc"},
+    {"pkg": "com.kt.olleh.store", "label": "ONE Store (KT)", "removal": "Recommended", "desc": "Kho ứng dụng nhà mạng KT Hàn Quốc"},
+    {"pkg": "com.lguplus.appstore", "label": "U+ Store (LGU+)", "removal": "Recommended", "desc": "Kho ứng dụng nhà mạng LGU+ Hàn Quốc"},
+    {"pkg": "com.vzw.hss.myverizon", "label": "My Verizon", "removal": "Recommended", "desc": "Ứng dụng nhà mạng Verizon Mỹ"},
+    {"pkg": "com.att.myWireless", "label": "myAT&T", "removal": "Recommended", "desc": "Ứng dụng nhà mạng AT&T Mỹ"},
+    {"pkg": "com.facebook.services", "label": "Meta Services", "removal": "Recommended", "desc": "Dịch vụ chạy nền của Meta"}
   ]
 }

@@ -14,7 +14,7 @@
       ],
       "gmsCapable": true,
       "supportsLocaleForce": true,
-      "sha256": "ad4f5a50eb0c0b772962fbbc367e8a339271fbd914ad751737cf95a4d52edf88"
+      "sha256": "1d6a0a736c2f7792d60c8b26eef53303565e97d21b2f9043c12aa26b5002f715"
     },
     {
       "id": "xiaomi_global",
@@ -29,7 +29,7 @@
       ],
       "gmsCapable": true,
       "supportsLocaleForce": false,
-      "sha256": "b8c48f1971389b67eceac3200f1b7820f3b2b5e3a5a9c3c465dbf6e0d23160fc"
+      "sha256": "65eb241a13788071141c06f017be671e4f331a19b7938f64604eaa1f0bf48aee"
     },
     {
       "id": "oppo_cn",
@@ -44,7 +44,7 @@
       ],
       "gmsCapable": true,
       "supportsLocaleForce": true,
-      "sha256": "6ad35a8d3f812b25f1c649621faa6d1d2a68e5b0575cd30277b3150fc86be31c"
+      "sha256": "cbc13fac6ba493dc12cebb7024f06007960e443daf0c899a82f7b73703d73529"
     },
     {
       "id": "oppo_global",
@@ -59,7 +59,7 @@
       ],
       "gmsCapable": true,
       "supportsLocaleForce": false,
-      "sha256": "dc5790eab430b3f3095c70259fe3b8dee952a270cd03b7214bdceddc02b4ae9c"
+      "sha256": "ca240240542fddfa727ce250dfb75391870e845cc5417e1f1ac181a1a04bff82"
     },
     {
       "id": "vivo_cn",
@@ -73,7 +73,7 @@
       ],
       "gmsCapable": true,
       "supportsLocaleForce": true,
-      "sha256": "f776b1c4dd9ab638749e40ed8f2ca9b0d8484a0a5bde434601c8375bb11729a0"
+      "sha256": "2429916bdf9f1f1ceda195924556e660ddc767c1817178b277f27b4c3826c92b"
     },
     {
       "id": "vivo_global",
@@ -87,7 +87,7 @@
       ],
       "gmsCapable": true,
       "supportsLocaleForce": false,
-      "sha256": "2ff81f589b92b0f7d55ed7ea335265e1de3bda889df9b88e079ff3dd75a94dbb"
+      "sha256": "e5fbca4c28d2dbfac290d0333fc8b4e6768c545e2c9c0db731c76b888e4b9e87"
     },
     {
       "id": "lenovo_cn",
@@ -100,7 +100,7 @@
       ],
       "gmsCapable": true,
       "supportsLocaleForce": true,
-      "sha256": "96f1397b8889112f79ebe96cad4c41e44a694d95b4741ad5a7bb6c6e72224752"
+      "sha256": "d6cf993b1daa34c6185612480656cf857a2fdedc09d33f8cc4d12ac2aa440760"
     },
     {
       "id": "samsung_global",
@@ -113,7 +113,7 @@
       ],
       "gmsCapable": true,
       "supportsLocaleForce": false,
-      "sha256": "ecba1cacd2159f2523e8325359f4f9600d8b0af182f77cb64bc37b81c66bd996"
+      "sha256": "259129dc6e34ea5c22c86de5482a3b47d6a852ac30c9acdc4afa3ef33b6a8a7f"
     },
     {
       "id": "samsung_kr_us",
@@ -126,7 +126,7 @@
       ],
       "gmsCapable": true,
       "supportsLocaleForce": false,
-      "sha256": "319f1510321b46c0243d5cba9e00d51c817e648b19c6ddc1e0aee2ebaa2ac6e7"
+      "sha256": "243e34d969ea9b78976aa45e4a63f9d80b52975d1093bd427e35d34ae5672be1"
     },
     {
       "id": "pixel_imported",
@@ -139,7 +139,7 @@
       ],
       "gmsCapable": true,
       "supportsLocaleForce": false,
-      "sha256": "387a26fb62b5b3a10dc0f26fc7ee67b18b3333d6a8c43a7bc7b1676648739ee2"
+      "sha256": "fde16d76798a91f9898aadd74e52279cf01355a54288a18933e9bd72e2892ff1"
     },
     {
       "id": "honor_cn",
@@ -152,7 +152,7 @@
       ],
       "gmsCapable": true,
       "supportsLocaleForce": true,
-      "sha256": "25f344c10c19a038f5a4f676a7305746a16b2db57d37cea21a777d6337c500ee"
+      "sha256": "5699c69ce17281502fd9a6513422a63e2ea43b877e983e092ca57b4a688133d3"
     },
     {
       "id": "zte_nubia_cn",
@@ -167,7 +167,7 @@
       ],
       "gmsCapable": true,
       "supportsLocaleForce": true,
-      "sha256": "5013eb784c37ed27dc5c020709bae6241693cecdcecb526221772fb589c18ca8"
+      "sha256": "560015bb1198da457018074c77f6a7ca5c18c645e24a2ccb11db7a2c9eaaa641"
     },
     {
       "id": "meizu_cn",
@@ -180,7 +180,7 @@
       ],
       "gmsCapable": true,
       "supportsLocaleForce": true,
-      "sha256": "8b53868830fe3b6bdfe6e091777207c92f7de644c9569420f482f794a1511d56"
+      "sha256": "b55618e51cea819ecc55be2d69845bb72c946a8c9e3818eb81b161d7364481e4"
     },
     {
       "id": "huawei_cn",
@@ -193,7 +193,7 @@
       ],
       "gmsCapable": false,
       "supportsLocaleForce": false,
-      "sha256": "a40cd33a86d8c7e5709e43e47dfe353772e57fc5fa56512099f062f455543c94"
+      "sha256": "22fd6d16a9413bf83ff741d4df586482ddb593e93e289cb458f8fc16f24e6973"
     },
     {
       "id": "generic_global",
@@ -215,7 +215,7 @@
       ],
       "gmsCapable": true,
       "supportsLocaleForce": false,
-      "sha256": "48ea828962f1fcbd32844c77dbdb1bc1d85b5afdda5c8ea423a0f81f25c0d596"
+      "sha256": "a07f7d5a3cc6a2b4b7da1bb8612aaa2b3fe1718e87d47b2856dbbb9caca57f5d"
     }
   ]
 }

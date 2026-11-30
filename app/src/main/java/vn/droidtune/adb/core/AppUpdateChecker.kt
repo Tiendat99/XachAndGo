@@ -1,0 +1,371 @@
+package vn.droidtune.adb.core
+
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import vn.droidtune.adb.BuildConfig
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import java.util.Locale
+
+data class AppReleaseInfo(
+    val versionTag: String,
+    val versionName: String,
+    val title: String,
+    val releaseNotes: String,
+    val htmlUrl: String,
+    val apkDownloadUrl: String,
+    val apkFileName: String,
+    val apkSizeBytes: Long,
+    val sha256Url: String? = null,
+    val publishedAt: String = ""
+)
+
+sealed interface UpdateCheckResult {
+    data class UpToDate(val currentVersion: String, val latestVersion: String = currentVersion) : UpdateCheckResult
+    data class UpdateAvailable(val currentVersion: String, val release: AppReleaseInfo) : UpdateCheckResult
+    data class Error(val message: String, val isNotFound: Boolean = false, val isRateLimited: Boolean = false) : UpdateCheckResult
+}
+
+sealed interface ApkDownloadResult {
+    data class Success(val apkFile: File, val sha256Verified: Boolean, val sha256Hex: String) : ApkDownloadResult
+    data class Error(val message: String) : ApkDownloadResult
+}
+
+data class HttpTextResponse(
+    val code: Int,
+    val body: String? = null,
+    val errorMessage: String? = null
+)
+
+interface UpdateHttpClient {
+    fun getText(urlString: String, headers: Map<String, String> = emptyMap()): HttpTextResponse
+    fun downloadToFile(
+        urlString: String,
+        destFile: File,
+        onProgress: (bytesRead: Long, totalBytes: Long) -> Unit
+    ): Boolean
+}
+
+interface AppUpdateRepository {
+    suspend fun checkForUpdate(
+        currentVersion: String = BuildConfig.VERSION_NAME,
+        githubRepo: String = BuildConfig.GITHUB_REPO
+    ): UpdateCheckResult
+
+    suspend fun downloadAndVerifyApk(
+        release: AppReleaseInfo,
+        onProgress: (Float) -> Unit = {}
+    ): ApkDownloadResult
+}
+
+/**
+ * Lightweight GitHub Releases update checker and SHA-256-verified APK downloader.
+ * Zero extra dependencies: uses HttpURLConnection and org.json to keep APK size minimal.
+ */
+class GitHubUpdateChecker(
+    context: Context,
+    private val httpClient: UpdateHttpClient = DefaultUpdateHttpClient
+) : AppUpdateRepository {
+
+    private val updatesDir = File(context.applicationContext.cacheDir, "updates").apply { mkdirs() }
+
+    override suspend fun checkForUpdate(
+        currentVersion: String,
+        githubRepo: String
+    ): UpdateCheckResult = withContext(Dispatchers.IO) {
+        val cleanRepo = githubRepo.trim().trim('/')
+        if (cleanRepo.isBlank() || !cleanRepo.contains("/")) {
+            return@withContext UpdateCheckResult.Error("Cấu hình kho GitHub chưa hợp lệ ($githubRepo).")
+        }
+
+        val apiUrl = "https://api.github.com/repos/$cleanRepo/releases/latest"
+        val headers = mapOf(
+            "Accept" to "application/vnd.github+json",
+            "User-Agent" to "XachAndGo-Android/${currentVersion.ifBlank { "1.0" }}"
+        )
+        val resp = httpClient.getText(apiUrl, headers)
+        when (resp.code) {
+            200 -> {
+                val raw = resp.body.orEmpty()
+                val release = runCatching { parseLatestRelease(raw) }.getOrNull()
+                    ?: return@withContext UpdateCheckResult.Error(
+                        "Không đọc được thông tin bản phát hành hoặc chưa có file APK hợp lệ."
+                    )
+                if (isNewerVersion(release.versionTag, currentVersion)) {
+                    UpdateCheckResult.UpdateAvailable(currentVersion = currentVersion, release = release)
+                } else {
+                    UpdateCheckResult.UpToDate(
+                        currentVersion = currentVersion,
+                        latestVersion = release.versionName
+                    )
+                }
+            }
+            404 -> UpdateCheckResult.Error(
+                message = "Chưa có bản phát hành công khai trên GitHub.",
+                isNotFound = true
+            )
+            403, 429 -> UpdateCheckResult.Error(
+                message = "GitHub tạm giới hạn lượt kiểm tra (HTTP ${resp.code}). Hãy thử lại sau ít phút.",
+                isRateLimited = true
+            )
+            -1 -> UpdateCheckResult.Error(
+                message = resp.errorMessage ?: "Không thể kết nối GitHub để kiểm tra cập nhật."
+            )
+            else -> UpdateCheckResult.Error(
+                message = "Máy chủ GitHub phản hồi mã lỗi HTTP ${resp.code}."
+            )
+        }
+    }
+
+    override suspend fun downloadAndVerifyApk(
+        release: AppReleaseInfo,
+        onProgress: (Float) -> Unit
+    ): ApkDownloadResult = withContext(Dispatchers.IO) {
+        if (!release.apkDownloadUrl.startsWith("https://", ignoreCase = true)) {
+            return@withContext ApkDownloadResult.Error("Liên kết tải APK không an toàn (yêu cầu HTTPS).")
+        }
+        val safeName = release.apkFileName
+            .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            .ifBlank { "XachAndGo-${release.versionName}.apk" }
+        val targetFile = File(updatesDir, "${release.versionName}-$safeName")
+        val tempFile = File(updatesDir, "${release.versionName}-$safeName.tmp")
+        tempFile.delete()
+
+        val downloaded = httpClient.downloadToFile(release.apkDownloadUrl, tempFile) { read, total ->
+            val expectedTotal = if (total > 0L) total else release.apkSizeBytes
+            if (expectedTotal > 0L) {
+                onProgress((read.toFloat() / expectedTotal.toFloat()).coerceIn(0f, 1f))
+            }
+        }
+        if (!downloaded || !tempFile.exists() || tempFile.length() == 0L) {
+            tempFile.delete()
+            return@withContext ApkDownloadResult.Error("Tải file APK cập nhật thất bại. Kiểm tra kết nối mạng rồi thử lại.")
+        }
+
+        val actualSha = sha256OfFile(tempFile)
+        val expectedShaUrl = release.sha256Url
+        var verified = false
+        if (!expectedShaUrl.isNullOrBlank()) {
+            if (!expectedShaUrl.startsWith("https://", ignoreCase = true)) {
+                tempFile.delete()
+                return@withContext ApkDownloadResult.Error("Liên kết mã kiểm tra SHA-256 không an toàn.")
+            }
+            val shaResp = httpClient.getText(
+                expectedShaUrl,
+                mapOf("User-Agent" to "XachAndGo-Android")
+            )
+            val expectedHex = if (shaResp.code in 200..299) {
+                parseSha256Text(shaResp.body.orEmpty())
+            } else {
+                null
+            }
+            if (expectedHex == null) {
+                tempFile.delete()
+                return@withContext ApkDownloadResult.Error("Không tải được file xác thực SHA-256 của bản cập nhật.")
+            }
+            if (!actualSha.equals(expectedHex, ignoreCase = true)) {
+                tempFile.delete()
+                return@withContext ApkDownloadResult.Error(
+                    "Lỗi bảo mật: File APK tải về không khớp mã kiểm tra SHA-256."
+                )
+            }
+            verified = true
+        }
+
+        if (targetFile.exists()) targetFile.delete()
+        if (!tempFile.renameTo(targetFile)) {
+            tempFile.copyTo(targetFile, overwrite = true)
+            tempFile.delete()
+        }
+        onProgress(1f)
+        ApkDownloadResult.Success(
+            apkFile = targetFile,
+            sha256Verified = verified,
+            sha256Hex = actualSha
+        )
+    }
+
+    companion object {
+        private val SHA256_REGEX = Regex("\\b([a-fA-F0-9]{64})\\b")
+
+        internal fun parseLatestRelease(rawJson: String): AppReleaseInfo? {
+            val obj = JSONObject(rawJson)
+            if (obj.optBoolean("draft", false)) return null
+            val tag = obj.optString("tag_name").trim()
+            if (tag.isBlank()) return null
+            val cleanVersion = normalizeVersionDisplay(tag)
+            val title = obj.optString("name").trim().ifBlank { "Xach & Go $cleanVersion" }
+            val body = obj.optString("body").trim()
+            val htmlUrl = obj.optString("html_url").trim()
+            val publishedAt = obj.optString("published_at").trim()
+
+            val assets = obj.optJSONArray("assets") ?: return null
+            var chosenApkUrl: String? = null
+            var chosenApkName = "XachAndGo.apk"
+            var chosenApkSize = 0L
+            var shaUrl: String? = null
+
+            for (i in 0 until assets.length()) {
+                val asset = assets.getJSONObject(i)
+                val name = asset.optString("name").trim()
+                val downloadUrl = asset.optString("browser_download_url").trim()
+                val size = asset.optLong("size", 0L)
+                if (downloadUrl.isBlank()) continue
+
+                if (name.endsWith(".apk", ignoreCase = true)) {
+                    val isPreferred = name.equals("XachAndGo.apk", ignoreCase = true) ||
+                        name.contains("Xach", ignoreCase = true)
+                    if (chosenApkUrl == null || isPreferred) {
+                        chosenApkUrl = downloadUrl
+                        chosenApkName = name
+                        chosenApkSize = size
+                    }
+                } else if (name.endsWith(".sha256", ignoreCase = true)) {
+                    if (shaUrl == null || name.contains("apk", ignoreCase = true)) {
+                        shaUrl = downloadUrl
+                    }
+                }
+            }
+
+            val finalApkUrl = chosenApkUrl ?: return null
+            return AppReleaseInfo(
+                versionTag = tag,
+                versionName = cleanVersion,
+                title = title,
+                releaseNotes = body,
+                htmlUrl = htmlUrl,
+                apkDownloadUrl = finalApkUrl,
+                apkFileName = chosenApkName,
+                apkSizeBytes = chosenApkSize,
+                sha256Url = shaUrl,
+                publishedAt = publishedAt
+            )
+        }
+
+        internal fun normalizeVersionDisplay(raw: String): String =
+            raw.trim().removePrefix("v").removePrefix("V")
+
+        internal fun isNewerVersion(remoteTag: String, currentVersion: String): Boolean {
+            val remote = parseSemVer(remoteTag) ?: return false
+            val local = parseSemVer(currentVersion) ?: return false
+            val maxLen = maxOf(remote.numbers.size, local.numbers.size)
+            for (i in 0 until maxLen) {
+                val r = remote.numbers.getOrElse(i) { 0 }
+                val l = local.numbers.getOrElse(i) { 0 }
+                if (r != l) return r > l
+            }
+            // Equal numeric segments: stable > pre-release (e.g., 1.1.0 > 1.1.0-beta.1)
+            return when {
+                remote.preRelease.isEmpty() && local.preRelease.isNotEmpty() -> true
+                remote.preRelease.isNotEmpty() && local.preRelease.isEmpty() -> false
+                remote.preRelease.isNotEmpty() && local.preRelease.isNotEmpty() ->
+                    remote.preRelease.compareTo(local.preRelease, ignoreCase = true) > 0
+                else -> false
+            }
+        }
+
+        private data class ParsedSemVer(val numbers: List<Int>, val preRelease: String)
+
+        private fun parseSemVer(raw: String): ParsedSemVer? {
+            val cleaned = normalizeVersionDisplay(raw).substringBefore("+")
+            if (cleaned.isBlank()) return null
+            val parts = cleaned.split("-", limit = 2)
+            val core = parts[0]
+            val suffix = parts.getOrNull(1).orEmpty().trim()
+            // Treat "-lean" packaging suffix as a stable build label rather than an unstable pre-release
+            val preRelease = if (suffix.equals("lean", ignoreCase = true)) "" else suffix
+            val nums = core.split(".").map { segment ->
+                segment.toIntOrNull() ?: return null
+            }
+            if (nums.isEmpty()) return null
+            return ParsedSemVer(nums, preRelease)
+        }
+
+        internal fun parseSha256Text(raw: String): String? =
+            SHA256_REGEX.find(raw.trim())?.groupValues?.getOrNull(1)?.lowercase(Locale.US)
+
+        internal fun sha256OfFile(file: File): String {
+            val md = MessageDigest.getInstance("SHA-256")
+            val buf = ByteArray(8192)
+            file.inputStream().use { input ->
+                var read = input.read(buf)
+                while (read > 0) {
+                    md.update(buf, 0, read)
+                    read = input.read(buf)
+                }
+            }
+            return md.digest().joinToString("") { "%02x".format(it) }
+        }
+
+        fun formatSizeMb(bytes: Long): String {
+            if (bytes <= 0L) return ""
+            val mb = bytes / (1024.0 * 1024.0)
+            return String.format(Locale.US, "%.1f MB", mb)
+        }
+    }
+}
+
+private object DefaultUpdateHttpClient : UpdateHttpClient {
+    override fun getText(urlString: String, headers: Map<String, String>): HttpTextResponse = runCatching {
+        val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 8000
+            readTimeout = 8000
+            requestMethod = "GET"
+            instanceFollowRedirects = true
+            headers.forEach { (k, v) -> setRequestProperty(k, v) }
+        }
+        try {
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val body = stream?.bufferedReader()?.use { it.readText() }
+            HttpTextResponse(code = code, body = body)
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrElse { e ->
+        HttpTextResponse(code = -1, errorMessage = e.message ?: "Lỗi kết nối mạng")
+    }
+
+    override fun downloadToFile(
+        urlString: String,
+        destFile: File,
+        onProgress: (bytesRead: Long, totalBytes: Long) -> Unit
+    ): Boolean = runCatching {
+        val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 12000
+            readTimeout = 20000
+            requestMethod = "GET"
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "XachAndGo-Android")
+        }
+        try {
+            if (conn.responseCode !in 200..299) return@runCatching false
+            val total = conn.contentLengthLong
+            destFile.parentFile?.mkdirs()
+            conn.inputStream.use { input ->
+                FileOutputStream(destFile).use { output ->
+                    val buffer = ByteArray(8192)
+                    var bytesReadTotal = 0L
+                    var read = input.read(buffer)
+                    while (read >= 0) {
+                        if (read > 0) {
+                            output.write(buffer, 0, read)
+                            bytesReadTotal += read
+                            onProgress(bytesReadTotal, total)
+                        }
+                        read = input.read(buffer)
+                    }
+                    output.flush()
+                }
+            }
+            true
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrDefault(false)
+}

@@ -4,12 +4,12 @@
   "gmsCapable": true,
   "supportsLocaleForce": true,
   "limitations": [
-    "MyOS CN han che chay nen kha manh, nen mo AppOps + Doze whitelist cho app nhan tin."
+    "MyOS nội địa hạn chế chạy nền khá mạnh, nên bật ưu tiên chạy nền cho ứng dụng nhắn tin."
   ],
   "autostartComponent": "",
   "protectedPackages": ["cn.nubia.launcher", "com.zte.mifavor.launcher"],
   "bloatware": [
-    {"pkg": "com.zte.browser", "label": "ZTE Browser CN", "removal": "Recommended", "desc": "Trinh duyet noi dia TQ"},
-    {"pkg": "zte.com.cn.filer", "label": "ZTE App Store CN", "removal": "Recommended", "desc": "Kho app noi dia TQ"}
+    {"pkg": "com.zte.browser", "label": "ZTE Browser (Nội địa)", "removal": "Recommended", "desc": "Trình duyệt nội địa Trung Quốc"},
+    {"pkg": "zte.com.cn.filer", "label": "ZTE App Store (Nội địa)", "removal": "Recommended", "desc": "Kho ứng dụng nội địa Trung Quốc"}
   ]
 }

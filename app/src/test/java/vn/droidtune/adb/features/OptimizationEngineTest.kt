@@ -18,6 +18,8 @@ import vn.droidtune.adb.core.SnapshotEntry
 import vn.droidtune.adb.core.SnapshotManager
 import vn.droidtune.adb.testutil.FakeAdbShellGateway
 import vn.droidtune.adb.testutil.TestFixtures
+import vn.droidtune.adb.ui.ApplyPhase
+import vn.droidtune.adb.ui.FeatureId
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
@@ -206,5 +208,75 @@ class OptimizationEngineTest {
     fun `rollback refuses unsupported type cleanly`() = runBlocking {
         val res = engine.rollback(SnapshotEntry("x", "unknown_type", "target", "val", 1L))
         assertFalse(res.isSuccess)
+    }
+
+    @Test
+    fun `inspectAppliedFeatures verifies live device state across DNS, animation, locale, whitelist, and banking`() = runBlocking {
+        adb.handler = { cmd ->
+            when (cmd) {
+                "settings get global private_dns_mode" -> ShellResult(0, "hostname")
+                "settings get global private_dns_specifier" -> ShellResult(0, "dns.adguard-dns.com")
+                "settings get global window_animation_scale" -> ShellResult(0, "0.5")
+                "settings get global transition_animation_scale" -> ShellResult(0, "0.5")
+                "settings get global animator_duration_scale" -> ShellResult(0, "0.5")
+                "settings get system system_locales" -> ShellResult(0, "vi-VN")
+                "settings get global adb_enabled" -> ShellResult(0, "1")
+                "dumpsys deviceidle whitelist" -> ShellResult(
+                    0,
+                    "system,com.google.android.gms,10123\nuser,com.zing.zalo,10200\nsystem-ex:com.facebook.orca"
+                )
+                else -> ShellResult(0, "")
+            }
+        }
+        val inspected = engine.inspectAppliedFeatures(
+            device = TestFixtures.device(),
+            driver = TestFixtures.xiaomiCnDriver(),
+            notificationTargets = listOf("com.google.android.gms", "com.zing.zalo", "com.facebook.orca")
+        )
+        assertEquals(ApplyPhase.APPLIED, inspected.featureStatuses[FeatureId.PRIVATE_DNS]?.phase)
+        assertEquals("dns.adguard-dns.com", inspected.featureStatuses[FeatureId.PRIVATE_DNS]?.detail)
+        assertEquals(ApplyPhase.APPLIED, inspected.featureStatuses[FeatureId.ANIMATION_SCALE]?.phase)
+        assertEquals(ApplyPhase.APPLIED, inspected.featureStatuses[FeatureId.FORCE_LOCALE_VI]?.phase)
+        assertEquals(ApplyPhase.APPLIED, inspected.featureStatuses[FeatureId.NOTIFICATIONS]?.phase)
+        assertEquals(ApplyPhase.NOT_APPLIED, inspected.featureStatuses[FeatureId.BANKING_HIDE_ADB]?.phase)
+        assertTrue(inspected.featureStatuses[FeatureId.PRIVATE_DNS]?.verifiedFromDevice == true)
+    }
+
+    @Test
+    fun `inspectAppliedFeatures detects mismatched animation scales and non-GMS unavailable status`() = runBlocking {
+        adb.handler = { cmd ->
+            when (cmd) {
+                "settings get global private_dns_mode" -> ShellResult(0, "opportunistic")
+                "settings get global window_animation_scale" -> ShellResult(0, "0.5")
+                "settings get global transition_animation_scale" -> ShellResult(0, "1.0")
+                "settings get global animator_duration_scale" -> ShellResult(0, "0.5")
+                else -> ShellResult(0, "")
+            }
+        }
+        val huawei = TestFixtures.device(manufacturer = "HUAWEI", romRegion = RomRegion.CN, hasGms = false)
+        val inspected = engine.inspectAppliedFeatures(
+            device = huawei,
+            driver = TestFixtures.huaweiCnDriver(),
+            notificationTargets = listOf("com.zing.zalo")
+        )
+        assertEquals(ApplyPhase.NOT_APPLIED, inspected.featureStatuses[FeatureId.PRIVATE_DNS]?.phase)
+        assertEquals(ApplyPhase.NOT_APPLIED, inspected.featureStatuses[FeatureId.ANIMATION_SCALE]?.phase)
+        assertEquals(ApplyPhase.UNAVAILABLE, inspected.featureStatuses[FeatureId.NOTIFICATIONS]?.phase)
+        assertEquals(ApplyPhase.UNAVAILABLE, inspected.featureStatuses[FeatureId.FORCE_LOCALE_VI]?.phase)
+    }
+
+    @Test
+    fun `runArtDexopt and reset private DNS to opportunistic work and respect failures`() = runBlocking {
+        val artOk = engine.runArtDexopt(TestFixtures.device(), TestFixtures.xiaomiCnDriver())
+        assertTrue(artOk.isSuccess)
+        assertTrue(adb.executedCommands.contains("cmd package bg-dexopt-job"))
+
+        val dnsReset = engine.setPrivateDns(TestFixtures.device(), TestFixtures.xiaomiCnDriver(), "")
+        assertTrue(dnsReset.isSuccess)
+        assertTrue(adb.executedCommands.contains("settings put global private_dns_mode opportunistic"))
+
+        adb.handler = { ShellResult(1, "", "Dexopt error") }
+        val artFail = engine.runArtDexopt(TestFixtures.device(), TestFixtures.xiaomiCnDriver())
+        assertFalse(artFail.isSuccess)
     }
 }

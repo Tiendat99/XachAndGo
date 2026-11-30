@@ -4,15 +4,15 @@
   "gmsCapable": true,
   "supportsLocaleForce": false,
   "limitations": [
-    "Ap dung cac toi uu chuan AOSP: Doze whitelist, Private DNS, ART Dexopt va dong bang app."
+    "Áp dụng các tối ưu chuẩn hệ thống: ưu tiên chạy nền thông báo, DNS riêng tư, tối ưu biên dịch và đóng băng ứng dụng."
   ],
   "autostartComponent": "",
   "protectedPackages": [],
   "bloatware": [
-    {"pkg": "com.facebook.services", "label": "Meta Services", "removal": "Recommended", "desc": "Dich vu chay ngam Meta"},
-    {"pkg": "com.facebook.system", "label": "Meta App Installer", "removal": "Recommended", "desc": "Trinh cai dat ngam Meta"},
-    {"pkg": "com.facebook.appmanager", "label": "Meta App Manager", "removal": "Recommended", "desc": "Trinh cap nhat ngam Meta"},
-    {"pkg": "com.google.android.apps.tachyon", "label": "Google Meet (Legacy Duo)", "removal": "Recommended", "desc": "Co the tat neu khong dung"},
-    {"pkg": "com.google.android.videos", "label": "Google TV", "removal": "Recommended", "desc": "App phim mac dinh it dung tai VN"}
+    {"pkg": "com.facebook.services", "label": "Meta Services", "removal": "Recommended", "desc": "Dịch vụ chạy nền của Meta"},
+    {"pkg": "com.facebook.system", "label": "Meta App Installer", "removal": "Recommended", "desc": "Trình cài đặt nền của Meta"},
+    {"pkg": "com.facebook.appmanager", "label": "Meta App Manager", "removal": "Recommended", "desc": "Trình cập nhật nền của Meta"},
+    {"pkg": "com.google.android.apps.tachyon", "label": "Google Meet (Duo cũ)", "removal": "Recommended", "desc": "Có thể tắt nếu không dùng"},
+    {"pkg": "com.google.android.videos", "label": "Google TV", "removal": "Recommended", "desc": "Ứng dụng phim mặc định ít dùng tại Việt Nam"}
   ]
 }

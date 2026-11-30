@@ -88,7 +88,7 @@ class LocalAdbManager private constructor(context: Context) : AbsAdbConnectionMa
 
     override suspend fun exec(command: String): ShellResult = withContext(Dispatchers.IO) {
         if (!super.isConnected()) {
-            return@withContext ShellResult(-1, "", "Chưa kết nối Wireless ADB.")
+            return@withContext ShellResult(-1, "", "Chưa kết nối Gỡ lỗi không dây (ADB).")
         }
         runCatching {
             val wrapped = "sh -c ${shellQuote(command)} 2>&1; echo \"__EXIT__:$?\""

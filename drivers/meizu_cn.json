@@ -4,12 +4,12 @@
   "gmsCapable": true,
   "supportsLocaleForce": true,
   "limitations": [
-    "Flyme CN quan ly nen kha chat: can mo khoa chay nen trong Security."
+    "Flyme nội địa quản lý chạy nền khá chặt: cần mở khóa chạy nền trong Trung tâm bảo mật."
   ],
   "autostartComponent": "",
   "protectedPackages": ["com.meizu.flyme.launcher"],
   "bloatware": [
-    {"pkg": "com.meizu.mstore", "label": "Meizu App Store CN", "removal": "Recommended", "desc": "Kho app noi dia TQ"},
-    {"pkg": "com.android.browser", "label": "Meizu Browser CN", "removal": "Recommended", "desc": "Trinh duyet noi dia TQ"}
+    {"pkg": "com.meizu.mstore", "label": "Meizu App Store (Nội địa)", "removal": "Recommended", "desc": "Kho ứng dụng nội địa Trung Quốc"},
+    {"pkg": "com.android.browser", "label": "Meizu Browser (Nội địa)", "removal": "Recommended", "desc": "Trình duyệt nội địa Trung Quốc"}
   ]
 }

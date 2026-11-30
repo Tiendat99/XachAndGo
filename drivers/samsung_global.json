@@ -4,7 +4,7 @@
   "gmsCapable": true,
   "supportsLocaleForce": false,
   "limitations": [
-    "May chinh hang da co san GMS va thong bao on dinh mac dinh."
+    "Máy chính hãng đã có sẵn Dịch vụ Google và thông báo ổn định mặc định."
   ],
   "autostartComponent": "com.samsung.android.lool/com.samsung.android.sm.ui.battery.BatteryActivity",
   "protectedPackages": [
@@ -13,10 +13,10 @@
     "com.samsung.android.knox.containercore"
   ],
   "bloatware": [
-    {"pkg": "com.samsung.android.app.tips", "label": "Samsung Tips", "removal": "Recommended", "desc": "Ung dung meo su dung"},
-    {"pkg": "com.facebook.services", "label": "Meta Services", "removal": "Recommended", "desc": "Dich vu chay ngam cua Facebook"},
-    {"pkg": "com.facebook.system", "label": "Meta App Installer", "removal": "Recommended", "desc": "Trinh cai dat ngam cua Meta"},
-    {"pkg": "com.facebook.appmanager", "label": "Meta App Manager", "removal": "Recommended", "desc": "Trinh cap nhat ngam cua Meta"},
-    {"pkg": "com.samsung.android.bixby.wakeup", "label": "Bixby Voice Wakeup", "removal": "Recommended", "desc": "Danh thuc Bixby bang giong noi"}
+    {"pkg": "com.samsung.android.app.tips", "label": "Samsung Tips", "removal": "Recommended", "desc": "Ứng dụng mẹo sử dụng"},
+    {"pkg": "com.facebook.services", "label": "Meta Services", "removal": "Recommended", "desc": "Dịch vụ chạy nền của Facebook"},
+    {"pkg": "com.facebook.system", "label": "Meta App Installer", "removal": "Recommended", "desc": "Trình cài đặt nền của Meta"},
+    {"pkg": "com.facebook.appmanager", "label": "Meta App Manager", "removal": "Recommended", "desc": "Trình cập nhật nền của Meta"},
+    {"pkg": "com.samsung.android.bixby.wakeup", "label": "Bixby Voice Wakeup", "removal": "Recommended", "desc": "Đánh thức Bixby bằng giọng nói"}
   ]
 }

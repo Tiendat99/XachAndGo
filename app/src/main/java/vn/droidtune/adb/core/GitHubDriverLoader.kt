@@ -58,24 +58,24 @@ class GitHubDriverLoader(
             val trimmedBase = baseUrl.trim()
             if (trimmedBase.isBlank() || trimmedBase.contains("YOUR_GITHUB_USER") || trimmedBase.contains("YOUR_REPO")) {
                 return@withContext loadAnyCachedFallback(device)
-                    ?: DriverLoadResult.Error("Chưa cấu hình GitHub DRIVER_BASE_URL (hãy cập nhật repo GitHub trong build.gradle.kts hoặc nhập URL ở tab Kết nối).")
+                    ?: DriverLoadResult.Error("Chưa cấu hình địa chỉ nguồn hồ sơ máy GitHub.")
             }
 
             val normalizedBase = if (trimmedBase.endsWith("/")) trimmedBase else "$trimmedBase/"
             val manifestJson = httpFetcher.fetchText("${normalizedBase}manifest.json")
             if (manifestJson == null) {
                 return@withContext loadAnyCachedFallback(device)
-                    ?: DriverLoadResult.Error("Không tải được manifest từ GitHub (kiểm tra mạng hoặc DRIVER_BASE_URL).")
+                    ?: DriverLoadResult.Error("Không tải được danh mục hồ sơ từ GitHub (hãy kiểm tra mạng hoặc đường dẫn nguồn).")
             }
 
             val matched = runCatching { matchManifestEntry(manifestJson, device) }.getOrNull()
-                ?: return@withContext DriverLoadResult.Error("Không tìm thấy driver phù hợp cho ${device.manufacturer} (${device.romRegion}).")
+                ?: return@withContext DriverLoadResult.Error("Không tìm thấy hồ sơ máy phù hợp cho ${device.manufacturer} (${device.romRegion}).")
 
             runCatching { File(cacheDir, "manifest.json").writeText(manifestJson) }
 
             val fileName = matched.optString("file")
             if (fileName.isBlank()) {
-                return@withContext DriverLoadResult.Error("Manifest thiếu tên file driver.")
+                return@withContext DriverLoadResult.Error("Danh mục thiếu tên tệp hồ sơ máy.")
             }
             val expectedSha = matched.optString("sha256", "")
             val cacheFile = File(cacheDir, fileName)
@@ -83,10 +83,10 @@ class GitHubDriverLoader(
             val driverRaw = httpFetcher.fetchText("${normalizedBase}$fileName")
             if (driverRaw != null) {
                 if (expectedSha.isNotBlank() && !verifySha256(driverRaw, expectedSha)) {
-                    return@withContext DriverLoadResult.Error("Lỗi bảo mật: Driver $fileName sai mã kiểm tra SHA-256.")
+                    return@withContext DriverLoadResult.Error("Lỗi bảo mật: Hồ sơ $fileName sai mã kiểm tra SHA-256.")
                 }
                 val parsed = runCatching { parseDriver(driverRaw, fromCache = false) }.getOrNull()
-                    ?: return@withContext DriverLoadResult.Error("Driver $fileName không đúng định dạng JSON.")
+                    ?: return@withContext DriverLoadResult.Error("Hồ sơ $fileName không đúng định dạng JSON.")
                 cacheFile.writeText(driverRaw)
                 return@withContext DriverLoadResult.Success(parsed)
             }
@@ -94,7 +94,7 @@ class GitHubDriverLoader(
             if (cacheFile.exists()) {
                 val cachedRaw = cacheFile.readText()
                 if (expectedSha.isNotBlank() && !verifySha256(cachedRaw, expectedSha)) {
-                    return@withContext DriverLoadResult.Error("Lỗi bảo mật: Driver cache $fileName sai mã kiểm tra SHA-256.")
+                    return@withContext DriverLoadResult.Error("Lỗi bảo mật: Hồ sơ đệm $fileName sai mã kiểm tra SHA-256.")
                 }
                 val parsed = runCatching { parseDriver(cachedRaw, fromCache = true) }.getOrNull()
                 if (parsed != null) {
@@ -102,7 +102,7 @@ class GitHubDriverLoader(
                 }
             }
 
-            DriverLoadResult.Error("Không tải được driver $fileName từ GitHub.")
+            DriverLoadResult.Error("Không tải được hồ sơ $fileName từ GitHub.")
         }
 
     internal fun matchManifestEntry(manifestRaw: String, device: DeviceInfo): JSONObject? {

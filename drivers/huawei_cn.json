@@ -4,8 +4,8 @@
   "gmsCapable": false,
   "supportsLocaleForce": false,
   "limitations": [
-    "KHONG co khung GMS goc: ADB khong the cai CH Play truc tiep (can dung MicroG hoac GBox).",
-    "Chi cho phep don bloatware an toan va toi uu pin/ART."
+    "Không có Dịch vụ Google gốc: không thể cài CH Play trực tiếp qua ADB (cần dùng MicroG hoặc GBox).",
+    "Chỉ mở tính năng dọn ứng dụng an toàn và tối ưu pin/hệ thống."
   ],
   "autostartComponent": "com.huawei.systemmanager/com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
   "protectedPackages": [
@@ -13,9 +13,9 @@
     "com.huawei.android.launcher"
   ],
   "bloatware": [
-    {"pkg": "com.huawei.browser", "label": "Huawei Browser", "removal": "Recommended", "desc": "Trinh duyet mac dinh Huawei"},
-    {"pkg": "com.huawei.himovie", "label": "Huawei Video", "removal": "Recommended", "desc": "App xem phim Huawei"},
-    {"pkg": "com.huawei.music", "label": "Huawei Music", "removal": "Recommended", "desc": "App nghe nhac Huawei"},
-    {"pkg": "com.huawei.wallet", "label": "Huawei Wallet", "removal": "Recommended", "desc": "Vi Huawei"}
+    {"pkg": "com.huawei.browser", "label": "Huawei Browser", "removal": "Recommended", "desc": "Trình duyệt mặc định của Huawei"},
+    {"pkg": "com.huawei.himovie", "label": "Huawei Video", "removal": "Recommended", "desc": "Ứng dụng xem phim của Huawei"},
+    {"pkg": "com.huawei.music", "label": "Huawei Music", "removal": "Recommended", "desc": "Ứng dụng nghe nhạc của Huawei"},
+    {"pkg": "com.huawei.wallet", "label": "Huawei Wallet", "removal": "Recommended", "desc": "Ví điện tử Huawei"}
   ]
 }

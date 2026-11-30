@@ -4,8 +4,8 @@
   "gmsCapable": true,
   "supportsLocaleForce": true,
   "limitations": [
-    "Can bat Dich vu Google co ban trong Cai dat truoc khi cai CH Play.",
-    "ZUI CN chi ho tro ep Tieng Viet cho app ben thu 3."
+    "Cần bật Dịch vụ Google cơ bản trong Cài đặt trước khi cài CH Play.",
+    "ZUI nội địa chỉ hỗ trợ ép Tiếng Việt cho ứng dụng bên thứ 3."
   ],
   "autostartComponent": "com.zui.safecenter/com.lenovo.performancecenter.performance.WhitelistActivity",
   "protectedPackages": [
@@ -13,9 +13,9 @@
     "com.zui.launcher"
   ],
   "bloatware": [
-    {"pkg": "com.lenovo.browser.hd", "label": "Lenovo Browser HD", "removal": "Recommended", "desc": "Trinh duyet noi dia TQ"},
-    {"pkg": "com.lenovo.leos.appstore", "label": "Lenovo App Store CN", "removal": "Recommended", "desc": "Kho app noi dia TQ"},
-    {"pkg": "com.zui.weather", "label": "ZUI Weather CN", "removal": "Recommended", "desc": "App thoi tiet noi dia"},
-    {"pkg": "com.lenovo.ue.device", "label": "Lenovo User Experience", "removal": "Recommended", "desc": "Gui du lieu thong ke su dung"}
+    {"pkg": "com.lenovo.browser.hd", "label": "Lenovo Browser HD", "removal": "Recommended", "desc": "Trình duyệt nội địa Trung Quốc"},
+    {"pkg": "com.lenovo.leos.appstore", "label": "Lenovo App Store (Nội địa)", "removal": "Recommended", "desc": "Kho ứng dụng nội địa Trung Quốc"},
+    {"pkg": "com.zui.weather", "label": "ZUI Weather (Nội địa)", "removal": "Recommended", "desc": "Ứng dụng thời tiết nội địa"},
+    {"pkg": "com.lenovo.ue.device", "label": "Lenovo User Experience", "removal": "Recommended", "desc": "Gửi dữ liệu thống kê sử dụng"}
   ]
 }

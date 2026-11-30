@@ -1,13 +1,28 @@
 package vn.droidtune.adb
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -15,77 +30,282 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import vn.droidtune.adb.adb.FloatingPairingService
+import vn.droidtune.adb.core.DiagnosticReportBuilder
+import vn.droidtune.adb.ui.AppLanguage
+import vn.droidtune.adb.ui.AppStrings
+import vn.droidtune.adb.ui.ApplyPhase
+import vn.droidtune.adb.ui.FeatureId
+import vn.droidtune.adb.ui.FeatureStatus
+import vn.droidtune.adb.ui.LogSeverity
 import vn.droidtune.adb.ui.MainUiState
 import vn.droidtune.adb.ui.MainViewModel
+import vn.droidtune.adb.ui.UpdateUiState
+import vn.droidtune.adb.ui.components.AppUpdateBanner
+import vn.droidtune.adb.ui.components.BugReportDialog
+import vn.droidtune.adb.ui.components.ErrorAlertBanner
+import vn.droidtune.adb.ui.components.FeatureStatusBadge
+import vn.droidtune.adb.ui.components.KitKatCard
+import vn.droidtune.adb.ui.components.KitKatIcons
+import vn.droidtune.adb.ui.components.SpecRow
+import vn.droidtune.adb.ui.components.StatusPill
+import vn.droidtune.adb.ui.components.SuccessToastBanner
+import vn.droidtune.adb.ui.theme.LocalKitKatColors
+import vn.droidtune.adb.ui.theme.XachAndGoTheme
+import java.io.File
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.parseColor("#131922"))
+        )
         setContent {
-            MaterialTheme {
+            XachAndGoTheme {
                 DroidTuneApp()
             }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DroidTuneApp(vm: MainViewModel = viewModel()) {
+fun DroidTuneApp(
+    vm: MainViewModel = viewModel(),
+    overlayPermissionChecker: (Context) -> Boolean = { Settings.canDrawOverlays(it) },
+    onToggleFloatingBubble: ((Context, Boolean, AppLanguage) -> Unit)? = null
+) {
     val state by vm.uiState.collectAsState()
-    var selectedTab by remember { mutableIntStateOf(0) }
-    val tabs = listOf("Kết nối", "Tối ưu", "Dọn rác", "Hoàn tác")
+    val strings = remember(state.language) { AppStrings.of(state.language) }
+    val ext = LocalKitKatColors.current
+    val ctx = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                vm.syncBubbleAndConnectionState()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var showBugDialog by remember { mutableStateOf(false) }
+    var localFeedback by remember { mutableStateOf<String?>(null) }
+
+    val navItems = remember(strings) {
+        listOf(
+            strings.tabConnect to KitKatIcons.LinkPlug,
+            strings.tabOptimize to KitKatIcons.SpeedBolt,
+            strings.tabDebloat to KitKatIcons.CleanApps,
+            strings.tabRollback to KitKatIcons.HistoryRestore
+        )
+    }
+
+    if (showBugDialog) {
+        BugReportDialog(
+            state = state,
+            strings = strings,
+            onDismiss = { showBugDialog = false },
+            onSubmitToGithub = { _, fullReport, issueUrl ->
+                copyToClipboard(ctx, fullReport)
+                localFeedback = strings.copiedLogsToast
+                showBugDialog = false
+                openUrlInBrowser(ctx, issueUrl)
+            }
+        )
+    }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "Xach & Go • ${if (state.isAdbConnected) "ADB Online" else "Chưa kết nối"}",
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.testTag("topbar_title")
+            Surface(color = ext.headerContainer) {
+                Column(modifier = Modifier.statusBarsPadding()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0xFF1E293B)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Image(
+                                    painter = painterResource(id = R.drawable.ic_hand_brand),
+                                    contentDescription = strings.appTitle,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = strings.appTitle,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = ext.headerOnContainer,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("topbar_title")
+                                )
+                                Text(
+                                    text = "v${BuildConfig.VERSION_NAME}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                    color = ext.holoCyan,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        val pillBg = if (state.isAdbConnected) Color(0xFF14532D) else Color(0xFF3F2B0D)
+                        val pillDot = if (state.isAdbConnected) Color(0xFF4ADE80) else Color(0xFFFBBF24)
+                        val pillText = if (state.isAdbConnected) strings.topStatusConnected else strings.topStatusDisconnected
+                        StatusPill(
+                            text = pillText,
+                            containerColor = pillBg,
+                            contentColor = Color.White,
+                            dotColor = pillDot,
+                            modifier = Modifier
+                                .clickable { selectedTab = 0 }
+                                .testTag("adb_status_pill")
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color(0xFF1E293B),
+                            modifier = Modifier
+                                .clickable {
+                                    val next = if (state.language == AppLanguage.VI) AppLanguage.EN else AppLanguage.VI
+                                    vm.setLanguage(next)
+                                }
+                                .testTag("btn_lang_toggle")
+                        ) {
+                            Text(
+                                text = strings.switchLangLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ext.holoCyan,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { showBugDialog = true },
+                            modifier = Modifier
+                                .size(34.dp)
+                                .testTag("btn_topbar_bug_report")
+                        ) {
+                            Icon(
+                                imageVector = KitKatIcons.BugReport,
+                                contentDescription = strings.errorSendGithub,
+                                tint = ext.headerOnContainer,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+                    // Signature Android KitKat Holo Cyan 2dp bar
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.dp)
+                            .background(ext.holoCyan)
                     )
+                    if (state.isBusy) {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = ext.holoCyan,
+                            trackColor = ext.headerContainer
+                        )
+                    }
                 }
-            )
+            }
         },
         bottomBar = {
             if (!state.device.isTablet) {
-                NavigationBar(modifier = Modifier.testTag("phone_nav_bar")) {
-                    tabs.forEachIndexed { idx, label ->
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.testTag("phone_nav_bar")
+                ) {
+                    navItems.forEachIndexed { idx, (label, icon) ->
                         NavigationBarItem(
                             selected = selectedTab == idx,
                             onClick = { selectedTab = idx },
-                            icon = { Text("${idx + 1}") },
-                            label = { Text(label) },
+                            icon = { Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp)) },
+                            label = {
+                                Text(
+                                    text = label,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                            ),
                             modifier = Modifier.testTag("nav_tab_$idx")
                         )
                     }
@@ -99,120 +319,528 @@ fun DroidTuneApp(vm: MainViewModel = viewModel()) {
                 .padding(padding)
         ) {
             if (state.device.isTablet) {
-                NavigationRail(modifier = Modifier.fillMaxHeight().testTag("tablet_nav_rail")) {
-                    tabs.forEachIndexed { idx, label ->
+                NavigationRail(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .testTag("tablet_nav_rail")
+                ) {
+                    Spacer(Modifier.height(8.dp))
+                    navItems.forEachIndexed { idx, (label, icon) ->
                         NavigationRailItem(
                             selected = selectedTab == idx,
                             onClick = { selectedTab = idx },
-                            icon = { Text("${idx + 1}") },
-                            label = { Text(label) },
+                            icon = { Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp)) },
+                            label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             modifier = Modifier.testTag("nav_tab_$idx")
                         )
                     }
                 }
             }
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(16.dp)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (state.isBusy) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(8.dp))
+                // Global Update Banner (when update available / downloading / ready)
+                AppUpdateBanner(
+                    updateState = state.updateState,
+                    strings = strings,
+                    onDownload = { vm.downloadUpdate(it) },
+                    onInstall = { apkFile ->
+                        val installed = installDownloadedApk(ctx, apkFile)
+                        if (!installed) {
+                            localFeedback = strings.updateInstallPermissionNeeded
+                        }
+                    },
+                    onOpenBrowser = { url -> openUrlInBrowser(ctx, url) },
+                    onDismiss = { vm.dismissUpdateBanner() }
+                )
+
+                // Global Error Banner (visible on ANY tab whenever an error occurs)
+                state.activeError?.let { errorInfo ->
+                    ErrorAlertBanner(
+                        error = errorInfo,
+                        strings = strings,
+                        onReportGithub = { showBugDialog = true },
+                        onDismiss = { vm.clearError() }
+                    )
                 }
-                when (selectedTab) {
-                    0 -> ConnectTab(state, vm)
-                    1 -> OptimizeTab(state, vm)
-                    2 -> DebloatTab(state, vm)
-                    3 -> RollbackTab(state, vm)
+
+                // Global Success / Toast Banner
+                val successMsg = localFeedback ?: state.lastSuccessBanner
+                if (successMsg != null) {
+                    SuccessToastBanner(
+                        message = successMsg,
+                        onDismiss = {
+                            localFeedback = null
+                            vm.clearSuccessBanner()
+                        }
+                    )
+                }
+
+                Box(modifier = Modifier.weight(1f)) {
+                    when (selectedTab) {
+                        0 -> ConnectTab(
+                            state = state,
+                            strings = strings,
+                            vm = vm,
+                            overlayPermissionChecker = overlayPermissionChecker,
+                            onToggleFloatingBubble = onToggleFloatingBubble,
+                            onOpenBrowser = { openUrlInBrowser(ctx, it) },
+                            onInstallApk = { apk ->
+                                if (!installDownloadedApk(ctx, apk)) {
+                                    localFeedback = strings.updateInstallPermissionNeeded
+                                }
+                            }
+                        )
+                        1 -> OptimizeTab(
+                            state = state,
+                            strings = strings,
+                            vm = vm,
+                            onGoToConnect = { selectedTab = 0 }
+                        )
+                        2 -> DebloatTab(state = state, strings = strings, vm = vm)
+                        3 -> RollbackTab(
+                            state = state,
+                            strings = strings,
+                            vm = vm,
+                            onOpenBugDialog = { showBugDialog = true },
+                            onCopyLogs = {
+                                val report = DiagnosticReportBuilder.buildFullReport(state)
+                                copyToClipboard(ctx, report)
+                                localFeedback = strings.copiedLogsToast
+                            },
+                            onShareLogs = {
+                                val report = DiagnosticReportBuilder.buildFullReport(state)
+                                shareDiagnosticReport(ctx, report)
+                            }
+                        )
+                    }
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ConnectTab(state: MainUiState, vm: MainViewModel) {
+private fun ConnectTab(
+    state: MainUiState,
+    strings: AppStrings,
+    vm: MainViewModel,
+    overlayPermissionChecker: (Context) -> Boolean,
+    onToggleFloatingBubble: ((Context, Boolean, AppLanguage) -> Unit)?,
+    onOpenBrowser: (String) -> Unit,
+    onInstallApk: (File) -> Unit
+) {
     val ctx = LocalContext.current
-    var pairPort by remember { mutableStateOf("") }
-    var pairCode by remember { mutableStateOf("") }
+    val ext = LocalKitKatColors.current
+    var pairPort by rememberSaveable { mutableStateOf("") }
+    var pairCode by rememberSaveable { mutableStateOf("") }
     var driverUrl by remember(state.driverBaseUrl) { mutableStateOf(state.driverBaseUrl) }
+    var showAdvanced by rememberSaveable { mutableStateOf(false) }
 
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Thông tin thiết bị", fontWeight = FontWeight.Bold)
-                    Text("Máy: ${state.device.manufacturer} ${state.device.model} (${if (state.device.isTablet) "Tablet" else "Phone"})")
-                    Text("ROM: ${state.device.romRegion} • SDK ${state.device.sdkInt} (first_api=${state.device.firstApiLevel})")
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = 16.dp)
+            .testTag("connect_list"),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Card 1: Wireless ADB Status & Pairing
+        run {
+            val accent = if (state.isAdbConnected) ext.successContent else ext.holoCyan
+            KitKatCard(accentColor = accent) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
-                        text = "Đời máy >= 2020: ${if (state.device.isYear2020OrNewer) "Đạt chuẩn" else "Không đạt (Khóa Apply)"}",
+                        text = strings.sectionWirelessAdb,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    StatusPill(
+                        text = if (state.isAdbConnected) strings.statusConnected else strings.statusDisconnected,
+                        containerColor = if (state.isAdbConnected) ext.successContainer else ext.warningContainer,
+                        contentColor = if (state.isAdbConnected) ext.successContent else ext.warningContent,
+                        dotColor = if (state.isAdbConnected) ext.successContent else ext.warningContent
+                    )
+                }
+
+                Text(
+                    text = if (state.isAdbConnected) {
+                        strings.adbReadySummary(state.installedPackages.size)
+                    } else {
+                        strings.adbNeedPairHint
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                if (!state.isAdbConnected) {
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.surfaceVariant
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(strings.adbGuideStep1, style = MaterialTheme.typography.bodySmall)
+                            Text(strings.adbGuideStep2, style = MaterialTheme.typography.bodySmall)
+                            Text(strings.adbGuideStep3, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+
+                    // Floating bubble launcher card (solves Android resetting pairing code on exit)
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        border = BorderStroke(1.dp, ext.holoCyan.copy(alpha = 0.65f))
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = strings.bubbleHint,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            if (state.isFloatingBubbleActive) {
+                                StatusPill(
+                                    text = strings.bubbleActiveBadge,
+                                    containerColor = ext.successContainer,
+                                    contentColor = ext.successContent,
+                                    dotColor = ext.successContent,
+                                    modifier = Modifier.testTag("bubble_active_badge")
+                                )
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        if (state.isFloatingBubbleActive) {
+                                            if (onToggleFloatingBubble != null) {
+                                                onToggleFloatingBubble(ctx, false, state.language)
+                                            } else {
+                                                ctx.startService(FloatingPairingService.stopIntent(ctx))
+                                            }
+                                        } else if (!overlayPermissionChecker(ctx)) {
+                                            vm.reportOverlayPermissionNeeded()
+                                            runCatching {
+                                                ctx.startActivity(
+                                                    Intent(
+                                                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                                        Uri.parse("package:${ctx.packageName}")
+                                                    )
+                                                )
+                                            }
+                                        } else {
+                                            if (onToggleFloatingBubble != null) {
+                                                onToggleFloatingBubble(ctx, true, state.language)
+                                            } else {
+                                                ContextCompat.startForegroundService(
+                                                    ctx,
+                                                    FloatingPairingService.startIntent(
+                                                        context = ctx,
+                                                        language = state.language,
+                                                        startExpanded = false
+                                                    )
+                                                )
+                                                runCatching {
+                                                    ctx.startActivity(
+                                                        Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+                                                    )
+                                                }
+                                            }
+                                            vm.notifyFloatingBubbleStarted()
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("btn_floating_bubble")
+                                ) {
+                                    Text(
+                                        if (state.isFloatingBubbleActive) {
+                                            strings.btnStopBubble
+                                        } else {
+                                            strings.btnStartBubbleAndSettings
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = pairPort,
+                            onValueChange = { pairPort = it.filter { ch -> ch.isDigit() || ch == ':' || ch == '.' }.take(24) },
+                            label = { Text(strings.labelPairPort, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("pair_port_input")
+                        )
+                        OutlinedTextField(
+                            value = pairCode,
+                            onValueChange = { pairCode = it.filter { ch -> ch.isDigit() }.take(6) },
+                            label = { Text(strings.labelPairCode, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("pair_code_input")
+                        )
+                    }
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (!state.isAdbConnected) {
+                        Button(
+                            onClick = { vm.pairWirelessAdb(pairPort, pairCode) },
+                            modifier = Modifier.testTag("btn_pair_adb")
+                        ) {
+                            Text(strings.btnPairAndConnect)
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { vm.connectWirelessAdb() },
+                        modifier = Modifier.testTag("btn_reconnect_adb")
+                    ) {
+                        Text(strings.btnReconnectAdb)
+                    }
+                    if (state.isAdbConnected) {
+                        Button(
+                            onClick = { vm.refreshDeviceStatus() },
+                            modifier = Modifier.testTag("btn_refresh_status")
+                        ) {
+                            Icon(
+                                imageVector = KitKatIcons.RefreshIcon,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(strings.btnRefreshStatus)
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+                            }
+                        }
+                    ) {
+                        Text(strings.btnOpenDevOptions)
+                    }
+                }
+            }
+        }
+
+        // Card 2: Device & Driver Profile
+        run {
+            KitKatCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = strings.sectionDeviceAndDriver,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    StatusPill(
+                        text = if (state.device.isYear2020OrNewer) strings.labelYearPassed else strings.labelYearFailed,
+                        containerColor = if (state.device.isYear2020OrNewer) ext.successContainer else ext.errorContainer,
+                        contentColor = if (state.device.isYear2020OrNewer) ext.successContent else ext.errorContent,
                         modifier = Modifier.testTag("device_year_status")
                     )
-                    Text("GMS: ${if (state.device.hasGms) if (state.device.isGmsSystemApp) "Hệ thống" else "App người dùng" else "Không có GMS"}")
-                    Text("Driver: ${state.driverStatus}", modifier = Modifier.testTag("driver_status_text"))
-                    state.driver?.limitations?.forEach { lim ->
-                        Text("• $lim", style = MaterialTheme.typography.bodySmall)
+                }
+
+                HorizontalDivider(color = ext.cardBorder)
+
+                val formLabel = if (state.device.isTablet) strings.labelFormFactorTablet else strings.labelFormFactorPhone
+                SpecRow(
+                    label = strings.labelDeviceModel,
+                    value = "${state.device.manufacturer} ${state.device.model} ($formLabel)"
+                )
+                SpecRow(
+                    label = strings.labelAndroidSdk,
+                    value = "SDK ${state.device.sdkInt} (API ${state.device.firstApiLevel})"
+                )
+                SpecRow(
+                    label = strings.labelRomRegion,
+                    value = strings.romRegionLabel(state.device.romRegion)
+                )
+                SpecRow(
+                    label = strings.labelGmsStatus,
+                    value = strings.gmsLabel(state.device)
+                )
+
+                val driverDisplay = when {
+                    !state.device.isYear2020OrNewer -> strings.statusBlockedPre2020
+                    state.driver != null -> {
+                        val src = if (state.driver.fromCache) {
+                            if (strings.language == AppLanguage.VI) "bộ nhớ đệm" else "cached"
+                        } else {
+                            "GitHub"
+                        }
+                        "${state.driver.brand} ($src)"
                     }
+                    else -> state.driverStatus
+                }
+                SpecRow(
+                    label = strings.labelDriverProfile,
+                    value = driverDisplay,
+                    modifier = Modifier.testTag("driver_status_text")
+                )
+
+                if (state.driver != null && state.driver.limitations.isNotEmpty()) {
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.surfaceVariant
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = strings.labelDriverNotes,
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                            state.driver.limitations.forEach { note ->
+                                Text("• $note", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+
+                TextButton(
+                    onClick = { showAdvanced = !showAdvanced },
+                    modifier = Modifier.testTag("btn_advanced_config")
+                ) {
+                    Text(if (showAdvanced) "▲ ${strings.labelAdvancedConfig}" else "▼ ${strings.labelAdvancedConfig}")
+                }
+
+                if (showAdvanced) {
                     OutlinedTextField(
                         value = driverUrl,
                         onValueChange = {
                             driverUrl = it
                             vm.updateDriverBaseUrl(it)
                         },
-                        label = { Text("GitHub Driver Raw URL") },
+                        label = { Text(strings.labelDriverSourceUrl) },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("driver_url_input")
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("driver_url_input")
                     )
                     OutlinedButton(
                         onClick = { vm.loadDriver(driverUrl) },
                         modifier = Modifier.testTag("btn_reload_driver")
                     ) {
-                        Text("Kiểm tra & Tải lại Driver GitHub")
+                        Text(strings.btnReloadDriver)
                     }
                 }
             }
         }
 
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Kết nối Wireless ADB (Không cần Shizuku)", fontWeight = FontWeight.Bold)
-                    Text("1. Bật Tùy chọn nhà phát triển -> Gỡ lỗi không dây.\n2. Bấm Ghép đôi bằng mã, nhập Port & Mã 6 số vào đây:")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = pairPort,
-                            onValueChange = { pairPort = it },
-                            label = { Text("Port ghép đôi") },
-                            modifier = Modifier.weight(1f).testTag("pair_port_input")
-                        )
-                        OutlinedTextField(
-                            value = pairCode,
-                            onValueChange = { pairCode = it },
-                            label = { Text("Mã 6 số") },
-                            modifier = Modifier.weight(1f).testTag("pair_code_input")
-                        )
+        // Card 3: App Self-Update via GitHub Releases
+        run {
+            KitKatCard {
+                Text(strings.sectionAppUpdate, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = strings.currentVersionLabel(BuildConfig.VERSION_NAME),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                when (val upd = state.updateState) {
+                    UpdateUiState.Checking -> Text(
+                        text = strings.updateChecking,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    is UpdateUiState.UpToDate -> Text(
+                        text = strings.updateUpToDate(upd.latestVersion),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ext.successContent
+                    )
+                    is UpdateUiState.Error -> Text(
+                        text = upd.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ext.errorContent
+                    )
+                    is UpdateUiState.Available -> Text(
+                        text = strings.updateAvailableTitle(upd.release.versionTag),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    is UpdateUiState.Downloading -> {
+                        val pct = (upd.progress * 100).toInt().coerceIn(0, 100)
+                        Text(strings.updateDownloading(pct), style = MaterialTheme.typography.bodySmall)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = { vm.pairWirelessAdb(pairPort, pairCode) },
-                            modifier = Modifier.testTag("btn_pair_adb")
-                        ) {
-                            Text("Ghép đôi & Kết nối")
-                        }
-                        OutlinedButton(
-                            onClick = { vm.connectWirelessAdb() },
-                            modifier = Modifier.testTag("btn_reconnect_adb")
-                        ) {
-                            Text("Tự kết nối lại")
-                        }
+                    is UpdateUiState.ReadyToInstall -> Text(
+                        text = strings.updateReadyInstall,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ext.successContent
+                    )
+                    UpdateUiState.Idle -> Unit
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { vm.checkForUpdates(userInitiated = true) },
+                        enabled = state.updateState !is UpdateUiState.Checking && state.updateState !is UpdateUiState.Downloading,
+                        modifier = Modifier.testTag("btn_update_check")
+                    ) {
+                        Icon(
+                            imageVector = KitKatIcons.UpdateDownload,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(strings.updateCheckNow)
                     }
-                    OutlinedButton(onClick = {
-                        runCatching {
-                            ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+
+                    when (val upd = state.updateState) {
+                        is UpdateUiState.Available -> {
+                            Button(onClick = { vm.downloadUpdate(upd.release) }) {
+                                Text(strings.updateDownloadInstall)
+                            }
+                            if (upd.release.htmlUrl.isNotBlank()) {
+                                OutlinedButton(onClick = { onOpenBrowser(upd.release.htmlUrl) }) {
+                                    Text(strings.updateOpenBrowser)
+                                }
+                            }
                         }
-                    }) {
-                        Text("Mở Tùy chọn nhà phát triển")
+                        is UpdateUiState.ReadyToInstall -> {
+                            Button(onClick = { onInstallApk(upd.apkFile) }) {
+                                Text(strings.updateReadyInstall)
+                            }
+                        }
+                        else -> Unit
                     }
                 }
             }
@@ -220,108 +848,247 @@ private fun ConnectTab(state: MainUiState, vm: MainViewModel) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun OptimizeTab(state: MainUiState, vm: MainViewModel) {
+private fun OptimizeTab(
+    state: MainUiState,
+    strings: AppStrings,
+    vm: MainViewModel,
+    onGoToConnect: () -> Unit
+) {
     val ctx = LocalContext.current
-    var extraPkgs by remember { mutableStateOf("com.zing.zalo,com.facebook.orca") }
+    val ext = LocalKitKatColors.current
+    var extraPkgs by rememberSaveable { mutableStateOf("com.zing.zalo,com.facebook.orca") }
     val canApplyGeneral = state.isAdbConnected && state.device.isYear2020OrNewer
     val canFixGms = canApplyGeneral && (state.device.hasGms || state.driver?.gmsCapable == true)
 
+    val totalFeatures = FeatureId.entries.size
+    val appliedCount = FeatureId.entries.count { state.featureStatuses[it]?.phase == ApplyPhase.APPLIED }
+
     LazyColumn(
         modifier = Modifier.testTag("optimize_list"),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(bottom = 16.dp)
     ) {
         item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Sửa trễ thông báo GMS / Zalo / Messenger", fontWeight = FontWeight.Bold)
-                    OutlinedTextField(
-                        value = extraPkgs,
-                        onValueChange = { extraPkgs = it },
-                        label = { Text("Tên gói app (cách nhau dấu phẩy)") },
-                        modifier = Modifier.fillMaxWidth().testTag("notif_pkgs_input")
+            KitKatCard(
+                accentColor = ext.holoCyan,
+                modifier = Modifier.testTag("optimize_summary_card")
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(strings.optimizeSummaryTitle, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = strings.optimizeSummaryCount(appliedCount, totalFeatures),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    StatusPill(
+                        text = "$appliedCount/$totalFeatures",
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            enabled = canFixGms,
-                            onClick = {
-                                val list = extraPkgs.split(",").map { it.trim() }.filter { it.isNotBlank() }
-                                vm.fixNotifications(list)
-                            },
-                            modifier = Modifier.testTag("btn_fix_notifications")
-                        ) { Text("Whitelist Doze + AppOps") }
+                }
+                LinearProgressIndicator(
+                    progress = { appliedCount.toFloat() / totalFeatures.toFloat() },
+                    modifier = Modifier.fillMaxWidth(),
+                    color = ext.holoCyan
+                )
+                if (!state.isAdbConnected) {
+                    Text(
+                        text = strings.optimizeNeedAdbHint,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ext.warningContent
+                    )
+                    OutlinedButton(onClick = onGoToConnect) {
+                        Text(strings.tabConnect)
+                    }
+                }
+            }
+        }
 
-                        val comp = state.driver?.autostartComponent.orEmpty()
-                        if (comp.isNotBlank()) {
-                            OutlinedButton(onClick = {
+        // 1. Notifications
+        item {
+            val status = state.featureStatuses[FeatureId.NOTIFICATIONS] ?: FeatureStatus()
+            FeatureCardShell(
+                title = strings.featNotifTitle,
+                description = strings.featNotifDesc,
+                status = status,
+                featureId = FeatureId.NOTIFICATIONS,
+                strings = strings
+            ) {
+                OutlinedTextField(
+                    value = extraPkgs,
+                    onValueChange = { extraPkgs = it },
+                    label = { Text(strings.featNotifInputLabel) },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("notif_pkgs_input")
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        enabled = canFixGms,
+                        onClick = {
+                            val list = extraPkgs.split(",").map { it.trim() }.filter { it.isNotBlank() }
+                            vm.fixNotifications(list)
+                        },
+                        modifier = Modifier.testTag("btn_fix_notifications")
+                    ) {
+                        Text(strings.btnApplyNotif)
+                    }
+
+                    val comp = state.driver?.autostartComponent.orEmpty()
+                    if (comp.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = {
                                 runCatching {
                                     ctx.startActivity(Intent().setComponent(ComponentName.unflattenFromString(comp)))
                                 }
-                            }) { Text("Mở Autostart hãng") }
+                            }
+                        ) {
+                            Text(strings.btnOpenAutostart)
                         }
                     }
                 }
             }
         }
 
+        // 2. Private DNS
         item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Chặn quảng cáo không tốn pin (Private DNS)", fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            enabled = canApplyGeneral,
-                            onClick = { vm.applyPrivateDns("dns.adguard-dns.com") },
-                            modifier = Modifier.testTag("btn_dns_adguard")
-                        ) {
-                            Text("AdGuard DNS")
-                        }
-                        OutlinedButton(
-                            enabled = canApplyGeneral,
-                            onClick = { vm.applyPrivateDns("security.cloudflare-dns.com") },
-                            modifier = Modifier.testTag("btn_dns_cloudflare")
-                        ) {
-                            Text("Cloudflare")
-                        }
+            val status = state.featureStatuses[FeatureId.PRIVATE_DNS] ?: FeatureStatus()
+            FeatureCardShell(
+                title = strings.featDnsTitle,
+                description = strings.featDnsDesc,
+                status = status,
+                featureId = FeatureId.PRIVATE_DNS,
+                strings = strings
+            ) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        enabled = canApplyGeneral,
+                        onClick = { vm.applyPrivateDns("dns.adguard-dns.com") },
+                        modifier = Modifier.testTag("btn_dns_adguard")
+                    ) {
+                        Text(strings.btnDnsAdguard)
+                    }
+                    OutlinedButton(
+                        enabled = canApplyGeneral,
+                        onClick = { vm.applyPrivateDns("security.cloudflare-dns.com") },
+                        modifier = Modifier.testTag("btn_dns_cloudflare")
+                    ) {
+                        Text(strings.btnDnsCloudflare)
+                    }
+                    TextButton(
+                        enabled = canApplyGeneral,
+                        onClick = { vm.applyPrivateDns("") },
+                        modifier = Modifier.testTag("btn_dns_reset")
+                    ) {
+                        Text(strings.btnDnsReset)
                     }
                 }
             }
         }
 
+        // 3. Animation Scale
         item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Hệ thống, Tiếng Việt & Ngân hàng", fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            enabled = canApplyGeneral,
-                            onClick = { vm.applyAnimationScale("0.5") },
-                            modifier = Modifier.testTag("btn_anim_scale")
-                        ) {
-                            Text("Hoạt ảnh 0.5x")
-                        }
-                        OutlinedButton(
-                            enabled = canApplyGeneral && state.driver?.supportsLocaleForce == true,
-                            onClick = { vm.applyLocaleVi() },
-                            modifier = Modifier.testTag("btn_force_locale")
-                        ) { Text("Ép vi-VN") }
+            val status = state.featureStatuses[FeatureId.ANIMATION_SCALE] ?: FeatureStatus()
+            FeatureCardShell(
+                title = strings.featAnimTitle,
+                description = strings.featAnimDesc,
+                status = status,
+                featureId = FeatureId.ANIMATION_SCALE,
+                strings = strings
+            ) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        enabled = canApplyGeneral,
+                        onClick = { vm.applyAnimationScale("0.5") },
+                        modifier = Modifier.testTag("btn_anim_scale")
+                    ) {
+                        Text(strings.btnAnimFast)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            enabled = canApplyGeneral,
-                            onClick = { vm.runArtDexopt() },
-                            modifier = Modifier.testTag("btn_art_dexopt")
-                        ) {
-                            Text("ART Dexopt")
-                        }
-                        OutlinedButton(
-                            enabled = canApplyGeneral,
-                            onClick = { vm.hideAdbForBanking() },
-                            modifier = Modifier.testTag("btn_hide_adb")
-                        ) {
-                            Text("Tắt ADB (Ngân hàng)")
-                        }
+                    OutlinedButton(
+                        enabled = canApplyGeneral,
+                        onClick = { vm.applyAnimationScale("1.0") },
+                        modifier = Modifier.testTag("btn_anim_default")
+                    ) {
+                        Text(strings.btnAnimDefault)
                     }
+                }
+            }
+        }
+
+        // 4. Force Vietnamese Locale
+        item {
+            val status = state.featureStatuses[FeatureId.FORCE_LOCALE_VI] ?: FeatureStatus()
+            FeatureCardShell(
+                title = strings.featLocaleTitle,
+                description = strings.featLocaleDesc,
+                status = status,
+                featureId = FeatureId.FORCE_LOCALE_VI,
+                strings = strings
+            ) {
+                Button(
+                    enabled = canApplyGeneral && state.driver?.supportsLocaleForce == true,
+                    onClick = { vm.applyLocaleVi() },
+                    modifier = Modifier.testTag("btn_force_locale")
+                ) {
+                    Text(strings.btnApplyLocaleVi)
+                }
+            }
+        }
+
+        // 5. ART Dexopt
+        item {
+            val status = state.featureStatuses[FeatureId.ART_DEXOPT] ?: FeatureStatus()
+            FeatureCardShell(
+                title = strings.featArtTitle,
+                description = strings.featArtDesc,
+                status = status,
+                featureId = FeatureId.ART_DEXOPT,
+                strings = strings
+            ) {
+                OutlinedButton(
+                    enabled = canApplyGeneral,
+                    onClick = { vm.runArtDexopt() },
+                    modifier = Modifier.testTag("btn_art_dexopt")
+                ) {
+                    Text(strings.btnRunArt)
+                }
+            }
+        }
+
+        // 6. Hide ADB for Banking
+        item {
+            val status = state.featureStatuses[FeatureId.BANKING_HIDE_ADB] ?: FeatureStatus()
+            FeatureCardShell(
+                title = strings.featBankingTitle,
+                description = strings.featBankingDesc,
+                status = status,
+                featureId = FeatureId.BANKING_HIDE_ADB,
+                strings = strings
+            ) {
+                OutlinedButton(
+                    enabled = canApplyGeneral,
+                    onClick = { vm.hideAdbForBanking() },
+                    modifier = Modifier.testTag("btn_hide_adb")
+                ) {
+                    Text(strings.btnHideAdb)
                 }
             }
         }
@@ -329,33 +1096,203 @@ private fun OptimizeTab(state: MainUiState, vm: MainViewModel) {
 }
 
 @Composable
-private fun DebloatTab(state: MainUiState, vm: MainViewModel) {
+private fun FeatureCardShell(
+    title: String,
+    description: String,
+    status: FeatureStatus,
+    featureId: FeatureId,
+    strings: AppStrings,
+    content: @Composable () -> Unit
+) {
+    val ext = LocalKitKatColors.current
+    val accent = when (status.phase) {
+        ApplyPhase.APPLIED -> ext.successContent
+        ApplyPhase.FAILED -> ext.errorContent
+        else -> null
+    }
+    KitKatCard(accentColor = accent) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Top
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp)
+            )
+            FeatureStatusBadge(
+                status = status,
+                strings = strings,
+                modifier = Modifier.testTag("feature_status_${featureId.name}")
+            )
+        }
+        Text(
+            text = description,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (status.phase == ApplyPhase.FAILED && status.detail.isNotBlank()) {
+            Text(
+                text = status.detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = ext.errorContent
+            )
+        }
+        content()
+    }
+}
+
+private enum class DebloatFilter {
+    ALL,
+    RECOMMENDED,
+    DISABLED,
+    FROZEN
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DebloatTab(
+    state: MainUiState,
+    strings: AppStrings,
+    vm: MainViewModel
+) {
+    val ext = LocalKitKatColors.current
     val driver = state.driver
     if (driver == null) {
-        Text(
-            text = "Chưa có Driver hợp lệ cho thiết bị. Hãy kiểm tra lại ở tab Kết nối.",
-            modifier = Modifier.testTag("debloat_no_driver")
-        )
+        KitKatCard {
+            Text(
+                text = strings.debloatNoDriver,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.testTag("debloat_no_driver")
+            )
+        }
         return
     }
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(driver.bloatware) { item ->
-            val isDisabled = item.pkg in state.disabledPackages
-            val isInstalled = state.installedPackages.isEmpty() || item.pkg in state.installedPackages
-            val isActive = isInstalled && !isDisabled
-            val isFrozen = item.pkg in state.frozenPackages
-            val isRecommended = item.removal.equals("Recommended", ignoreCase = true)
-            Card(modifier = Modifier.fillMaxWidth()) {
+
+    var query by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf(DebloatFilter.ALL) }
+
+    val filtered = remember(driver.bloatware, query, filter, state.disabledPackages, state.frozenPackages) {
+        val q = query.trim().lowercase()
+        driver.bloatware.filter { item ->
+            val matchesQuery = q.isEmpty() ||
+                item.label.lowercase().contains(q) ||
+                item.pkg.lowercase().contains(q) ||
+                item.desc.lowercase().contains(q)
+            val matchesFilter = when (filter) {
+                DebloatFilter.ALL -> true
+                DebloatFilter.RECOMMENDED -> item.removal.equals("Recommended", ignoreCase = true)
+                DebloatFilter.DISABLED -> item.pkg in state.disabledPackages
+                DebloatFilter.FROZEN -> item.pkg in state.frozenPackages
+            }
+            matchesQuery && matchesFilter
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.testTag("debloat_list"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(bottom = 16.dp)
+    ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text(strings.debloatSearchHint) },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("debloat_search_input")
+                )
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("${item.label} (${item.removal})", fontWeight = FontWeight.SemiBold)
-                        Text(item.pkg, style = MaterialTheme.typography.bodySmall)
-                        Text(item.desc, style = MaterialTheme.typography.bodySmall)
+                    FilterChip(
+                        selected = filter == DebloatFilter.ALL,
+                        onClick = { filter = DebloatFilter.ALL },
+                        label = { Text(strings.filterAll) },
+                        modifier = Modifier.testTag("filter_chip_all")
+                    )
+                    FilterChip(
+                        selected = filter == DebloatFilter.RECOMMENDED,
+                        onClick = { filter = DebloatFilter.RECOMMENDED },
+                        label = { Text(strings.filterRecommended) },
+                        modifier = Modifier.testTag("filter_chip_recommended")
+                    )
+                    FilterChip(
+                        selected = filter == DebloatFilter.DISABLED,
+                        onClick = { filter = DebloatFilter.DISABLED },
+                        label = { Text(strings.filterDisabled) },
+                        modifier = Modifier.testTag("filter_chip_disabled")
+                    )
+                    FilterChip(
+                        selected = filter == DebloatFilter.FROZEN,
+                        onClick = { filter = DebloatFilter.FROZEN },
+                        label = { Text(strings.filterFrozen) },
+                        modifier = Modifier.testTag("filter_chip_frozen")
+                    )
+                }
+            }
+        }
+
+        if (filtered.isEmpty()) {
+            item {
+                KitKatCard {
+                    Text(strings.debloatEmptyFilter, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        } else {
+            itemsIndexed(filtered, key = { idx, item -> "${idx}_${item.pkg}" }) { _, item ->
+                val isDisabled = item.pkg in state.disabledPackages
+                val isInstalled = state.installedPackages.isEmpty() || item.pkg in state.installedPackages
+                val isActive = isInstalled && !isDisabled
+                val isFrozen = item.pkg in state.frozenPackages
+                val isRecommended = item.removal.equals("Recommended", ignoreCase = true)
+
+                KitKatCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Text(
+                            text = item.label,
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp)
+                        )
+                        StatusPill(
+                            text = strings.tierLabel(item.removal),
+                            containerColor = if (isRecommended) ext.successContainer else ext.warningContainer,
+                            contentColor = if (isRecommended) ext.successContent else ext.warningContent
+                        )
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+
+                    Text(
+                        text = item.pkg,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    if (item.desc.isNotBlank()) {
+                        Text(
+                            text = item.desc,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Button(
                             enabled = state.isAdbConnected && state.device.isYear2020OrNewer && isActive && isRecommended,
                             onClick = { vm.debloatItem(item) },
@@ -363,10 +1300,10 @@ private fun DebloatTab(state: MainUiState, vm: MainViewModel) {
                         ) {
                             Text(
                                 when {
-                                    !isRecommended -> "Khóa"
-                                    isDisabled -> "Đã tắt"
-                                    !isInstalled -> "Chưa cài"
-                                    else -> "Tắt"
+                                    !isRecommended -> strings.btnLockedTier
+                                    isDisabled -> strings.btnDisabledApp
+                                    !isInstalled -> strings.btnNotInstalledApp
+                                    else -> strings.btnDisableApp
                                 }
                             )
                         }
@@ -375,7 +1312,7 @@ private fun DebloatTab(state: MainUiState, vm: MainViewModel) {
                             onClick = { vm.freezeItem(item) },
                             modifier = Modifier.testTag("btn_freeze_${item.pkg}")
                         ) {
-                            Text(if (isFrozen) "Đã đóng băng" else "Đóng băng")
+                            Text(if (isFrozen) strings.btnFrozenApp else strings.btnFreezeApp)
                         }
                     }
                 }
@@ -384,38 +1321,219 @@ private fun DebloatTab(state: MainUiState, vm: MainViewModel) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RollbackTab(state: MainUiState, vm: MainViewModel) {
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { Text("Lịch sử Snapshot (Hoàn tác 1 chạm)", fontWeight = FontWeight.Bold) }
+private fun RollbackTab(
+    state: MainUiState,
+    strings: AppStrings,
+    vm: MainViewModel,
+    onOpenBugDialog: () -> Unit,
+    onCopyLogs: () -> Unit,
+    onShareLogs: () -> Unit
+) {
+    val ext = LocalKitKatColors.current
+    LazyColumn(
+        modifier = Modifier.testTag("rollback_list"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(bottom = 16.dp)
+    ) {
+        item {
+            Text(strings.sectionRollback, style = MaterialTheme.typography.titleMedium)
+        }
+
         if (state.snapshots.isEmpty()) {
-            item { Text("Chưa có thay đổi nào cần hoàn tác.", modifier = Modifier.testTag("rollback_empty")) }
+            item {
+                KitKatCard {
+                    Text(
+                        text = strings.rollbackEmpty,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("rollback_empty")
+                    )
+                }
+            }
         } else {
-            items(state.snapshots) { snap ->
-                Card(modifier = Modifier.fillMaxWidth()) {
+            items(state.snapshots, key = { "${it.type}_${it.target}" }) { snap ->
+                KitKatCard {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("${snap.type}: ${snap.target}", fontWeight = FontWeight.SemiBold)
-                            Text("Giá trị cũ: ${snap.previousValue}", style = MaterialTheme.typography.bodySmall)
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            StatusPill(
+                                text = strings.snapshotTypeLabel(snap.type),
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = snap.target,
+                                style = MaterialTheme.typography.titleSmall.copy(fontFamily = FontFamily.Monospace)
+                            )
+                            Text(
+                                text = strings.rollbackOldValue(snap.previousValue),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                         OutlinedButton(
                             enabled = state.isAdbConnected,
                             onClick = { vm.rollback(snap) },
                             modifier = Modifier.testTag("btn_rollback_${snap.target}")
-                        ) { Text("Hoàn tác") }
+                        ) {
+                            Text(strings.btnRollbackOneTap)
+                        }
                     }
                 }
             }
         }
+
         item {
-            Spacer(Modifier.height(8.dp))
-            Text("Nhật ký thực thi", fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(4.dp))
+            Text(strings.sectionLogsAndReport, style = MaterialTheme.typography.titleMedium)
         }
-        items(state.logs) { log ->
-            Text(log, style = MaterialTheme.typography.bodySmall)
+
+        item {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = onOpenBugDialog,
+                    modifier = Modifier.testTag("btn_report_github")
+                ) {
+                    Icon(
+                        imageVector = KitKatIcons.BugReport,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(strings.btnReportGithub)
+                }
+                OutlinedButton(
+                    onClick = onCopyLogs,
+                    modifier = Modifier.testTag("btn_copy_logs")
+                ) {
+                    Text(strings.btnCopyLogs)
+                }
+                OutlinedButton(
+                    onClick = onShareLogs,
+                    modifier = Modifier.testTag("btn_share_logs")
+                ) {
+                    Text(strings.btnShareLogs)
+                }
+            }
+        }
+
+        item {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.medium,
+                color = ext.terminalContainer,
+                border = BorderStroke(1.dp, ext.cardBorder)
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.dp)
+                            .background(ext.holoCyan.copy(alpha = 0.7f))
+                    )
+                    if (state.logEntries.isEmpty() && state.logs.isEmpty()) {
+                        Text(
+                            text = strings.logsEmpty,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                            color = ext.terminalText.copy(alpha = 0.7f)
+                        )
+                    } else {
+                        state.logEntries.forEach { entry ->
+                            val lineColor = when (entry.severity) {
+                                LogSeverity.SUCCESS -> Color(0xFF4ADE80)
+                                LogSeverity.ERROR -> Color(0xFFF87171)
+                                LogSeverity.WARNING -> Color(0xFFFBBF24)
+                                LogSeverity.INFO -> ext.holoCyan
+                            }
+                            Text(
+                                text = entry.formattedLine(),
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                color = lineColor
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
+}
+
+private fun copyToClipboard(context: Context, text: String) {
+    runCatching {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        cm?.setPrimaryClip(ClipData.newPlainText("Xach & Go Diagnostic Log", text))
+    }
+}
+
+private fun openUrlInBrowser(context: Context, url: String) {
+    runCatching {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    }
+}
+
+private fun shareDiagnosticReport(context: Context, report: String) {
+    runCatching {
+        val file = DiagnosticReportBuilder.writeReportFile(context, report)
+        val intent = if (file != null) {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, "Xach & Go Diagnostic Log")
+                putExtra(Intent.EXTRA_TEXT, report)
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        } else {
+            Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, "Xach & Go Diagnostic Log")
+                putExtra(Intent.EXTRA_TEXT, report)
+            }
+        }
+        context.startActivity(Intent.createChooser(intent, "Xach & Go"))
+    }
+}
+
+private fun installDownloadedApk(context: Context, apkFile: File): Boolean {
+    if (!apkFile.exists()) return false
+    if (!context.packageManager.canRequestPackageInstalls()) {
+        runCatching {
+            val permIntent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}")
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(permIntent)
+        }
+        return false
+    }
+    return runCatching {
+        val apkUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(apkUri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(installIntent)
+        true
+    }.getOrDefault(false)
 }

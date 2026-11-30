@@ -4,8 +4,8 @@
   "gmsCapable": true,
   "supportsLocaleForce": true,
   "limitations": [
-    "Khong co Android Auto / Circle to Search neu ROM khong tich hop san.",
-    "Thong bao GMS dat ~90-95% (can bat them Autostart + Pin khong han che trong Cai dat)."
+    "Không có Android Auto hoặc Khoanh tròn tìm kiếm nếu bản phần mềm không tích hợp sẵn.",
+    "Thông báo Dịch vụ Google đạt khoảng 90–95% (nên bật thêm Tự khởi chạy và Pin không hạn chế trong Cài đặt)."
   ],
   "autostartComponent": "com.miui.securitycenter/com.miui.permcenter.autostart.AutoStartManagementActivity",
   "protectedPackages": [
@@ -14,15 +14,15 @@
     "com.xiaomi.xmsf"
   ],
   "bloatware": [
-    {"pkg": "com.miui.analytics", "label": "MIUI Analytics", "removal": "Recommended", "desc": "Telemetry & quang cao he thong"},
-    {"pkg": "com.miui.msa.global", "label": "MSA Ad Service", "removal": "Recommended", "desc": "Dich vu hien thi quang cao MIUI"},
-    {"pkg": "com.xiaomi.ab", "label": "Xiaomi A/B Testing", "removal": "Recommended", "desc": "Thu nghiem tinh nang & thu thap du lieu"},
-    {"pkg": "com.xiaomi.joyose", "label": "Joyose", "removal": "Advanced", "desc": "Luu y: Co the anh huong gioi han xung game tren mot so may"},
-    {"pkg": "com.miui.systemAdSolution", "label": "System Ad Solution", "removal": "Recommended", "desc": "Dich vu quang cao noi dia TQ"},
-    {"pkg": "com.android.browser", "label": "Mi Browser CN", "removal": "Recommended", "desc": "Trinh duyet noi dia hay day tin tuc tieng Trung"},
-    {"pkg": "com.miui.player", "label": "Mi Music CN", "removal": "Recommended", "desc": "App nhac noi dia TQ"},
-    {"pkg": "com.miui.video", "label": "Mi Video CN", "removal": "Recommended", "desc": "App video noi dia TQ"},
-    {"pkg": "com.xiaomi.shop", "label": "Mi Store CN", "removal": "Recommended", "desc": "Cua hang mua sam noi dia TQ"},
-    {"pkg": "com.mipay.wallet", "label": "Mi Wallet CN", "removal": "Recommended", "desc": "Vi dien tu noi dia TQ"}
+    {"pkg": "com.miui.analytics", "label": "MIUI Analytics", "removal": "Recommended", "desc": "Thu thập dữ liệu và quảng cáo hệ thống"},
+    {"pkg": "com.miui.msa.global", "label": "MSA Ad Service", "removal": "Recommended", "desc": "Dịch vụ hiển thị quảng cáo hệ thống"},
+    {"pkg": "com.xiaomi.ab", "label": "Xiaomi A/B Testing", "removal": "Recommended", "desc": "Thử nghiệm tính năng và thu thập dữ liệu"},
+    {"pkg": "com.xiaomi.joyose", "label": "Joyose", "removal": "Advanced", "desc": "Lưu ý: Có thể ảnh hưởng giới hạn hiệu năng trò chơi trên một số máy"},
+    {"pkg": "com.miui.systemAdSolution", "label": "System Ad Solution", "removal": "Recommended", "desc": "Dịch vụ quảng cáo nội địa Trung Quốc"},
+    {"pkg": "com.android.browser", "label": "Mi Browser (Nội địa)", "removal": "Recommended", "desc": "Trình duyệt nội địa hay đẩy tin tức tiếng Trung"},
+    {"pkg": "com.miui.player", "label": "Mi Music (Nội địa)", "removal": "Recommended", "desc": "Ứng dụng nghe nhạc nội địa Trung Quốc"},
+    {"pkg": "com.miui.video", "label": "Mi Video (Nội địa)", "removal": "Recommended", "desc": "Ứng dụng xem video nội địa Trung Quốc"},
+    {"pkg": "com.xiaomi.shop", "label": "Mi Store (Nội địa)", "removal": "Recommended", "desc": "Cửa hàng mua sắm nội địa Trung Quốc"},
+    {"pkg": "com.mipay.wallet", "label": "Mi Wallet (Nội địa)", "removal": "Recommended", "desc": "Ví điện tử nội địa Trung Quốc"}
   ]
 }

@@ -4,13 +4,13 @@
   "gmsCapable": true,
   "supportsLocaleForce": true,
   "limitations": [
-    "Can bat Dich vu Google trong Cai dat va whitelist pin thu cong."
+    "Cần bật Dịch vụ Google trong Cài đặt và cấp quyền chạy nền thủ công cho ứng dụng nhắn tin."
   ],
   "autostartComponent": "com.hihonor.systemmanager/com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
   "protectedPackages": ["com.hihonor.systemmanager", "com.hihonor.android.launcher"],
   "bloatware": [
-    {"pkg": "com.hihonor.browser", "label": "HONOR Browser CN", "removal": "Recommended", "desc": "Trinh duyet noi dia TQ"},
-    {"pkg": "com.hihonor.appmarket", "label": "HONOR App Market CN", "removal": "Recommended", "desc": "Kho app noi dia TQ"},
-    {"pkg": "com.hihonor.wallet", "label": "HONOR Wallet CN", "removal": "Recommended", "desc": "Vi noi dia TQ"}
+    {"pkg": "com.hihonor.browser", "label": "HONOR Browser (Nội địa)", "removal": "Recommended", "desc": "Trình duyệt nội địa Trung Quốc"},
+    {"pkg": "com.hihonor.appmarket", "label": "HONOR App Market (Nội địa)", "removal": "Recommended", "desc": "Kho ứng dụng nội địa Trung Quốc"},
+    {"pkg": "com.hihonor.wallet", "label": "HONOR Wallet (Nội địa)", "removal": "Recommended", "desc": "Ví điện tử nội địa Trung Quốc"}
   ]
 }

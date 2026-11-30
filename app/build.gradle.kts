@@ -12,6 +12,11 @@ val driverBaseUrl = (project.findProperty("DROIDTUNE_DRIVER_BASE_URL") as String
     ?: System.getenv("DROIDTUNE_DRIVER_BASE_URL")?.takeIf { it.isNotBlank() }
     ?: "https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/"
 
+val githubRepo = (project.findProperty("DROIDTUNE_GITHUB_REPO") as String?)
+    ?.takeIf { it.isNotBlank() }
+    ?: System.getenv("DROIDTUNE_GITHUB_REPO")?.takeIf { it.isNotBlank() }
+    ?: "Tiendat99/XachAndGo"
+
 val keystorePropsFile = rootProject.file("keystore.properties")
 val keystoreProps = Properties().apply {
     if (keystorePropsFile.exists()) {
@@ -39,8 +44,8 @@ android {
         applicationId = "vn.droidtune.adb"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0-lean"
+        versionCode = 2
+        versionName = "1.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Configure your GitHub raw driver repository URL via -PDROIDTUNE_DRIVER_BASE_URL=... or here
@@ -48,6 +53,11 @@ android {
             "String",
             "DRIVER_BASE_URL",
             "\"$driverBaseUrl\""
+        )
+        buildConfigField(
+            "String",
+            "GITHUB_REPO",
+            "\"$githubRepo\""
         )
     }
 
