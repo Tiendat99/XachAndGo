@@ -510,7 +510,7 @@ class DroidTuneUiTest {
             override suspend fun execBatch(commands: List<String>): ShellResult {
                 if (commands.any { it.contains("private_dns_specifier") }) {
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        gate.await(2, java.util.concurrent.TimeUnit.SECONDS)
+                        gate.await(5, java.util.concurrent.TimeUnit.SECONDS)
                     }
                 }
                 return super.execBatch(commands)

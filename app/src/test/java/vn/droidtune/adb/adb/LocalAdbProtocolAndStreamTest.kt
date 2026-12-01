@@ -253,7 +253,7 @@ class LocalAdbProtocolAndStreamTest {
 
             // Daemon abruptly sends A_CLSE on active shell stream -> libadb marks AdbStream closed ("Stream closed.")
             daemon.forceCloseActiveStreams()
-            Thread.sleep(80)
+            awaitCondition { !mgr.persistentShell.hasActiveStream }
 
             // Next read-only command transparently recovers on a fresh shell stream!
             val r2 = mgr.exec("settings get global private_dns_specifier")
@@ -280,7 +280,7 @@ class LocalAdbProtocolAndStreamTest {
 
             // Simulate adbd dropping the entire TCP connection
             daemon.dropCurrentClientSockets()
-            Thread.sleep(100)
+            awaitCondition { !mgr.isSessionConnected }
             assertFalse(mgr.isSessionConnected)
 
             // Next command silently reconnects to saved endpoint!
@@ -330,6 +330,15 @@ class LocalAdbProtocolAndStreamTest {
         assertTrue(res.isFailure)
         val err = res.exceptionOrNull() as? AdbFailureException
         assertEquals(AdbErrorKind.CONNECTION_REFUSED, err?.kind)
+    }
+
+    private fun awaitCondition(timeoutMs: Long = 3000L, predicate: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (predicate()) return
+            Thread.sleep(15)
+        }
+        assertTrue("Condition timed out after ${timeoutMs}ms", predicate())
     }
 
     // -------------------------------------------------------------------------
@@ -541,6 +550,11 @@ class LocalAdbProtocolAndStreamTest {
                                     } else {
                                         handle.lineBuf.write(b.toInt())
                                     }
+                                }
+                            } else {
+                                synchronized(outLock) {
+                                    out.write(buildPacket(A_CLSE, arg1, arg0, null))
+                                    out.flush()
                                 }
                             }
                         }
