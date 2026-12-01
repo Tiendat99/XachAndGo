@@ -42,7 +42,7 @@ class WirelessPairingNotificationService : Service() {
     private var isError = false
 
     private val adbManager by lazy { LocalAdbManager.getInstance(applicationContext) }
-    private val controller by lazy { FloatingPairingController(adbManager) }
+    private val controller by lazy { WirelessPairingController(adbManager) }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -78,7 +78,7 @@ class WirelessPairingNotificationService : Service() {
                 isBusy = false
                 isError = false
                 isConnected = adbManager.isSessionConnected
-                FloatingPairingBridge.setNotificationRunning(true)
+                WirelessPairingBridge.setNotificationRunning(true)
                 startForegroundCompat(buildNotification())
                 startMdnsObservation()
                 return START_STICKY
@@ -89,7 +89,7 @@ class WirelessPairingNotificationService : Service() {
     override fun onDestroy() {
         discoveryObserverJob?.cancel()
         runCatching { adbManager.discoveryGateway.stopDiscovery() }
-        FloatingPairingBridge.setNotificationRunning(false)
+        WirelessPairingBridge.setNotificationRunning(false)
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -102,7 +102,7 @@ class WirelessPairingNotificationService : Service() {
             discovery.state.collectLatest { st ->
                 latestPairingEndpoint = st.pairingEndpoint
                 latestConnectEndpoint = st.connectEndpoint
-                FloatingPairingBridge.updateDiscoveredEndpoints(
+                WirelessPairingBridge.updateDiscoveredEndpoints(
                     pairingPort = st.pairingEndpoint?.port,
                     connectPort = st.connectEndpoint?.port
                 )
@@ -129,7 +129,7 @@ class WirelessPairingNotificationService : Service() {
                 discoveredHost = endpoint?.host,
                 language = currentLanguage
             )
-            val bridgeState = FloatingPairingBridge.status.value
+            val bridgeState = WirelessPairingBridge.status.value
             isBusy = false
             isConnected = ok
             isError = !ok
@@ -141,7 +141,7 @@ class WirelessPairingNotificationService : Service() {
     private fun stopSelfCleanly() {
         discoveryObserverJob?.cancel()
         runCatching { adbManager.discoveryGateway.stopDiscovery() }
-        FloatingPairingBridge.setNotificationRunning(false)
+        WirelessPairingBridge.setNotificationRunning(false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE)
         } else {

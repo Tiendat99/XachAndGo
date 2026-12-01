@@ -466,4 +466,47 @@ object KitKatIcons {
             }
         }.build()
     }
+
+    val SettingsGear: ImageVector by lazy {
+        ImageVector.Builder("SettingsGear", 24.dp, 24.dp, 24f, 24f).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2.0f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(12f, 8.8f)
+                curveTo(13.77f, 8.8f, 15.2f, 10.23f, 15.2f, 12f)
+                reflectiveCurveTo(13.77f, 15.2f, 12f, 15.2f)
+                reflectiveCurveTo(8.8f, 13.77f, 8.8f, 12f)
+                reflectiveCurveTo(10.23f, 8.8f, 12f, 8.8f)
+                close()
+                moveTo(12f, 2.8f); lineTo(12f, 5.2f)
+                moveTo(12f, 18.8f); lineTo(12f, 21.2f)
+                moveTo(2.8f, 12f); lineTo(5.2f, 12f)
+                moveTo(18.8f, 12f); lineTo(21.2f, 12f)
+                moveTo(5.5f, 5.5f); lineTo(7.2f, 7.2f)
+                moveTo(16.8f, 16.8f); lineTo(18.5f, 18.5f)
+                moveTo(18.5f, 5.5f); lineTo(16.8f, 7.2f)
+                moveTo(7.2f, 16.8f); lineTo(5.5f, 18.5f)
+            }
+        }.build()
+    }
+
+    val ArrowBack: ImageVector by lazy {
+        ImageVector.Builder("ArrowBack", 24.dp, 24.dp, 24f, 24f).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2.2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(19f, 12f)
+                lineTo(5f, 12f)
+                moveTo(11f, 6f)
+                lineTo(5f, 12f)
+                lineTo(11f, 18f)
+            }
+        }.build()
+    }
 }

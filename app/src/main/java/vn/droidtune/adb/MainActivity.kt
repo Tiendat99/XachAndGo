@@ -13,6 +13,7 @@ import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -30,35 +31,31 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -79,12 +76,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -94,9 +91,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
-import vn.droidtune.adb.adb.FloatingPairingService
 import vn.droidtune.adb.adb.WirelessPairingNotificationService
 import vn.droidtune.adb.core.DiagnosticReportBuilder
+import vn.droidtune.adb.core.DriverTweak
 import vn.droidtune.adb.ui.AdbConnectionPhase
 import vn.droidtune.adb.ui.AppLanguage
 import vn.droidtune.adb.ui.AppStrings
@@ -111,7 +108,6 @@ import vn.droidtune.adb.ui.UpdateUiState
 import vn.droidtune.adb.ui.components.AppUpdateBanner
 import vn.droidtune.adb.ui.components.BugReportDialog
 import vn.droidtune.adb.ui.components.ErrorAlertBanner
-import vn.droidtune.adb.ui.components.FeatureIconBox
 import vn.droidtune.adb.ui.components.FeatureStatusBadge
 import vn.droidtune.adb.ui.components.KitKatBrandStateBadge
 import vn.droidtune.adb.ui.components.KitKatCard
@@ -162,8 +158,6 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun DroidTuneApp(
     vm: MainViewModel = viewModel(),
-    overlayPermissionChecker: (Context) -> Boolean = { Settings.canDrawOverlays(it) },
-    onToggleFloatingBubble: ((Context, Boolean, AppLanguage) -> Unit)? = null,
     notificationPermissionChecker: (Context) -> Boolean = { hasNotificationPermission(it) },
     onToggleNotificationPairing: ((Context, Boolean, AppLanguage) -> Unit)? = null
 ) {
@@ -173,14 +167,11 @@ fun DroidTuneApp(
         DroidTuneAppContent(
             vm = vm,
             state = state,
-            overlayPermissionChecker = overlayPermissionChecker,
-            onToggleFloatingBubble = onToggleFloatingBubble,
             notificationPermissionChecker = notificationPermissionChecker,
             onToggleNotificationPairing = onToggleNotificationPairing
         )
     }
 
-    // Allows theme toggling both from MainActivity and standalone Compose test harnesses.
     if (state.themeMode == ThemeMode.SYSTEM) {
         body()
     } else {
@@ -194,8 +185,6 @@ fun DroidTuneApp(
 private fun DroidTuneAppContent(
     vm: MainViewModel,
     state: MainUiState,
-    overlayPermissionChecker: (Context) -> Boolean,
-    onToggleFloatingBubble: ((Context, Boolean, AppLanguage) -> Unit)?,
     notificationPermissionChecker: (Context) -> Boolean,
     onToggleNotificationPairing: ((Context, Boolean, AppLanguage) -> Unit)?
 ) {
@@ -208,7 +197,7 @@ private fun DroidTuneAppContent(
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> {
-                    vm.syncBubbleAndConnectionState()
+                    vm.syncConnectionState()
                     vm.startPassiveDiscovery()
                 }
                 Lifecycle.Event.ON_PAUSE -> {
@@ -221,17 +210,15 @@ private fun DroidTuneAppContent(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    var settingsTab by rememberSaveable { mutableIntStateOf(0) }
     var showBugDialog by remember { mutableStateOf(false) }
     var localFeedback by remember { mutableStateOf<String?>(null) }
+    var extraNotifPkgs by rememberSaveable { mutableStateOf("com.zing.zalo,com.facebook.orca") }
+    var includeArtInOneTap by rememberSaveable { mutableStateOf(false) }
 
-    val navItems = remember(strings) {
-        listOf(
-            strings.tabConnect to KitKatIcons.LinkPlug,
-            strings.tabOptimize to KitKatIcons.SpeedBolt,
-            strings.tabDebloat to KitKatIcons.CleanApps,
-            strings.tabRollback to KitKatIcons.HistoryRestore
-        )
+    BackHandler(enabled = showSettings) {
+        showSettings = false
     }
 
     if (showBugDialog) {
@@ -256,40 +243,67 @@ private fun DroidTuneAppContent(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(9.dp)
-                        ) {
-                            KitKatBrandStateBadge(
-                                isConnected = state.isAdbConnected,
-                                phase = state.adbConnectionPhase,
-                                isBusy = state.isBusy || state.operationProgress != null,
-                                appliedPercent = state.appliedPercent,
-                                size = 34.dp,
-                                modifier = Modifier.testTag("brand_state_badge")
+                        if (showSettings) {
+                            IconButton(
+                                onClick = { showSettings = false },
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .testTag("btn_close_settings")
+                            ) {
+                                Icon(
+                                    imageVector = KitKatIcons.ArrowBack,
+                                    contentDescription = strings.btnCloseSettings,
+                                    tint = ext.holoCyan,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Text(
+                                text = strings.settingsTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = ext.headerOnContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("settings_title")
                             )
-                            Column {
-                                Text(
-                                    text = strings.appTitle,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = ext.headerOnContainer,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.testTag("topbar_title")
+                        } else {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(9.dp)
+                            ) {
+                                KitKatBrandStateBadge(
+                                    isConnected = state.isAdbConnected,
+                                    phase = state.adbConnectionPhase,
+                                    isBusy = state.isBusy || state.operationProgress != null,
+                                    appliedPercent = state.appliedPercent,
+                                    size = 32.dp,
+                                    modifier = Modifier.testTag("brand_state_badge")
                                 )
-                                Text(
-                                    text = "v${BuildConfig.VERSION_NAME} • ${strings.adbPhaseLabel(state.adbConnectionPhase)}",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                                    color = ext.holoCyan,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = strings.appTitle,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = ext.headerOnContainer,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.testTag("topbar_title")
+                                    )
+                                    val deviceName = state.device.model.ifBlank { state.device.manufacturer }
+                                    Text(
+                                        text = "$deviceName • ${strings.adbPhaseLabel(state.adbConnectionPhase)}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                        color = ext.holoCyan,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
 
@@ -309,72 +323,28 @@ private fun DroidTuneAppContent(
                             containerColor = pillBg,
                             contentColor = Color.White,
                             dotColor = pillDot,
-                            modifier = Modifier
-                                .clickable { selectedTab = 0 }
-                                .testTag("adb_status_pill")
+                            modifier = Modifier.testTag("adb_status_pill")
                         )
 
-                        if (state.isAdbConnected) {
-                            StatusPill(
-                                text = "${state.appliedPercent}%",
-                                containerColor = ext.headerControlBg,
-                                contentColor = if (state.appliedPercent >= 100) ext.successContent else ext.holoCyan,
+                        if (!showSettings) {
+                            IconButton(
+                                onClick = { showSettings = true },
                                 modifier = Modifier
-                                    .clickable { selectedTab = 1 }
-                                    .testTag("topbar_percent_pill")
-                            )
-                        }
-
-                        IconButton(
-                            onClick = { vm.toggleThemeMode(currentlyDark = ext.isDark) },
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(ext.headerControlBg)
-                                .testTag("btn_theme_toggle")
-                        ) {
-                            Icon(
-                                imageVector = if (ext.isDark) KitKatIcons.SunLight else KitKatIcons.MoonDark,
-                                contentDescription = strings.toggleThemeDesc,
-                                tint = ext.holoCyan,
-                                modifier = Modifier.size(17.dp)
-                            )
-                        }
-
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = ext.headerControlBg,
-                            modifier = Modifier
-                                .clickable {
-                                    val next = if (state.language == AppLanguage.VI) AppLanguage.EN else AppLanguage.VI
-                                    vm.setLanguage(next)
-                                }
-                                .testTag("btn_lang_toggle")
-                        ) {
-                            Text(
-                                text = strings.switchLangLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ext.holoCyan,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-                            )
-                        }
-
-                        IconButton(
-                            onClick = { showBugDialog = true },
-                            modifier = Modifier
-                                .size(32.dp)
-                                .testTag("btn_topbar_bug_report")
-                        ) {
-                            Icon(
-                                imageVector = KitKatIcons.BugReport,
-                                contentDescription = strings.errorSendGithub,
-                                tint = ext.headerOnContainer,
-                                modifier = Modifier.size(18.dp)
-                            )
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(ext.headerControlBg)
+                                    .testTag("btn_settings")
+                            ) {
+                                Icon(
+                                    imageVector = KitKatIcons.SettingsGear,
+                                    contentDescription = strings.btnOpenSettings,
+                                    tint = ext.holoCyan,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
-                    // Signature Android 4.4 KitKat Holo Cyan 2dp bar
+
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -390,89 +360,31 @@ private fun DroidTuneAppContent(
                     }
                 }
             }
-        },
-        bottomBar = {
-            if (!state.device.isTablet) {
-                Column {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(1.dp)
-                            .background(ext.cardBorder)
-                    )
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        modifier = Modifier.testTag("phone_nav_bar")
-                    ) {
-                        navItems.forEachIndexed { idx, (label, icon) ->
-                            NavigationBarItem(
-                                selected = selectedTab == idx,
-                                onClick = { selectedTab = idx },
-                                icon = { Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp)) },
-                                label = {
-                                    Text(
-                                        text = label,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer
-                                ),
-                                modifier = Modifier.testTag("nav_tab_$idx")
-                            )
-                        }
-                    }
-                }
-            }
         }
     ) { padding ->
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
+                .padding(padding),
+            contentAlignment = Alignment.TopCenter
         ) {
-            if (state.device.isTablet) {
-                NavigationRail(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .testTag("tablet_nav_rail")
-                ) {
-                    Spacer(Modifier.height(8.dp))
-                    navItems.forEachIndexed { idx, (label, icon) ->
-                        NavigationRailItem(
-                            selected = selectedTab == idx,
-                            onClick = { selectedTab = idx },
-                            icon = { Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp)) },
-                            label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            modifier = Modifier.testTag("nav_tab_$idx")
-                        )
-                    }
-                }
-            }
-
             Column(
                 modifier = Modifier
+                    .widthIn(max = if (state.device.isTablet) 700.dp else 560.dp)
                     .fillMaxSize()
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Global KitKat Loading & Percentage Banner
                 state.operationProgress?.let { opProgress ->
                     OperationProgressBanner(progress = opProgress)
                 }
 
-                // Global Update Banner
                 AppUpdateBanner(
                     updateState = state.updateState,
                     strings = strings,
                     onDownload = { vm.downloadUpdate(it) },
                     onInstall = { apkFile ->
-                        val installed = installDownloadedApk(ctx, apkFile)
-                        if (!installed) {
+                        if (!installDownloadedApk(ctx, apkFile)) {
                             localFeedback = strings.updateInstallPermissionNeeded
                         }
                     },
@@ -480,7 +392,6 @@ private fun DroidTuneAppContent(
                     onDismiss = { vm.dismissUpdateBanner() }
                 )
 
-                // Global Error Banner
                 state.activeError?.let { errorInfo ->
                     ErrorAlertBanner(
                         error = errorInfo,
@@ -490,7 +401,6 @@ private fun DroidTuneAppContent(
                     )
                 }
 
-                // Global Success / Toast Banner
                 val successMsg = localFeedback ?: state.lastSuccessBanner
                 if (successMsg != null) {
                     SuccessToastBanner(
@@ -503,34 +413,17 @@ private fun DroidTuneAppContent(
                 }
 
                 Box(modifier = Modifier.weight(1f)) {
-                    when (selectedTab) {
-                        0 -> ConnectTab(
+                    if (showSettings) {
+                        SettingsScreen(
                             state = state,
                             strings = strings,
                             vm = vm,
-                            overlayPermissionChecker = overlayPermissionChecker,
-                            onToggleFloatingBubble = onToggleFloatingBubble,
-                            notificationPermissionChecker = notificationPermissionChecker,
-                            onToggleNotificationPairing = onToggleNotificationPairing,
-                            onGoToOptimize = { selectedTab = 1 },
-                            onOpenBrowser = { openUrlInBrowser(ctx, it) },
-                            onInstallApk = { apk ->
-                                if (!installDownloadedApk(ctx, apk)) {
-                                    localFeedback = strings.updateInstallPermissionNeeded
-                                }
-                            }
-                        )
-                        1 -> OptimizeTab(
-                            state = state,
-                            strings = strings,
-                            vm = vm,
-                            onGoToConnect = { selectedTab = 0 }
-                        )
-                        2 -> DebloatTab(state = state, strings = strings, vm = vm)
-                        3 -> RollbackTab(
-                            state = state,
-                            strings = strings,
-                            vm = vm,
+                            selectedTab = settingsTab,
+                            onSelectTab = { settingsTab = it },
+                            extraNotifPkgs = extraNotifPkgs,
+                            onExtraNotifPkgsChange = { extraNotifPkgs = it },
+                            includeArtInOneTap = includeArtInOneTap,
+                            onToggleIncludeArt = { includeArtInOneTap = !includeArtInOneTap },
                             onOpenBugDialog = { showBugDialog = true },
                             onCopyLogs = {
                                 val report = DiagnosticReportBuilder.buildFullReport(state)
@@ -540,6 +433,26 @@ private fun DroidTuneAppContent(
                             onShareLogs = {
                                 val report = DiagnosticReportBuilder.buildFullReport(state)
                                 shareDiagnosticReport(ctx, report)
+                            },
+                            onOpenBrowser = { openUrlInBrowser(ctx, it) },
+                            onInstallApk = { apk ->
+                                if (!installDownloadedApk(ctx, apk)) {
+                                    localFeedback = strings.updateInstallPermissionNeeded
+                                }
+                            }
+                        )
+                    } else {
+                        MainFlowDashboard(
+                            state = state,
+                            strings = strings,
+                            vm = vm,
+                            extraNotifPkgs = extraNotifPkgs,
+                            includeArtInOneTap = includeArtInOneTap,
+                            notificationPermissionChecker = notificationPermissionChecker,
+                            onToggleNotificationPairing = onToggleNotificationPairing,
+                            onOpenSettingsTweaks = {
+                                settingsTab = 0
+                                showSettings = true
                             }
                         )
                     }
@@ -549,29 +462,24 @@ private fun DroidTuneAppContent(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ConnectTab(
+private fun MainFlowDashboard(
     state: MainUiState,
     strings: AppStrings,
     vm: MainViewModel,
-    overlayPermissionChecker: (Context) -> Boolean,
-    onToggleFloatingBubble: ((Context, Boolean, AppLanguage) -> Unit)?,
+    extraNotifPkgs: String,
+    includeArtInOneTap: Boolean,
     notificationPermissionChecker: (Context) -> Boolean,
     onToggleNotificationPairing: ((Context, Boolean, AppLanguage) -> Unit)?,
-    onGoToOptimize: () -> Unit,
-    onOpenBrowser: (String) -> Unit,
-    onInstallApk: (File) -> Unit
+    onOpenSettingsTweaks: () -> Unit
 ) {
     val ctx = LocalContext.current
     val ext = LocalKitKatColors.current
     var pairPort by rememberSaveable { mutableStateOf("") }
     var pairCode by rememberSaveable { mutableStateOf("") }
     var userEditedPort by rememberSaveable { mutableStateOf(false) }
-    var driverUrl by remember(state.driverBaseUrl) { mutableStateOf(state.driverBaseUrl) }
-    var showAdvanced by rememberSaveable { mutableStateOf(false) }
+    var showManualPair by rememberSaveable { mutableStateOf(false) }
 
-    // Auto-fill mDNS-discovered pairing port unless the user typed one manually
     LaunchedEffect(state.discoveredPairingPort) {
         val detected = state.discoveredPairingPort
         if (detected != null && !userEditedPort && pairPort.isBlank()) {
@@ -604,784 +512,790 @@ private fun ConnectTab(
         }
     }
 
+    val toggleNotifPairing: () -> Unit = {
+        if (state.isNotificationPairingActive) {
+            if (onToggleNotificationPairing != null) {
+                onToggleNotificationPairing(ctx, false, state.language)
+            } else {
+                ctx.startService(WirelessPairingNotificationService.stopIntent(ctx))
+            }
+        } else if (!notificationPermissionChecker(ctx) &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        ) {
+            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            startNotifPairingAction()
+        }
+        Unit
+    }
+
+    val appliedPercent = state.appliedPercent
+    val appliedCount = state.appliedOptimizationCount
+    val totalCount = state.totalOptimizationCount
+    val canApplyGeneral = state.isAdbConnected && state.device.isYear2020OrNewer && !state.isBusy
+    val remaining = (totalCount - appliedCount).coerceAtLeast(0)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(bottom = 16.dp)
-            .testTag("connect_list"),
+            .testTag("main_dashboard"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Card 1: Wireless ADB Hub
-        run {
-            val accent = when {
-                state.isAdbConnected -> ext.successContent
-                state.adbConnectionPhase == AdbConnectionPhase.ERROR -> ext.errorContent
-                else -> ext.holoCyan
-            }
-            KitKatCard(accentColor = accent) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+        // 1. Hero Optimization Percentage Card
+        val heroAccent = if (appliedPercent >= 100 && totalCount > 0) ext.successContent else ext.holoCyan
+        KitKatCard(
+            accentColor = heroAccent,
+            modifier = Modifier.testTag("optimize_summary_card")
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Surface(
-                        modifier = Modifier.size(38.dp),
-                        shape = MaterialTheme.shapes.small,
-                        color = if (state.isAdbConnected) ext.successContainer else MaterialTheme.colorScheme.primaryContainer,
-                        border = BorderStroke(1.dp, accent.copy(alpha = 0.45f))
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (state.isAdbConnected) KitKatIcons.CheckCircle else KitKatIcons.WifiAdb,
-                                contentDescription = null,
-                                tint = accent,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = strings.sectionWirelessAdb,
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Text(
-                            text = if (state.isAdbConnected) {
-                                strings.adbReadySummary(state.installedPackages.size)
-                            } else {
-                                strings.adbNeedPairHint
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    StatusPill(
-                        text = if (state.isAdbConnected) strings.statusConnected else strings.statusDisconnected,
-                        containerColor = if (state.isAdbConnected) ext.successContainer else ext.warningContainer,
-                        contentColor = if (state.isAdbConnected) ext.successContent else ext.warningContent,
-                        dotColor = if (state.isAdbConnected) ext.successContent else ext.warningContent
+                    Text(
+                        text = strings.optimizeSummaryTitle,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        text = strings.optimizePercentSummary(appliedPercent, appliedCount, totalCount),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = if (appliedPercent >= 100 && totalCount > 0) ext.successContainer else MaterialTheme.colorScheme.primaryContainer,
+                    border = BorderStroke(1.dp, heroAccent.copy(alpha = 0.55f))
+                ) {
+                    Text(
+                        text = "$appliedPercent%",
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = if (appliedPercent >= 100 && totalCount > 0) ext.successContent else ext.holoCyan,
+                        modifier = Modifier
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .testTag("optimize_percent_badge")
+                    )
+                }
+            }
 
-                if (!state.isAdbConnected) {
-                    // Live mDNS auto-discovery status banner
-                    val discoveryText = when {
-                        state.discoveredConnectPort != null -> strings.adbDetectedConnectPort(state.discoveredConnectPort)
-                        state.discoveredPairingPort != null -> strings.adbDetectedPairingPort(state.discoveredPairingPort)
-                        else -> strings.adbScanningServices
-                    }
-                    val discoveryDetected = state.discoveredConnectPort != null || state.discoveredPairingPort != null
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = if (discoveryDetected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                        border = if (discoveryDetected) BorderStroke(1.dp, ext.holoCyan.copy(alpha = 0.65f)) else null
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = KitKatIcons.WifiAdb,
-                                contentDescription = null,
-                                tint = if (discoveryDetected) ext.holoCyan else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = discoveryText,
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = if (discoveryDetected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (discoveryDetected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
+            LinearProgressIndicator(
+                progress = { (appliedPercent / 100f).coerceIn(0f, 1f) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(4.dp)),
+                color = heroAccent,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant
+            )
 
-                    // Primary Shizuku-style Notification Quick Pair (No Overlay permission needed!)
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        border = BorderStroke(1.dp, ext.holoCyan.copy(alpha = 0.65f))
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = strings.quickPairNotifDesc,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            if (state.isNotificationPairingActive) {
-                                StatusPill(
-                                    text = strings.quickPairNotifActiveBadge,
-                                    containerColor = ext.successContainer,
-                                    contentColor = ext.successContent,
-                                    dotColor = ext.successContent,
-                                    modifier = Modifier.testTag("notif_pair_active_badge")
-                                )
-                            }
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                if (state.hasPairedPreviously || state.discoveredConnectPort != null) {
-                                    Button(
-                                        onClick = { vm.connectWirelessAdb() },
-                                        enabled = !state.isBusy,
-                                        modifier = Modifier.testTag("btn_reconnect_adb")
-                                    ) {
-                                        Text(strings.btnReconnectAdb)
-                                    }
-                                    OutlinedButton(
-                                        onClick = {
-                                            if (state.isNotificationPairingActive) {
-                                                if (onToggleNotificationPairing != null) {
-                                                    onToggleNotificationPairing(ctx, false, state.language)
-                                                } else {
-                                                    ctx.startService(WirelessPairingNotificationService.stopIntent(ctx))
-                                                }
-                                            } else if (!notificationPermissionChecker(ctx) &&
-                                                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-                                            ) {
-                                                notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                            } else {
-                                                startNotifPairingAction()
-                                            }
-                                        },
-                                        modifier = Modifier.testTag("btn_quick_pair_notification")
-                                    ) {
-                                        Text(
-                                            if (state.isNotificationPairingActive) {
-                                                strings.btnStopQuickPairNotif
-                                            } else {
-                                                strings.btnQuickPairNotif
-                                            }
-                                        )
-                                    }
-                                } else {
-                                    Button(
-                                        onClick = {
-                                            if (state.isNotificationPairingActive) {
-                                                if (onToggleNotificationPairing != null) {
-                                                    onToggleNotificationPairing(ctx, false, state.language)
-                                                } else {
-                                                    ctx.startService(WirelessPairingNotificationService.stopIntent(ctx))
-                                                }
-                                            } else if (!notificationPermissionChecker(ctx) &&
-                                                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-                                            ) {
-                                                notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                            } else {
-                                                startNotifPairingAction()
-                                            }
-                                        },
-                                        modifier = Modifier.testTag("btn_quick_pair_notification")
-                                    ) {
-                                        Text(
-                                            if (state.isNotificationPairingActive) {
-                                                strings.btnStopQuickPairNotif
-                                            } else {
-                                                strings.btnQuickPairNotif
-                                            }
-                                        )
-                                    }
-                                    OutlinedButton(
-                                        onClick = { vm.connectWirelessAdb() },
-                                        enabled = !state.isBusy,
-                                        modifier = Modifier.testTag("btn_reconnect_adb")
-                                    ) {
-                                        Text(strings.btnReconnectAdb)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Alternative Methods: Floating Bubble (MIUI/HyperOS) & Manual Split-Screen Input
-                    KitKatSectionHeader(title = strings.labelAltMethodsToggle)
-
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = strings.bubbleHint,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = {
-                                    if (state.isFloatingBubbleActive) {
-                                        if (onToggleFloatingBubble != null) {
-                                            onToggleFloatingBubble(ctx, false, state.language)
-                                        } else {
-                                            ctx.startService(FloatingPairingService.stopIntent(ctx))
-                                        }
-                                    } else if (!overlayPermissionChecker(ctx)) {
-                                        vm.reportOverlayPermissionNeeded()
-                                        runCatching {
-                                            ctx.startActivity(
-                                                Intent(
-                                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                                    Uri.parse("package:${ctx.packageName}")
-                                                )
-                                            )
-                                        }
-                                    } else {
-                                        if (onToggleFloatingBubble != null) {
-                                            onToggleFloatingBubble(ctx, true, state.language)
-                                        } else {
-                                            ContextCompat.startForegroundService(
-                                                ctx,
-                                                FloatingPairingService.startIntent(
-                                                    context = ctx,
-                                                    language = state.language,
-                                                    startExpanded = false
-                                                )
-                                            )
-                                            runCatching {
-                                                ctx.startActivity(
-                                                    Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
-                                                )
-                                            }
-                                        }
-                                        vm.notifyFloatingBubbleStarted()
-                                    }
-                                },
-                                modifier = Modifier.testTag("btn_floating_bubble")
-                            ) {
-                                Text(
-                                    if (state.isFloatingBubbleActive) {
-                                        strings.btnStopBubble
-                                    } else {
-                                        strings.btnStartBubbleAndSettings
-                                    }
-                                )
-                            }
-                            if (state.isFloatingBubbleActive) {
-                                StatusPill(
-                                    text = strings.bubbleActiveBadge,
-                                    containerColor = ext.successContainer,
-                                    contentColor = ext.successContent,
-                                    dotColor = ext.successContent,
-                                    modifier = Modifier.testTag("bubble_active_badge")
-                                )
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedTextField(
-                                value = pairPort,
-                                onValueChange = {
-                                    userEditedPort = true
-                                    pairPort = it.filter { ch -> ch.isDigit() || ch == ':' || ch == '.' }.take(24)
-                                },
-                                label = { Text(strings.labelPairPort, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("pair_port_input")
-                            )
-                            OutlinedTextField(
-                                value = pairCode,
-                                onValueChange = { pairCode = it.filter { ch -> ch.isDigit() }.take(6) },
-                                label = { Text(strings.labelPairCode, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("pair_code_input")
-                            )
-                        }
-
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Button(
-                                onClick = { vm.pairWirelessAdb(pairPort, pairCode) },
-                                enabled = !state.isBusy,
-                                modifier = Modifier.testTag("btn_pair_adb")
-                            ) {
-                                Text(strings.btnPairAndConnect)
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    runCatching {
-                                        ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
-                                    }
-                                }
-                            ) {
-                                Text(strings.btnOpenDevOptions)
-                            }
-                        }
-                    }
-                } else {
-                    // Connected quick summary + 1-tap jump to Optimize
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = ext.successContainer.copy(alpha = 0.65f),
-                        border = BorderStroke(1.dp, ext.successContent.copy(alpha = 0.35f))
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = strings.optimizePercentSummary(
-                                    state.appliedPercent,
-                                    state.coreAppliedCount,
-                                    state.coreTotalCount
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = ext.successContent,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(onClick = onGoToOptimize) {
-                                Text(strings.tabOptimize)
-                            }
-                        }
-                    }
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = { vm.refreshDeviceStatus() },
-                            enabled = !state.isBusy,
-                            modifier = Modifier.testTag("btn_refresh_status")
-                        ) {
-                            Icon(
-                                imageVector = KitKatIcons.RefreshIcon,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(strings.btnRefreshStatus)
-                        }
-                        OutlinedButton(
-                            onClick = { vm.connectWirelessAdb() },
-                            enabled = !state.isBusy,
-                            modifier = Modifier.testTag("btn_reconnect_adb")
-                        ) {
-                            Text(strings.btnReconnectAdb)
-                        }
-                    }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val driverLabel = when {
+                    !state.device.isYear2020OrNewer -> strings.statusBlockedPre2020
+                    state.driver != null -> "${state.driver.brand} • ${strings.romRegionLabel(state.device.romRegion)}"
+                    else -> state.driverStatus
+                }
+                Text(
+                    text = driverLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("driver_status_text")
+                )
+                if (!state.device.isYear2020OrNewer) {
+                    Spacer(Modifier.width(8.dp))
+                    StatusPill(
+                        text = strings.labelYearFailed,
+                        containerColor = ext.errorContainer,
+                        contentColor = ext.errorContent,
+                        modifier = Modifier.testTag("device_year_status")
+                    )
                 }
             }
         }
 
-        // Card 2: Device & Driver Profile
-        run {
-            KitKatCard {
+        // 2. Simple 3-Step Flow Card: Connect -> Optimize -> Close ADB
+        KitKatCard(
+            accentColor = if (state.isAdbConnected) ext.successContent else ext.holoCyan,
+            modifier = Modifier.testTag("flow_card")
+        ) {
+            // STEP 1: Connect ADB
+            StepHeaderRow(
+                title = strings.stepConnectTitle,
+                done = state.isAdbConnected
+            )
+
+            if (!state.isAdbConnected) {
+                val discoveryText = when {
+                    state.discoveredConnectPort != null -> strings.adbDetectedConnectPort(state.discoveredConnectPort)
+                    state.discoveredPairingPort != null -> strings.adbDetectedPairingPort(state.discoveredPairingPort)
+                    else -> strings.adbNeedPairHint
+                }
+                Text(
+                    text = discoveryText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (state.discoveredConnectPort != null || state.discoveredPairingPort != null) {
+                        ext.holoCyan
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+
+                if (state.isNotificationPairingActive) {
+                    StatusPill(
+                        text = strings.quickPairNotifActiveBadge,
+                        containerColor = ext.successContainer,
+                        contentColor = ext.successContent,
+                        dotColor = ext.successContent,
+                        modifier = Modifier.testTag("notif_pair_active_badge")
+                    )
+                    Text(
+                        text = strings.quickPairNotifDesc,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                if (state.hasPairedPreviously || state.discoveredConnectPort != null) {
+                    Button(
+                        onClick = { vm.connectWirelessAdb() },
+                        enabled = !state.isBusy,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 46.dp)
+                            .testTag("btn_reconnect_adb")
+                    ) {
+                        Text(strings.btnReconnectAdb, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    OutlinedButton(
+                        onClick = toggleNotifPairing,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("btn_quick_pair_notification")
+                    ) {
+                        Text(
+                            text = if (state.isNotificationPairingActive) {
+                                strings.btnStopQuickPairNotif
+                            } else {
+                                strings.btnQuickPairNotif
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                } else {
+                    Button(
+                        onClick = toggleNotifPairing,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 46.dp)
+                            .testTag("btn_quick_pair_notification")
+                    ) {
+                        Text(
+                            text = if (state.isNotificationPairingActive) {
+                                strings.btnStopQuickPairNotif
+                            } else {
+                                strings.btnQuickPairNotif
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { vm.connectWirelessAdb() },
+                        enabled = !state.isBusy,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("btn_reconnect_adb")
+                    ) {
+                        Text(strings.btnReconnectAdb, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+
+                TextButton(
+                    onClick = { showManualPair = !showManualPair },
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                    modifier = Modifier.testTag("btn_toggle_manual_pair")
+                ) {
+                    Text(
+                        text = if (showManualPair) "▲ ${strings.btnHideManualPair}" else "▼ ${strings.btnToggleManualPair}",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+
+                if (showManualPair) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = pairPort,
+                            onValueChange = {
+                                userEditedPort = true
+                                pairPort = it.filter { ch -> ch.isDigit() || ch == ':' || ch == '.' }.take(24)
+                            },
+                            label = { Text(strings.labelPairPort, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("pair_port_input")
+                        )
+                        OutlinedTextField(
+                            value = pairCode,
+                            onValueChange = { pairCode = it.filter { ch -> ch.isDigit() }.take(6) },
+                            label = { Text(strings.labelPairCode, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("pair_code_input")
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = { vm.pairWirelessAdb(pairPort, pairCode) },
+                            enabled = !state.isBusy,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("btn_pair_adb")
+                        ) {
+                            Text(strings.btnPairAndConnect, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(strings.btnOpenDevOptions, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            } else {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = strings.sectionDeviceAndDriver,
-                        style = MaterialTheme.typography.titleMedium,
+                        text = strings.adbReadySummary(state.installedPackages.size),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ext.successContent,
+                        fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f)
                     )
-                    StatusPill(
-                        text = if (state.device.isYear2020OrNewer) strings.labelYearPassed else strings.labelYearFailed,
-                        containerColor = if (state.device.isYear2020OrNewer) ext.successContainer else ext.errorContainer,
-                        contentColor = if (state.device.isYear2020OrNewer) ext.successContent else ext.errorContent,
-                        modifier = Modifier.testTag("device_year_status")
-                    )
-                }
-
-                HorizontalDivider(color = ext.cardBorder)
-
-                val formLabel = if (state.device.isTablet) strings.labelFormFactorTablet else strings.labelFormFactorPhone
-                SpecRow(
-                    label = strings.labelDeviceModel,
-                    value = "${state.device.manufacturer} ${state.device.model} ($formLabel)"
-                )
-                SpecRow(
-                    label = strings.labelAndroidSdk,
-                    value = "SDK ${state.device.sdkInt} (API ${state.device.firstApiLevel})"
-                )
-                SpecRow(
-                    label = strings.labelRomRegion,
-                    value = strings.romRegionLabel(state.device.romRegion)
-                )
-                SpecRow(
-                    label = strings.labelGmsStatus,
-                    value = strings.gmsLabel(state.device)
-                )
-
-                val driverDisplay = when {
-                    !state.device.isYear2020OrNewer -> strings.statusBlockedPre2020
-                    state.driver != null -> {
-                        val src = if (state.driver.fromCache) {
-                            if (strings.language == AppLanguage.VI) "bộ nhớ đệm" else "cached"
-                        } else {
-                            "GitHub"
-                        }
-                        "${state.driver.brand} ($src)"
-                    }
-                    else -> state.driverStatus
-                }
-                SpecRow(
-                    label = strings.labelDriverProfile,
-                    value = driverDisplay,
-                    modifier = Modifier.testTag("driver_status_text")
-                )
-
-                if (state.driver != null && state.driver.limitations.isNotEmpty()) {
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = MaterialTheme.colorScheme.surfaceVariant
+                    TextButton(
+                        onClick = { vm.refreshDeviceStatus() },
+                        enabled = !state.isBusy,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.testTag("btn_refresh_status")
                     ) {
-                        Column(
-                            modifier = Modifier.padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = strings.labelDriverNotes,
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                            state.driver.limitations.forEach { note ->
-                                Text("• $note", style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
+                        Icon(
+                            imageVector = KitKatIcons.RefreshIcon,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(strings.btnRefreshStatus)
                     }
                 }
+            }
 
-                TextButton(
-                    onClick = { showAdvanced = !showAdvanced },
-                    modifier = Modifier.testTag("btn_advanced_config")
+            HorizontalDivider(color = ext.cardBorder)
+
+            // STEP 2: Optimize All (1 Tap)
+            StepHeaderRow(
+                title = strings.stepOptimizeTitle,
+                done = appliedPercent >= 100 && totalCount > 0
+            )
+
+            if (!state.isAdbConnected) {
+                Text(
+                    text = strings.optimizeNeedAdbHint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Button(
+                enabled = canApplyGeneral,
+                onClick = {
+                    val list = extraNotifPkgs.split(",").map { it.trim() }.filter { it.isNotBlank() }
+                    vm.applyAllRecommended(list, includeArt = includeArtInOneTap)
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (appliedPercent >= 100 && totalCount > 0) {
+                        ext.successContent
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    }
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_apply_all")
+            ) {
+                Icon(
+                    imageVector = if (appliedPercent >= 100 && totalCount > 0) KitKatIcons.CheckCircle else KitKatIcons.SpeedBolt,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = when {
+                        appliedPercent >= 100 && totalCount > 0 -> strings.btnApplyAllDone
+                        state.isAdbConnected && remaining > 0 -> strings.btnApplyAllRemaining(remaining)
+                        else -> strings.btnApplyAllOneTap
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            HorizontalDivider(color = ext.cardBorder)
+
+            // STEP 3: Auto-Close ADB to Finish
+            StepHeaderRow(
+                title = strings.stepFinishTitle,
+                done = state.bankingApplied && !state.isAdbConnected
+            )
+
+            if (state.bankingApplied && !state.isAdbConnected) {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = ext.successContainer,
+                    border = BorderStroke(1.dp, ext.successContent.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("finish_done_banner")
                 ) {
-                    Text(if (showAdvanced) "▲ ${strings.labelAdvancedConfig}" else "▼ ${strings.labelAdvancedConfig}")
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = strings.finishDoneTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = ext.successContent,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = strings.finishDoneDesc,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ext.successContent
+                        )
+                    }
                 }
-
-                if (showAdvanced) {
-                    OutlinedTextField(
-                        value = driverUrl,
-                        onValueChange = {
-                            driverUrl = it
-                            vm.updateDriverBaseUrl(it)
-                        },
-                        label = { Text(strings.labelDriverSourceUrl) },
-                        singleLine = true,
+            } else {
+                val emphasizeFinish = state.isAdbConnected && appliedCount > 0
+                if (emphasizeFinish) {
+                    Button(
+                        enabled = canApplyGeneral,
+                        onClick = { vm.hideAdbForBanking() },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ext.holoBlueDark,
+                            contentColor = Color.White
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("driver_url_input")
-                    )
-                    OutlinedButton(
-                        onClick = { vm.loadDriver(driverUrl) },
-                        modifier = Modifier.testTag("btn_reload_driver")
+                            .heightIn(min = 46.dp)
+                            .testTag("btn_hide_adb")
                     ) {
-                        Text(strings.btnReloadDriver)
+                        Icon(KitKatIcons.BankLock, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(strings.btnAutoCloseAdb, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                } else {
+                    OutlinedButton(
+                        enabled = canApplyGeneral,
+                        onClick = { vm.hideAdbForBanking() },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("btn_hide_adb")
+                    ) {
+                        Icon(KitKatIcons.BankLock, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(strings.btnAutoCloseAdb, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
         }
 
-        // Card 3: App Self-Update via GitHub Releases
-        run {
-            KitKatCard {
-                Text(strings.sectionAppUpdate, style = MaterialTheme.typography.titleMedium)
+        // 3. Compact Applicable Items Checklist (Only shows tweaks valid for this device!)
+        KitKatCard(modifier = Modifier.testTag("applicable_checklist_card")) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
-                    text = strings.currentVersionLabel(BuildConfig.VERSION_NAME),
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = strings.sectionApplicableChecklist,
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f)
                 )
-
-                when (val upd = state.updateState) {
-                    UpdateUiState.Checking -> Text(
-                        text = strings.updateChecking,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    is UpdateUiState.UpToDate -> Text(
-                        text = strings.updateUpToDate(upd.latestVersion),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ext.successContent
-                    )
-                    is UpdateUiState.Error -> Text(
-                        text = upd.message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ext.errorContent
-                    )
-                    is UpdateUiState.Available -> Text(
-                        text = strings.updateAvailableTitle(upd.release.versionTag),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    is UpdateUiState.Downloading -> {
-                        val pct = (upd.progress * 100).toInt().coerceIn(0, 100)
-                        Text(strings.updateDownloading(pct), style = MaterialTheme.typography.bodySmall)
-                    }
-                    is UpdateUiState.ReadyToInstall -> Text(
-                        text = strings.updateReadyInstall,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ext.successContent
-                    )
-                    UpdateUiState.Idle -> Unit
-                }
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                TextButton(
+                    onClick = onOpenSettingsTweaks,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                    modifier = Modifier.testTag("btn_checklist_details")
                 ) {
-                    OutlinedButton(
-                        onClick = { vm.checkForUpdates(userInitiated = true) },
-                        enabled = state.updateState !is UpdateUiState.Checking && state.updateState !is UpdateUiState.Downloading,
-                        modifier = Modifier.testTag("btn_update_check")
-                    ) {
-                        Icon(
-                            imageVector = KitKatIcons.UpdateDownload,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(strings.updateCheckNow)
-                    }
-
-                    when (val upd = state.updateState) {
-                        is UpdateUiState.Available -> {
-                            Button(onClick = { vm.downloadUpdate(upd.release) }) {
-                                Text(strings.updateDownloadInstall)
-                            }
-                            if (upd.release.htmlUrl.isNotBlank()) {
-                                OutlinedButton(onClick = { onOpenBrowser(upd.release.htmlUrl) }) {
-                                    Text(strings.updateOpenBrowser)
-                                }
-                            }
-                        }
-                        is UpdateUiState.ReadyToInstall -> {
-                            Button(onClick = { onInstallApk(upd.apkFile) }) {
-                                Text(strings.updateReadyInstall)
-                            }
-                        }
-                        else -> Unit
-                    }
+                    Text(strings.settingsTabTweaks)
                 }
+            }
+
+            HorizontalDivider(color = ext.cardBorder)
+
+            state.coreOptimizeFeatures.forEach { fid ->
+                val status = state.featureStatuses[fid] ?: FeatureStatus()
+                val title = when (fid) {
+                    FeatureId.NOTIFICATIONS -> strings.featNotifTitle
+                    FeatureId.PRIVATE_DNS -> strings.featDnsTitle
+                    FeatureId.ANIMATION_SCALE -> strings.featAnimTitle
+                    FeatureId.FORCE_LOCALE_VI -> strings.featLocaleTitle
+                    FeatureId.ART_DEXOPT -> strings.featArtTitle
+                    FeatureId.BANKING_HIDE_ADB -> strings.featBankingTitle
+                }
+                ChecklistRow(
+                    title = title,
+                    status = status,
+                    strings = strings,
+                    modifier = Modifier.testTag("checklist_feature_${fid.name}"),
+                    badgeTag = "feature_status_${fid.name}"
+                )
+            }
+
+            state.applicableTweaks.forEach { tweak ->
+                val status = state.tweakStatuses[tweak.id] ?: FeatureStatus()
+                val title = if (state.language == AppLanguage.VI) tweak.titleVi else tweak.titleEn
+                ChecklistRow(
+                    title = title,
+                    status = status,
+                    strings = strings,
+                    modifier = Modifier.testTag("checklist_tweak_${tweak.id}"),
+                    badgeTag = "tweak_status_${tweak.id}"
+                )
+            }
+
+            if (state.hasDebloatMilestone) {
+                val debloatStatus = FeatureStatus(
+                    phase = if (state.isDebloatMilestoneDone) ApplyPhase.APPLIED else ApplyPhase.NOT_APPLIED,
+                    detail = "${state.recommendedDebloatAppliedCount}/${state.recommendedDebloatTotalCount}"
+                )
+                ChecklistRow(
+                    title = strings.checklistDebloatTitle,
+                    status = debloatStatus,
+                    strings = strings,
+                    modifier = Modifier.testTag("checklist_debloat"),
+                    badgeTag = "debloat_milestone_badge"
+                )
             }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun OptimizeTab(
+private fun StepHeaderRow(title: String, done: Boolean) {
+    val ext = LocalKitKatColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(10.dp)
+                .clip(CircleShape)
+                .background(if (done) ext.successContent else ext.holoCyan)
+        )
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            color = if (done) ext.successContent else MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun ChecklistRow(
+    title: String,
+    status: FeatureStatus,
+    strings: AppStrings,
+    modifier: Modifier = Modifier,
+    badgeTag: String? = null
+) {
+    val ext = LocalKitKatColors.current
+    val dotColor = when (status.phase) {
+        ApplyPhase.APPLIED -> ext.successContent
+        ApplyPhase.APPLYING -> ext.holoCyan
+        ApplyPhase.FAILED -> ext.errorContent
+        else -> MaterialTheme.colorScheme.outline
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(dotColor)
+        )
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        FeatureStatusBadge(
+            status = status,
+            strings = strings,
+            modifier = if (badgeTag != null) Modifier.testTag(badgeTag) else Modifier
+        )
+    }
+}
+
+@Composable
+private fun SettingsScreen(
     state: MainUiState,
     strings: AppStrings,
     vm: MainViewModel,
-    onGoToConnect: () -> Unit
+    selectedTab: Int,
+    onSelectTab: (Int) -> Unit,
+    extraNotifPkgs: String,
+    onExtraNotifPkgsChange: (String) -> Unit,
+    includeArtInOneTap: Boolean,
+    onToggleIncludeArt: () -> Unit,
+    onOpenBugDialog: () -> Unit,
+    onCopyLogs: () -> Unit,
+    onShareLogs: () -> Unit,
+    onOpenBrowser: (String) -> Unit,
+    onInstallApk: (File) -> Unit
 ) {
-    val ctx = LocalContext.current
     val ext = LocalKitKatColors.current
-    var extraPkgs by rememberSaveable { mutableStateOf("com.zing.zalo,com.facebook.orca") }
-    var showNotifEditor by rememberSaveable { mutableStateOf(false) }
-    var includeArtInOneTap by rememberSaveable { mutableStateOf(false) }
+    val tabs = listOf(
+        strings.settingsTabTweaks,
+        strings.settingsTabRollback,
+        strings.settingsTabApp
+    )
 
-    val canApplyGeneral = state.isAdbConnected && state.device.isYear2020OrNewer && !state.isBusy
-    val canFixGms = canApplyGeneral && (state.device.hasGms || state.driver?.gmsCapable == true)
-
-    val appliedPercent = state.appliedPercent
-    val appliedCore = state.coreAppliedCount
-    val totalCore = state.coreTotalCount
-
-    LazyColumn(
-        modifier = Modifier.testTag("optimize_list"),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        contentPadding = PaddingValues(bottom = 16.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("settings_screen"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // 1-Tap Hero Summary + Percentage Card
-        item {
-            val heroAccent = if (appliedPercent >= 100) ext.successContent else ext.holoCyan
-            KitKatCard(
-                accentColor = heroAccent,
-                modifier = Modifier.testTag("optimize_summary_card")
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(strings.optimizeSummaryTitle, style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            text = strings.optimizePercentSummary(appliedPercent, appliedCore, totalCore),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = if (appliedPercent >= 100) ext.successContainer else MaterialTheme.colorScheme.primaryContainer,
-                        border = BorderStroke(1.dp, heroAccent.copy(alpha = 0.5f))
-                    ) {
-                        Text(
-                            text = "$appliedPercent%",
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 18.sp
-                            ),
-                            color = if (appliedPercent >= 100) ext.successContent else ext.holoCyan,
-                            modifier = Modifier
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
-                                .testTag("optimize_percent_badge")
-                        )
-                    }
-                }
-
-                LinearProgressIndicator(
-                    progress = { (appliedPercent / 100f).coerceIn(0f, 1f) },
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            tabs.forEachIndexed { index, label ->
+                val selected = selectedTab == index
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(
+                        1.dp,
+                        if (selected) ext.holoCyan else ext.cardBorder
+                    ),
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(7.dp)
-                        .clip(RoundedCornerShape(4.dp)),
-                    color = heroAccent,
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant
-                )
-
-                if (!state.isAdbConnected) {
+                        .weight(1f)
+                        .clickable { onSelectTab(index) }
+                        .testTag("settings_tab_$index")
+                ) {
                     Text(
-                        text = strings.optimizeNeedAdbHint,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ext.warningContent
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp)
                     )
-                    OutlinedButton(onClick = onGoToConnect) {
-                        Text(strings.tabConnect)
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Button(
-                            enabled = canApplyGeneral,
-                            onClick = {
-                                val list = extraPkgs.split(",").map { it.trim() }.filter { it.isNotBlank() }
-                                vm.applyAllRecommended(list, includeArt = includeArtInOneTap)
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (appliedPercent >= 100) ext.successContent else MaterialTheme.colorScheme.primary
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("btn_apply_all")
-                        ) {
-                            Icon(
-                                imageVector = if (appliedPercent >= 100) KitKatIcons.CheckCircle else KitKatIcons.SpeedBolt,
-                                contentDescription = null,
-                                modifier = Modifier.size(17.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = if (appliedPercent >= 100) strings.btnApplyAllDone else strings.btnApplyAllOneTap,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        FilterChip(
-                            selected = includeArtInOneTap,
-                            onClick = { includeArtInOneTap = !includeArtInOneTap },
-                            enabled = canApplyGeneral,
-                            label = { Text("+ART", maxLines = 1) },
-                            modifier = Modifier.testTag("chip_include_art")
-                        )
-                    }
                 }
             }
         }
 
+        Box(modifier = Modifier.weight(1f)) {
+            when (selectedTab) {
+                0 -> SettingsTweaksAndDebloatTab(
+                    state = state,
+                    strings = strings,
+                    vm = vm,
+                    extraNotifPkgs = extraNotifPkgs,
+                    onExtraNotifPkgsChange = onExtraNotifPkgsChange,
+                    includeArtInOneTap = includeArtInOneTap,
+                    onToggleIncludeArt = onToggleIncludeArt
+                )
+                1 -> SettingsRollbackAndLogsTab(
+                    state = state,
+                    strings = strings,
+                    vm = vm,
+                    onOpenBugDialog = onOpenBugDialog,
+                    onCopyLogs = onCopyLogs,
+                    onShareLogs = onShareLogs
+                )
+                2 -> SettingsAppAndDeviceTab(
+                    state = state,
+                    strings = strings,
+                    vm = vm,
+                    onOpenBrowser = onOpenBrowser,
+                    onInstallApk = onInstallApk
+                )
+            }
+        }
+    }
+}
+
+private enum class DebloatFilter {
+    ALL,
+    RECOMMENDED,
+    DISABLED,
+    FROZEN
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SettingsTweaksAndDebloatTab(
+    state: MainUiState,
+    strings: AppStrings,
+    vm: MainViewModel,
+    extraNotifPkgs: String,
+    onExtraNotifPkgsChange: (String) -> Unit,
+    includeArtInOneTap: Boolean,
+    onToggleIncludeArt: () -> Unit
+) {
+    val ctx = LocalContext.current
+    val ext = LocalKitKatColors.current
+    val canApplyGeneral = state.isAdbConnected && state.device.isYear2020OrNewer && !state.isBusy
+    val showNotifFeature = state.featureStatuses[FeatureId.NOTIFICATIONS]?.phase != ApplyPhase.UNAVAILABLE
+    val showLocaleFeature = state.driver?.supportsLocaleForce == true
+
+    var query by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf(DebloatFilter.ALL) }
+    val driver = state.driver
+    val filteredBloat = remember(driver?.bloatware, query, filter, state.disabledPackages, state.frozenPackages) {
+        val q = query.trim().lowercase()
+        driver?.bloatware.orEmpty().filter { item ->
+            val matchesQuery = q.isEmpty() ||
+                item.label.lowercase().contains(q) ||
+                item.pkg.lowercase().contains(q) ||
+                item.desc.lowercase().contains(q)
+            val matchesFilter = when (filter) {
+                DebloatFilter.ALL -> true
+                DebloatFilter.RECOMMENDED -> item.removal.equals("Recommended", ignoreCase = true)
+                DebloatFilter.DISABLED -> item.pkg in state.disabledPackages
+                DebloatFilter.FROZEN -> item.pkg in state.frozenPackages
+            }
+            matchesQuery && matchesFilter
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("settings_tweaks_list"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(bottom = 16.dp)
+    ) {
         item {
-            KitKatSectionHeader(
-                title = strings.sectionCoreTweaks,
-                trailingText = "$appliedCore/$totalCore"
-            )
+            KitKatSectionHeader(title = strings.sectionCoreTweaks)
         }
 
-        // 1. Notifications
-        item {
-            val status = state.featureStatuses[FeatureId.NOTIFICATIONS] ?: FeatureStatus()
-            FeatureCardShell(
-                title = strings.featNotifTitle,
-                description = strings.featNotifDesc,
-                icon = KitKatIcons.BellNotif,
-                status = status,
-                featureId = FeatureId.NOTIFICATIONS,
-                strings = strings
-            ) {
-                if (showNotifEditor) {
+        if (showNotifFeature) {
+            item {
+                val status = state.featureStatuses[FeatureId.NOTIFICATIONS] ?: FeatureStatus()
+                KitKatCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(strings.featNotifTitle, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        FeatureStatusBadge(status = status, strings = strings)
+                    }
+                    Text(strings.featNotifDesc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(
-                        value = extraPkgs,
-                        onValueChange = { extraPkgs = it },
+                        value = extraNotifPkgs,
+                        onValueChange = onExtraNotifPkgsChange,
                         label = { Text(strings.featNotifInputLabel) },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("notif_pkgs_input")
                     )
-                }
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        enabled = canFixGms,
-                        onClick = {
-                            val list = extraPkgs.split(",").map { it.trim() }.filter { it.isNotBlank() }
-                            vm.fixNotifications(list)
-                        },
-                        modifier = Modifier.testTag("btn_fix_notifications")
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(strings.btnApplyNotif)
-                    }
-
-                    TextButton(onClick = { showNotifEditor = !showNotifEditor }) {
-                        Text(strings.btnCustomizeNotifPkgs)
-                    }
-
-                    val comp = state.driver?.autostartComponent.orEmpty()
-                    if (comp.isNotBlank()) {
-                        OutlinedButton(
+                        Button(
+                            enabled = canApplyGeneral,
                             onClick = {
-                                runCatching {
-                                    ctx.startActivity(Intent().setComponent(ComponentName.unflattenFromString(comp)))
-                                }
-                            }
+                                val list = extraNotifPkgs.split(",").map { it.trim() }.filter { it.isNotBlank() }
+                                vm.fixNotifications(list)
+                            },
+                            modifier = Modifier.testTag("btn_fix_notifications")
                         ) {
-                            Text(strings.btnOpenAutostart)
+                            Text(strings.btnApplyNotif)
+                        }
+                        val comp = state.driver?.autostartComponent.orEmpty()
+                        if (comp.isNotBlank()) {
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching {
+                                        ctx.startActivity(Intent().setComponent(ComponentName.unflattenFromString(comp)))
+                                    }
+                                }
+                            ) {
+                                Text(strings.btnOpenAutostart)
+                            }
                         }
                     }
                 }
             }
         }
 
-        // 2. Private DNS
+        // Private DNS
         item {
             val status = state.featureStatuses[FeatureId.PRIVATE_DNS] ?: FeatureStatus()
-            FeatureCardShell(
-                title = strings.featDnsTitle,
-                description = strings.featDnsDesc,
-                icon = KitKatIcons.ShieldDns,
-                status = status,
-                featureId = FeatureId.PRIVATE_DNS,
-                strings = strings
-            ) {
+            KitKatCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(strings.featDnsTitle, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    FeatureStatusBadge(status = status, strings = strings)
+                }
+                Text(strings.featDnsDesc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1411,17 +1325,19 @@ private fun OptimizeTab(
             }
         }
 
-        // 3. Animation Scale
+        // Animation Scale
         item {
             val status = state.featureStatuses[FeatureId.ANIMATION_SCALE] ?: FeatureStatus()
-            FeatureCardShell(
-                title = strings.featAnimTitle,
-                description = strings.featAnimDesc,
-                icon = KitKatIcons.SpeedBolt,
-                status = status,
-                featureId = FeatureId.ANIMATION_SCALE,
-                strings = strings
-            ) {
+            KitKatCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(strings.featAnimTitle, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    FeatureStatusBadge(status = status, strings = strings)
+                }
+                Text(strings.featAnimDesc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1444,341 +1360,256 @@ private fun OptimizeTab(
             }
         }
 
-        // 4. Force Vietnamese Locale
-        item {
-            val status = state.featureStatuses[FeatureId.FORCE_LOCALE_VI] ?: FeatureStatus()
-            FeatureCardShell(
-                title = strings.featLocaleTitle,
-                description = strings.featLocaleDesc,
-                icon = KitKatIcons.GlobeLocale,
-                status = status,
-                featureId = FeatureId.FORCE_LOCALE_VI,
-                strings = strings
-            ) {
-                Button(
-                    enabled = canApplyGeneral && state.driver?.supportsLocaleForce == true,
-                    onClick = { vm.applyLocaleVi() },
-                    modifier = Modifier.testTag("btn_force_locale")
-                ) {
-                    Text(strings.btnApplyLocaleVi)
+        if (showLocaleFeature) {
+            item {
+                val status = state.featureStatuses[FeatureId.FORCE_LOCALE_VI] ?: FeatureStatus()
+                KitKatCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(strings.featLocaleTitle, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        FeatureStatusBadge(status = status, strings = strings)
+                    }
+                    Text(strings.featLocaleDesc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Button(
+                        enabled = canApplyGeneral,
+                        onClick = { vm.applyLocaleVi() },
+                        modifier = Modifier.testTag("btn_force_locale")
+                    ) {
+                        Text(strings.btnApplyLocaleVi)
+                    }
                 }
             }
         }
 
-        item {
-            KitKatSectionHeader(title = strings.sectionExtraTools)
-        }
-
-        // 5. ART Dexopt
+        // ART Compilation (optional extra)
         item {
             val status = state.featureStatuses[FeatureId.ART_DEXOPT] ?: FeatureStatus()
-            FeatureCardShell(
-                title = strings.featArtTitle,
-                description = strings.featArtDesc,
-                icon = KitKatIcons.CpuChip,
-                status = status,
-                featureId = FeatureId.ART_DEXOPT,
-                strings = strings
-            ) {
-                OutlinedButton(
-                    enabled = canApplyGeneral,
-                    onClick = { vm.runArtDexopt() },
-                    modifier = Modifier.testTag("btn_art_dexopt")
-                ) {
-                    Text(strings.btnRunArt)
-                }
-            }
-        }
-
-        // 6. Hide ADB for Banking
-        item {
-            val status = state.featureStatuses[FeatureId.BANKING_HIDE_ADB] ?: FeatureStatus()
-            FeatureCardShell(
-                title = strings.featBankingTitle,
-                description = strings.featBankingDesc,
-                icon = KitKatIcons.BankLock,
-                status = status,
-                featureId = FeatureId.BANKING_HIDE_ADB,
-                strings = strings
-            ) {
-                OutlinedButton(
-                    enabled = canApplyGeneral,
-                    onClick = { vm.hideAdbForBanking() },
-                    modifier = Modifier.testTag("btn_hide_adb")
-                ) {
-                    Text(strings.btnHideAdb)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FeatureCardShell(
-    title: String,
-    description: String,
-    icon: ImageVector,
-    status: FeatureStatus,
-    featureId: FeatureId,
-    strings: AppStrings,
-    content: @Composable () -> Unit
-) {
-    val ext = LocalKitKatColors.current
-    val accent = when (status.phase) {
-        ApplyPhase.APPLIED -> ext.successContent
-        ApplyPhase.APPLYING -> ext.holoCyan
-        ApplyPhase.FAILED -> ext.errorContent
-        else -> null
-    }
-    KitKatCard(accentColor = accent) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.Top
-        ) {
-            FeatureIconBox(
-                icon = icon,
-                phase = status.phase
-            )
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall
-                )
-                FeatureStatusBadge(
-                    status = status,
-                    strings = strings,
-                    modifier = Modifier.testTag("feature_status_${featureId.name}")
-                )
-            }
-        }
-        Text(
-            text = description,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        if (status.phase == ApplyPhase.FAILED && status.detail.isNotBlank()) {
-            Text(
-                text = status.detail,
-                style = MaterialTheme.typography.bodySmall,
-                color = ext.errorContent
-            )
-        }
-        content()
-    }
-}
-
-private enum class DebloatFilter {
-    ALL,
-    RECOMMENDED,
-    DISABLED,
-    FROZEN
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun DebloatTab(
-    state: MainUiState,
-    strings: AppStrings,
-    vm: MainViewModel
-) {
-    val ext = LocalKitKatColors.current
-    val driver = state.driver
-    if (driver == null) {
-        KitKatCard {
-            Text(
-                text = strings.debloatNoDriver,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.testTag("debloat_no_driver")
-            )
-        }
-        return
-    }
-
-    var query by rememberSaveable { mutableStateOf("") }
-    var filter by rememberSaveable { mutableStateOf(DebloatFilter.ALL) }
-
-    val filtered = remember(driver.bloatware, query, filter, state.disabledPackages, state.frozenPackages) {
-        val q = query.trim().lowercase()
-        driver.bloatware.filter { item ->
-            val matchesQuery = q.isEmpty() ||
-                item.label.lowercase().contains(q) ||
-                item.pkg.lowercase().contains(q) ||
-                item.desc.lowercase().contains(q)
-            val matchesFilter = when (filter) {
-                DebloatFilter.ALL -> true
-                DebloatFilter.RECOMMENDED -> item.removal.equals("Recommended", ignoreCase = true)
-                DebloatFilter.DISABLED -> item.pkg in state.disabledPackages
-                DebloatFilter.FROZEN -> item.pkg in state.frozenPackages
-            }
-            matchesQuery && matchesFilter
-        }
-    }
-
-    LazyColumn(
-        modifier = Modifier.testTag("debloat_list"),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        contentPadding = PaddingValues(bottom = 16.dp)
-    ) {
-        item {
-            val candidates = state.recommendedDebloatCandidatesCount
-            val totalRec = state.recommendedDebloatTotalCount
-            val doneRec = state.recommendedDebloatAppliedCount
-            val pctRec = state.debloatRecommendedPercent
-            KitKatCard(accentColor = if (pctRec >= 100 && totalRec > 0) ext.successContent else ext.holoCyan) {
+            KitKatCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = strings.debloatProgressLabel(pctRec, doneRec, totalRec),
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f)
-                    )
-                    StatusPill(
-                        text = "$pctRec%",
-                        containerColor = if (pctRec >= 100 && totalRec > 0) ext.successContainer else MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = if (pctRec >= 100 && totalRec > 0) ext.successContent else ext.holoCyan
-                    )
+                    Text(strings.featArtTitle, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                    FeatureStatusBadge(status = status, strings = strings)
                 }
-                LinearProgressIndicator(
-                    progress = { (pctRec / 100f).coerceIn(0f, 1f) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(3.dp)),
-                    color = if (pctRec >= 100 && totalRec > 0) ext.successContent else ext.holoCyan
-                )
-                Button(
-                    enabled = state.isAdbConnected && state.device.isYear2020OrNewer && !state.isBusy && candidates > 0,
-                    onClick = { vm.debloatAllRecommended() },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("btn_debloat_all_recommended")
+                Text(strings.featArtDesc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(strings.btnDebloatAllRecommended(candidates))
-                }
-            }
-        }
-
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    label = { Text(strings.debloatSearchHint) },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("debloat_search_input")
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                    OutlinedButton(
+                        enabled = canApplyGeneral,
+                        onClick = { vm.runArtDexopt() },
+                        modifier = Modifier.testTag("btn_art_dexopt")
+                    ) {
+                        Text(strings.btnRunArt)
+                    }
                     FilterChip(
-                        selected = filter == DebloatFilter.ALL,
-                        onClick = { filter = DebloatFilter.ALL },
-                        label = { Text(strings.filterAll) },
-                        modifier = Modifier.testTag("filter_chip_all")
-                    )
-                    FilterChip(
-                        selected = filter == DebloatFilter.RECOMMENDED,
-                        onClick = { filter = DebloatFilter.RECOMMENDED },
-                        label = { Text(strings.filterRecommended) },
-                        modifier = Modifier.testTag("filter_chip_recommended")
-                    )
-                    FilterChip(
-                        selected = filter == DebloatFilter.DISABLED,
-                        onClick = { filter = DebloatFilter.DISABLED },
-                        label = { Text(strings.filterDisabled) },
-                        modifier = Modifier.testTag("filter_chip_disabled")
-                    )
-                    FilterChip(
-                        selected = filter == DebloatFilter.FROZEN,
-                        onClick = { filter = DebloatFilter.FROZEN },
-                        label = { Text(strings.filterFrozen) },
-                        modifier = Modifier.testTag("filter_chip_frozen")
+                        selected = includeArtInOneTap,
+                        onClick = onToggleIncludeArt,
+                        label = { Text(strings.includeArtToggleLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        modifier = Modifier.testTag("chip_include_art")
                     )
                 }
             }
         }
 
-        if (filtered.isEmpty()) {
+        if (state.applicableTweaks.isNotEmpty()) {
             item {
-                KitKatCard {
-                    Text(strings.debloatEmptyFilter, style = MaterialTheme.typography.bodyMedium)
-                }
+                KitKatSectionHeader(
+                    title = strings.sectionDriverTweaks,
+                    trailingText = "${state.tweaksAppliedCount}/${state.tweaksTotalCount}"
+                )
             }
-        } else {
-            itemsIndexed(filtered, key = { idx, item -> "${idx}_${item.pkg}" }) { _, item ->
-                val isDisabled = item.pkg in state.disabledPackages
-                val isInstalled = state.installedPackages.isEmpty() || item.pkg in state.installedPackages
-                val isActive = isInstalled && !isDisabled
-                val isFrozen = item.pkg in state.frozenPackages
-                val isRecommended = item.removal.equals("Recommended", ignoreCase = true)
-
-                KitKatCard(accentColor = if (isDisabled) ext.successContent else null) {
+            items(state.applicableTweaks, key = { it.id }) { tweak: DriverTweak ->
+                val status = state.tweakStatuses[tweak.id] ?: FeatureStatus()
+                val title = if (state.language == AppLanguage.VI) tweak.titleVi else tweak.titleEn
+                val desc = if (state.language == AppLanguage.VI) tweak.descVi else tweak.descEn
+                KitKatCard(accentColor = if (status.phase == ApplyPhase.APPLIED) ext.successContent else null) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Top
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        Spacer(Modifier.width(8.dp))
+                        FeatureStatusBadge(status = status, strings = strings)
+                    }
+                    if (desc.isNotBlank()) {
+                        Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    OutlinedButton(
+                        enabled = canApplyGeneral && status.phase != ApplyPhase.APPLIED,
+                        onClick = { vm.applyDriverTweak(tweak) },
+                        modifier = Modifier.testTag("btn_tweak_${tweak.id}")
+                    ) {
+                        Text(if (status.phase == ApplyPhase.APPLIED) strings.badgeApplied else strings.btnApplySingle)
+                    }
+                }
+            }
+        }
+
+        // Debloat & App Freezer
+        item {
+            KitKatSectionHeader(title = strings.sectionDebloatList)
+        }
+
+        if (driver == null) {
+            item {
+                KitKatCard {
+                    Text(strings.debloatNoDriver, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("debloat_no_driver"))
+                }
+            }
+        } else {
+            item {
+                val candidates = state.recommendedDebloatCandidatesCount
+                val totalRec = state.recommendedDebloatTotalCount
+                val doneRec = state.recommendedDebloatAppliedCount
+                val pctRec = state.debloatRecommendedPercent
+                KitKatCard(accentColor = if (pctRec >= 100 && totalRec > 0) ext.successContent else ext.holoCyan) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = item.label,
-                            style = MaterialTheme.typography.titleSmall,
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(end = 8.dp)
+                            text = strings.debloatProgressLabel(pctRec, doneRec, totalRec),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
                         )
                         StatusPill(
-                            text = strings.tierLabel(item.removal),
-                            containerColor = if (isRecommended) ext.successContainer else ext.warningContainer,
-                            contentColor = if (isRecommended) ext.successContent else ext.warningContent
+                            text = "$pctRec%",
+                            containerColor = if (pctRec >= 100 && totalRec > 0) ext.successContainer else MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = if (pctRec >= 100 && totalRec > 0) ext.successContent else ext.holoCyan
                         )
                     }
-
-                    Text(
-                        text = item.pkg,
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    if (item.desc.isNotBlank()) {
-                        Text(
-                            text = item.desc,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    Button(
+                        enabled = state.isAdbConnected && state.device.isYear2020OrNewer && !state.isBusy && candidates > 0,
+                        onClick = { vm.debloatAllRecommended() },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("btn_debloat_all_recommended")
                     ) {
-                        Button(
-                            enabled = state.isAdbConnected && state.device.isYear2020OrNewer && !state.isBusy && isActive && isRecommended,
-                            onClick = { vm.debloatItem(item) },
-                            modifier = Modifier.testTag("btn_debloat_${item.pkg}")
+                        Text(strings.btnDebloatAllRecommended(candidates))
+                    }
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        label = { Text(strings.debloatSearchHint) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("debloat_search_input")
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = filter == DebloatFilter.ALL,
+                            onClick = { filter = DebloatFilter.ALL },
+                            label = { Text(strings.filterAll) },
+                            modifier = Modifier.testTag("filter_chip_all")
+                        )
+                        FilterChip(
+                            selected = filter == DebloatFilter.RECOMMENDED,
+                            onClick = { filter = DebloatFilter.RECOMMENDED },
+                            label = { Text(strings.filterRecommended) },
+                            modifier = Modifier.testTag("filter_chip_recommended")
+                        )
+                        FilterChip(
+                            selected = filter == DebloatFilter.DISABLED,
+                            onClick = { filter = DebloatFilter.DISABLED },
+                            label = { Text(strings.filterDisabled) },
+                            modifier = Modifier.testTag("filter_chip_disabled")
+                        )
+                        FilterChip(
+                            selected = filter == DebloatFilter.FROZEN,
+                            onClick = { filter = DebloatFilter.FROZEN },
+                            label = { Text(strings.filterFrozen) },
+                            modifier = Modifier.testTag("filter_chip_frozen")
+                        )
+                    }
+                }
+            }
+
+            if (filteredBloat.isEmpty()) {
+                item {
+                    KitKatCard {
+                        Text(strings.debloatEmptyFilter, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            } else {
+                itemsIndexed(filteredBloat, key = { idx, item -> "${idx}_${item.pkg}" }) { _, item ->
+                    val isDisabled = item.pkg in state.disabledPackages
+                    val isInstalled = state.installedPackages.isEmpty() || item.pkg in state.installedPackages
+                    val isActive = isInstalled && !isDisabled
+                    val isFrozen = item.pkg in state.frozenPackages
+                    val isRecommended = item.removal.equals("Recommended", ignoreCase = true)
+
+                    KitKatCard(accentColor = if (isDisabled) ext.successContent else null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Top
                         ) {
                             Text(
-                                when {
-                                    !isRecommended -> strings.btnLockedTier
-                                    isDisabled -> strings.btnDisabledApp
-                                    !isInstalled -> strings.btnNotInstalledApp
-                                    else -> strings.btnDisableApp
-                                }
+                                text = item.label,
+                                style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp)
+                            )
+                            StatusPill(
+                                text = strings.tierLabel(item.removal),
+                                containerColor = if (isRecommended) ext.successContainer else ext.warningContainer,
+                                contentColor = if (isRecommended) ext.successContent else ext.warningContent
                             )
                         }
-                        OutlinedButton(
-                            enabled = state.isAdbConnected && state.device.isYear2020OrNewer && !state.isBusy && isActive && !isFrozen,
-                            onClick = { vm.freezeItem(item) },
-                            modifier = Modifier.testTag("btn_freeze_${item.pkg}")
+                        Text(
+                            text = item.pkg,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        if (item.desc.isNotBlank()) {
+                            Text(
+                                text = item.desc,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(if (isFrozen) strings.btnFrozenApp else strings.btnFreezeApp)
+                            Button(
+                                enabled = state.isAdbConnected && state.device.isYear2020OrNewer && !state.isBusy && isActive && isRecommended,
+                                onClick = { vm.debloatItem(item) },
+                                modifier = Modifier.testTag("btn_debloat_${item.pkg}")
+                            ) {
+                                Text(
+                                    when {
+                                        !isRecommended -> strings.btnLockedTier
+                                        isDisabled -> strings.btnDisabledApp
+                                        !isInstalled -> strings.btnNotInstalledApp
+                                        else -> strings.btnDisableApp
+                                    }
+                                )
+                            }
+                            OutlinedButton(
+                                enabled = state.isAdbConnected && state.device.isYear2020OrNewer && !state.isBusy && isActive && !isFrozen,
+                                onClick = { vm.freezeItem(item) },
+                                modifier = Modifier.testTag("btn_freeze_${item.pkg}")
+                            ) {
+                                Text(if (isFrozen) strings.btnFrozenApp else strings.btnFreezeApp)
+                            }
                         }
                     }
                 }
@@ -1789,7 +1620,7 @@ private fun DebloatTab(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RollbackTab(
+private fun SettingsRollbackAndLogsTab(
     state: MainUiState,
     strings: AppStrings,
     vm: MainViewModel,
@@ -1799,12 +1630,14 @@ private fun RollbackTab(
 ) {
     val ext = LocalKitKatColors.current
     LazyColumn(
-        modifier = Modifier.testTag("rollback_list"),
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("rollback_list"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         contentPadding = PaddingValues(bottom = 16.dp)
     ) {
         item {
-            Text(strings.sectionRollback, style = MaterialTheme.typography.titleMedium)
+            KitKatSectionHeader(title = strings.sectionRollback)
         }
 
         if (state.snapshots.isEmpty()) {
@@ -1844,7 +1677,9 @@ private fun RollbackTab(
                             Text(
                                 text = strings.rollbackOldValue(snap.previousValue),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         OutlinedButton(
@@ -1873,11 +1708,7 @@ private fun RollbackTab(
                     onClick = onOpenBugDialog,
                     modifier = Modifier.testTag("btn_report_github")
                 ) {
-                    Icon(
-                        imageVector = KitKatIcons.BugReport,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
+                    Icon(KitKatIcons.BugReport, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text(strings.btnReportGithub)
                 }
@@ -1934,6 +1765,190 @@ private fun RollbackTab(
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SettingsAppAndDeviceTab(
+    state: MainUiState,
+    strings: AppStrings,
+    vm: MainViewModel,
+    onOpenBrowser: (String) -> Unit,
+    onInstallApk: (File) -> Unit
+) {
+    val ext = LocalKitKatColors.current
+    var driverUrl by remember(state.driverBaseUrl) { mutableStateOf(state.driverBaseUrl) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = 16.dp)
+            .testTag("settings_app_list"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // Language & Appearance
+        KitKatCard {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(strings.labelLanguageSetting, style = MaterialTheme.typography.titleSmall)
+                OutlinedButton(
+                    onClick = {
+                        val next = if (state.language == AppLanguage.VI) AppLanguage.EN else AppLanguage.VI
+                        vm.setLanguage(next)
+                    },
+                    modifier = Modifier.testTag("btn_lang_toggle")
+                ) {
+                    Text(strings.switchLangLabel)
+                }
+            }
+            HorizontalDivider(color = ext.cardBorder)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(strings.labelThemeSetting, style = MaterialTheme.typography.titleSmall)
+                OutlinedButton(
+                    onClick = { vm.toggleThemeMode(currentlyDark = ext.isDark) },
+                    modifier = Modifier.testTag("btn_theme_toggle")
+                ) {
+                    Icon(
+                        imageVector = if (ext.isDark) KitKatIcons.SunLight else KitKatIcons.MoonDark,
+                        contentDescription = strings.toggleThemeDesc,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        when (state.themeMode) {
+                            ThemeMode.SYSTEM -> strings.themeSystemLabel
+                            ThemeMode.LIGHT -> strings.themeLightLabel
+                            ThemeMode.DARK -> strings.themeDarkLabel
+                        }
+                    )
+                }
+            }
+        }
+
+        // Device & Driver Info
+        KitKatCard {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = strings.sectionDeviceAndDriver,
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.weight(1f)
+                )
+                StatusPill(
+                    text = if (state.device.isYear2020OrNewer) strings.labelYearPassed else strings.labelYearFailed,
+                    containerColor = if (state.device.isYear2020OrNewer) ext.successContainer else ext.errorContainer,
+                    contentColor = if (state.device.isYear2020OrNewer) ext.successContent else ext.errorContent,
+                    modifier = Modifier.testTag("device_year_status")
+                )
+            }
+            HorizontalDivider(color = ext.cardBorder)
+            val formLabel = if (state.device.isTablet) strings.labelFormFactorTablet else strings.labelFormFactorPhone
+            SpecRow(strings.labelDeviceModel, "${state.device.manufacturer} ${state.device.model} ($formLabel)")
+            SpecRow(strings.labelAndroidSdk, "SDK ${state.device.sdkInt} (API ${state.device.firstApiLevel})")
+            SpecRow(strings.labelRomRegion, strings.romRegionLabel(state.device.romRegion))
+            SpecRow(strings.labelGmsStatus, strings.gmsLabel(state.device))
+            SpecRow(
+                strings.labelDriverProfile,
+                state.driver?.brand ?: state.driverStatus
+            )
+            if (state.driver != null && state.driver.limitations.isNotEmpty()) {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.surfaceVariant
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(strings.labelDriverNotes, style = MaterialTheme.typography.labelLarge)
+                        state.driver.limitations.forEach { note ->
+                            Text("• $note", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = driverUrl,
+                onValueChange = {
+                    driverUrl = it
+                    vm.updateDriverBaseUrl(it)
+                },
+                label = { Text(strings.labelDriverSourceUrl) },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("driver_url_input")
+            )
+            OutlinedButton(
+                onClick = { vm.loadDriver(driverUrl) },
+                modifier = Modifier.testTag("btn_reload_driver")
+            ) {
+                Text(strings.btnReloadDriver)
+            }
+        }
+
+        // App Updates
+        KitKatCard {
+            Text(strings.sectionAppUpdate, style = MaterialTheme.typography.titleSmall)
+            Text(
+                text = strings.currentVersionLabel(BuildConfig.VERSION_NAME),
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            when (val upd = state.updateState) {
+                UpdateUiState.Checking -> Text(strings.updateChecking, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                is UpdateUiState.UpToDate -> Text(strings.updateUpToDate(upd.latestVersion), style = MaterialTheme.typography.bodySmall, color = ext.successContent)
+                is UpdateUiState.Error -> Text(upd.message, style = MaterialTheme.typography.bodySmall, color = ext.errorContent)
+                is UpdateUiState.Available -> Text(strings.updateAvailableTitle(upd.release.versionTag), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
+                is UpdateUiState.Downloading -> Text(strings.updateDownloading((upd.progress * 100).toInt().coerceIn(0, 100)), style = MaterialTheme.typography.bodySmall)
+                is UpdateUiState.ReadyToInstall -> Text(strings.updateReadyInstall, style = MaterialTheme.typography.bodySmall, color = ext.successContent)
+                UpdateUiState.Idle -> Unit
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { vm.checkForUpdates(userInitiated = true) },
+                    enabled = state.updateState !is UpdateUiState.Checking && state.updateState !is UpdateUiState.Downloading,
+                    modifier = Modifier.testTag("btn_update_check")
+                ) {
+                    Icon(KitKatIcons.UpdateDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(strings.updateCheckNow)
+                }
+                when (val upd = state.updateState) {
+                    is UpdateUiState.Available -> {
+                        Button(onClick = { vm.downloadUpdate(upd.release) }) {
+                            Text(strings.updateDownloadInstall)
+                        }
+                        if (upd.release.htmlUrl.isNotBlank()) {
+                            OutlinedButton(onClick = { onOpenBrowser(upd.release.htmlUrl) }) {
+                                Text(strings.updateOpenBrowser)
+                            }
+                        }
+                    }
+                    is UpdateUiState.ReadyToInstall -> {
+                        Button(onClick = { onInstallApk(upd.apkFile) }) {
+                            Text(strings.updateReadyInstall)
+                        }
+                    }
+                    else -> Unit
                 }
             }
         }

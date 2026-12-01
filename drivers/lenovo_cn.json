@@ -2,6 +2,7 @@
   "id": "lenovo_cn",
   "brand": "Lenovo Xiaoxin / Legion Tab (ZUI CN)",
   "gmsCapable": true,
+  "needsNotificationFix": true,
   "supportsLocaleForce": true,
   "limitations": [
     "Cần bật Dịch vụ Google cơ bản trong Cài đặt trước khi cài CH Play.",
@@ -12,10 +13,79 @@
     "com.zui.safecenter",
     "com.zui.launcher"
   ],
+  "tweaks": [
+    {
+      "id": "lenovo_privacy_ads",
+      "category": "privacy",
+      "titleVi": "Tắt quảng cáo cá nhân hóa & log mở app",
+      "titleEn": "Disable Personalized Ads & Launch Telemetry",
+      "descVi": "Giảm theo dõi quảng cáo cá nhân hóa và giảm ghi log I/O nền trên ZUI.",
+      "descEn": "Disables personalized ad ID tracking and activity-start telemetry.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "global", "key": "personalized_ad_enabled", "value": "0"},
+        {"namespace": "global", "key": "activity_starts_logging_enabled", "value": "0"}
+      ]
+    },
+    {
+      "id": "lenovo_touch_responsive",
+      "category": "performance",
+      "titleVi": "Giảm độ trễ nhấn giữ & chạm liên tiếp",
+      "titleEn": "Faster Touch Hold & Multi-Tap Response",
+      "descVi": "Rút ngắn ngưỡng nhận diện nhấn giữ xuống 250ms cho thao tác tablet nhanh hơn.",
+      "descEn": "Tightens long-press and multi-press recognition delay to 250ms.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "secure", "key": "long_press_timeout", "value": "250"},
+        {"namespace": "secure", "key": "multi_press_timeout", "value": "250"}
+      ]
+    },
+    {
+      "id": "phantom_procs_unlimit",
+      "category": "system",
+      "titleVi": "Chống hệ thống giết tiến trình nền (Android 12+)",
+      "titleEn": "Relax Phantom Process Killer (Android 12+)",
+      "descVi": "Giúp ZUI không tự đóng ứng dụng đa nhiệm và tiến trình con chạy nền.",
+      "descEn": "Disables Android 12+ phantom process restrictions.",
+      "minSdk": 31,
+      "settings": [
+        {"namespace": "global", "key": "settings_enable_monitor_phantom_procs", "value": "false"}
+      ]
+    },
+    {
+      "id": "ble_scan_off",
+      "category": "battery",
+      "titleVi": "Tắt quét Bluetooth nền liên tục",
+      "titleEn": "Disable Always-On BLE Scanning",
+      "descVi": "Ngăn quét thiết bị BLE ngầm khi đã tắt Bluetooth.",
+      "descEn": "Stops background BLE beacon scanning when Bluetooth is off.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "global", "key": "ble_scan_always_enabled", "value": "0"}
+      ]
+    },
+    {
+      "id": "wifi_scan_off",
+      "category": "battery",
+      "titleVi": "Tiết kiệm pin quét Wi-Fi nền",
+      "titleEn": "Throttle Background Wi-Fi Scanning",
+      "descVi": "Tắt quét Wi-Fi khi tắt mạng và giới hạn tần suất quét ngầm.",
+      "descEn": "Disables always-on Wi-Fi scanning and enforces background scan throttling.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "global", "key": "wifi_scan_always_enabled", "value": "0"},
+        {"namespace": "global", "key": "wifi_scan_throttle_enabled", "value": "1"}
+      ]
+    }
+  ],
   "bloatware": [
     {"pkg": "com.lenovo.browser.hd", "label": "Lenovo Browser HD", "removal": "Recommended", "desc": "Trình duyệt nội địa Trung Quốc"},
     {"pkg": "com.lenovo.leos.appstore", "label": "Lenovo App Store (Nội địa)", "removal": "Recommended", "desc": "Kho ứng dụng nội địa Trung Quốc"},
     {"pkg": "com.zui.weather", "label": "ZUI Weather (Nội địa)", "removal": "Recommended", "desc": "Ứng dụng thời tiết nội địa"},
-    {"pkg": "com.lenovo.ue.device", "label": "Lenovo User Experience", "removal": "Recommended", "desc": "Gửi dữ liệu thống kê sử dụng"}
+    {"pkg": "com.lenovo.ue.device", "label": "Lenovo User Experience", "removal": "Recommended", "desc": "Gửi dữ liệu thống kê sử dụng"},
+    {"pkg": "com.zui.xlog", "label": "ZUI System Diagnostics", "removal": "Recommended", "desc": "Tiến trình ghi nhật ký chẩn đoán ZUI"},
+    {"pkg": "com.lenovo.leos.cloud.sync", "label": "Lenovo Cloud Sync", "removal": "Recommended", "desc": "Đồng bộ đám mây nội địa"},
+    {"pkg": "com.lenovo.smartengine", "label": "Lenovo Smart Engine", "removal": "Recommended", "desc": "Dịch vụ gợi ý thông minh chạy nền"},
+    {"pkg": "com.zui.wallpapers", "label": "ZUI Wallpapers", "removal": "Recommended", "desc": "Kho hình nền trực tuyến nội địa"}
   ]
 }

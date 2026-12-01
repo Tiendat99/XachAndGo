@@ -2,15 +2,104 @@
   "id": "vivo_global",
   "brand": "vivo (Funtouch OS Global)",
   "gmsCapable": true,
+  "needsNotificationFix": false,
   "supportsLocaleForce": false,
   "limitations": [
-    "Funtouch OS quản lý chạy nền khá chặt: nên cấp quyền ưu tiên chạy nền cho ứng dụng nhắn tin."
+    "Máy chính hãng có sẵn Dịch vụ Google và thông báo ổn định; tập trung tắt log nền và tối ưu pin."
   ],
   "autostartComponent": "com.iqoo.secure/com.iqoo.secure.ui.phoneoptimize.BgStartUpManagerActivity",
-  "protectedPackages": ["com.iqoo.secure", "com.bbk.launcher2"],
+  "protectedPackages": [
+    "com.iqoo.secure",
+    "com.bbk.launcher2"
+  ],
+  "tweaks": [
+    {
+      "id": "vivo_telemetry_off",
+      "category": "privacy",
+      "titleVi": "Tắt quảng cáo cá nhân hóa & gửi báo cáo lỗi",
+      "titleEn": "Disable Personalized Ads & Crash Telemetry",
+      "descVi": "Ngăn gợi ý quảng cáo cá nhân hóa và tắt tự động gửi báo cáo lỗi ứng dụng.",
+      "descEn": "Disables personalized ad ID tracking and app crash telemetry.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "global", "key": "personalized_ad_enabled", "value": "0"},
+        {"namespace": "secure", "key": "send_action_app_error", "value": "0"}
+      ]
+    },
+    {
+      "id": "vivo_touch_responsive",
+      "category": "performance",
+      "titleVi": "Giảm độ trễ nhấn giữ & chạm liên tiếp",
+      "titleEn": "Faster Touch Hold & Multi-Tap Response",
+      "descVi": "Rút ngắn ngưỡng nhận diện nhấn giữ xuống 250ms cho cảm giác thao tác nhanh nhạy hơn.",
+      "descEn": "Tightens long-press and multi-press recognition delay to 250ms.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "secure", "key": "long_press_timeout", "value": "250"},
+        {"namespace": "secure", "key": "multi_press_timeout", "value": "250"}
+      ]
+    },
+    {
+      "id": "cached_apps_freezer",
+      "category": "battery",
+      "titleVi": "Đóng băng ứng dụng nền (Cgroup Freezer)",
+      "titleEn": "Enable Cached Apps Freezer",
+      "descVi": "Đưa ứng dụng tạm nghỉ vào trạng thái 0% CPU để kéo dài pin chờ.",
+      "descEn": "Freezes cached background apps in Linux cgroup v2 to cut idle CPU drain.",
+      "minSdk": 30,
+      "settings": [
+        {"namespace": "global", "key": "cached_apps_freezer", "value": "enabled"}
+      ]
+    },
+    {
+      "id": "adaptive_battery_on",
+      "category": "battery",
+      "titleVi": "Bật Pin thích ứng & App Standby",
+      "titleEn": "Enable Adaptive Battery & App Standby",
+      "descVi": "Đảm bảo cơ chế quản lý pin thông minh của Android hoạt động tối ưu.",
+      "descEn": "Ensures Android Adaptive Battery and App Standby buckets are active.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "global", "key": "adaptive_battery_management_enabled", "value": "1"},
+        {"namespace": "global", "key": "app_standby_enabled", "value": "1"}
+      ]
+    },
+    {
+      "id": "ble_scan_off",
+      "category": "battery",
+      "titleVi": "Tắt quét Bluetooth nền liên tục",
+      "titleEn": "Disable Always-On BLE Scanning",
+      "descVi": "Ngăn quét thiết bị BLE ngầm khi đã tắt Bluetooth.",
+      "descEn": "Stops background BLE beacon scanning when Bluetooth is off.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "global", "key": "ble_scan_always_enabled", "value": "0"}
+      ]
+    },
+    {
+      "id": "wifi_scan_off",
+      "category": "battery",
+      "titleVi": "Tiết kiệm pin quét Wi-Fi nền",
+      "titleEn": "Throttle Background Wi-Fi Scanning",
+      "descVi": "Tắt quét Wi-Fi khi tắt mạng và giới hạn tần suất quét ngầm.",
+      "descEn": "Disables always-on Wi-Fi scanning and enforces background scan throttling.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "global", "key": "wifi_scan_always_enabled", "value": "0"},
+        {"namespace": "global", "key": "wifi_scan_throttle_enabled", "value": "1"}
+      ]
+    }
+  ],
   "bloatware": [
     {"pkg": "com.vivo.browser", "label": "vivo Browser", "removal": "Recommended", "desc": "Trình duyệt mặc định của vivo"},
+    {"pkg": "com.bbk.appstore", "label": "V-Appstore", "removal": "Recommended", "desc": "Kho ứng dụng phụ của vivo"},
+    {"pkg": "com.vivo.game", "label": "vivo Game Center", "removal": "Recommended", "desc": "Trung tâm trò chơi cài sẵn"},
+    {"pkg": "com.vivo.assistant", "label": "Jovi Assistant", "removal": "Recommended", "desc": "Trợ lý ảo cài sẵn"},
+    {"pkg": "com.vivo.ad", "label": "vivo Ad Service", "removal": "Recommended", "desc": "Dịch vụ quảng cáo hệ thống"},
+    {"pkg": "com.vivo.nps", "label": "vivo NPS Telemetry", "removal": "Recommended", "desc": "Dịch vụ khảo sát & thu thập trải nghiệm"},
+    {"pkg": "com.android.bbklog", "label": "BBK System Logger", "removal": "Recommended", "desc": "Tiến trình ghi nhật ký hệ thống nền"},
     {"pkg": "com.facebook.services", "label": "Meta Services", "removal": "Recommended", "desc": "Dịch vụ chạy nền của Meta"},
-    {"pkg": "com.facebook.system", "label": "Meta App Installer", "removal": "Recommended", "desc": "Trình cài đặt nền của Meta"}
+    {"pkg": "com.facebook.system", "label": "Meta App Installer", "removal": "Recommended", "desc": "Trình cài đặt nền của Meta"},
+    {"pkg": "com.facebook.appmanager", "label": "Meta App Manager", "removal": "Recommended", "desc": "Trình cập nhật nền của Meta"}
   ]
 }

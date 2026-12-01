@@ -2,17 +2,120 @@
   "id": "xiaomi_global",
   "brand": "Xiaomi / Redmi / POCO (HyperOS Global)",
   "gmsCapable": true,
+  "needsNotificationFix": false,
   "supportsLocaleForce": false,
   "limitations": [
-    "Máy chính hãng có sẵn Dịch vụ Google; tắt MSA và Analytics giúp giảm quảng cáo hệ thống."
+    "Máy chính hãng có sẵn Dịch vụ Google và thông báo ổn định; tập trung tắt quảng cáo hệ thống và tối ưu pin."
   ],
   "autostartComponent": "com.miui.securitycenter/com.miui.permcenter.autostart.AutoStartManagementActivity",
-  "protectedPackages": ["com.miui.securitycenter", "com.miui.home"],
+  "protectedPackages": [
+    "com.miui.securitycenter",
+    "com.miui.home"
+  ],
+  "tweaks": [
+    {
+      "id": "xiaomi_privacy_ads",
+      "category": "privacy",
+      "titleVi": "Tắt quảng cáo cá nhân hóa & gửi log MIUI",
+      "titleEn": "Disable Personalized Ads & Telemetry Logs",
+      "descVi": "Ngăn gợi ý quảng cáo cá nhân hóa và tắt tự động gửi nhật ký sử dụng về máy chủ.",
+      "descEn": "Disables system ad personalization and diagnostic log uploads.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "global", "key": "personalized_ad_enabled", "value": "0"},
+        {"namespace": "secure", "key": "upload_log_pref", "value": "0"}
+      ]
+    },
+    {
+      "id": "xiaomi_speed_mode",
+      "category": "performance",
+      "titleVi": "Bật chế độ phản hồi nhanh HyperOS",
+      "titleEn": "Enable HyperOS Speed Mode",
+      "descVi": "Kích hoạt cấu hình Speed Mode ẩn giúp mở ứng dụng và cuộn trang mượt hơn.",
+      "descEn": "Enables Xiaomi's hidden Speed Mode profile for snappier UI responsiveness.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "secure", "key": "speed_mode_enable", "value": "1"}
+      ]
+    },
+    {
+      "id": "cached_apps_freezer",
+      "category": "battery",
+      "titleVi": "Đóng băng ứng dụng nền (Cgroup Freezer)",
+      "titleEn": "Enable Cached Apps Freezer",
+      "descVi": "Đưa ứng dụng tạm nghỉ vào trạng thái 0% CPU để kéo dài pin chờ.",
+      "descEn": "Freezes cached background apps in Linux cgroup v2 to cut idle CPU drain.",
+      "minSdk": 30,
+      "settings": [
+        {"namespace": "global", "key": "cached_apps_freezer", "value": "enabled"}
+      ]
+    },
+    {
+      "id": "adaptive_battery_on",
+      "category": "battery",
+      "titleVi": "Bật Pin thích ứng & App Standby",
+      "titleEn": "Enable Adaptive Battery & App Standby",
+      "descVi": "Đảm bảo cơ chế quản lý pin thông minh của Android hoạt động tối ưu.",
+      "descEn": "Ensures Android Adaptive Battery and App Standby buckets are active.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "global", "key": "adaptive_battery_management_enabled", "value": "1"},
+        {"namespace": "global", "key": "app_standby_enabled", "value": "1"}
+      ]
+    },
+    {
+      "id": "ble_scan_off",
+      "category": "battery",
+      "titleVi": "Tắt quét Bluetooth nền liên tục",
+      "titleEn": "Disable Always-On BLE Scanning",
+      "descVi": "Ngăn quét thiết bị BLE ngầm khi đã tắt Bluetooth.",
+      "descEn": "Stops background BLE beacon scanning when Bluetooth is off.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "global", "key": "ble_scan_always_enabled", "value": "0"}
+      ]
+    },
+    {
+      "id": "wifi_scan_off",
+      "category": "battery",
+      "titleVi": "Tiết kiệm pin quét Wi-Fi nền",
+      "titleEn": "Throttle Background Wi-Fi Scanning",
+      "descVi": "Tắt quét Wi-Fi khi tắt mạng và giới hạn tần suất quét ngầm.",
+      "descEn": "Disables always-on Wi-Fi scanning and enforces background scan throttling.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "global", "key": "wifi_scan_always_enabled", "value": "0"},
+        {"namespace": "global", "key": "wifi_scan_throttle_enabled", "value": "1"}
+      ]
+    },
+    {
+      "id": "disable_activity_logging",
+      "category": "privacy",
+      "titleVi": "Tắt ghi nhật ký mở ứng dụng",
+      "titleEn": "Disable Activity-Start Telemetry",
+      "descVi": "Giảm ghi log I/O nền mỗi khi chuyển đổi ứng dụng.",
+      "descEn": "Reduces background disk and telemetry overhead on app launches.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "global", "key": "activity_starts_logging_enabled", "value": "0"}
+      ]
+    }
+  ],
   "bloatware": [
     {"pkg": "com.miui.analytics", "label": "MIUI Analytics", "removal": "Recommended", "desc": "Thu thập dữ liệu và quảng cáo hệ thống"},
     {"pkg": "com.miui.msa.global", "label": "MSA Ad Service", "removal": "Recommended", "desc": "Dịch vụ quảng cáo hệ thống bản Quốc tế"},
+    {"pkg": "com.miui.daemon", "label": "MIUI Daemon", "removal": "Recommended", "desc": "Tiến trình thu thập dữ liệu chẩn đoán nền"},
+    {"pkg": "com.miui.bugreport", "label": "MIUI Feedback", "removal": "Recommended", "desc": "Ứng dụng gửi phản hồi & báo lỗi"},
+    {"pkg": "com.xiaomi.mipicks", "label": "GetApps", "removal": "Recommended", "desc": "Kho ứng dụng phụ của Xiaomi"},
+    {"pkg": "com.mi.globalbrowser", "label": "Mi Browser", "removal": "Recommended", "desc": "Trình duyệt mặc định có quảng cáo"},
+    {"pkg": "com.mi.globalminusscreen", "label": "App Vault", "removal": "Recommended", "desc": "Màn hình tin tức & tiện ích bên trái"},
+    {"pkg": "com.miui.player", "label": "Mi Music", "removal": "Recommended", "desc": "Trình phát nhạc mặc định có quảng cáo"},
+    {"pkg": "com.miui.videoplayer", "label": "Mi Video", "removal": "Recommended", "desc": "Trình phát video mặc định có quảng cáo"},
+    {"pkg": "com.xiaomi.glgm", "label": "Xiaomi Games", "removal": "Recommended", "desc": "Ứng dụng trò chơi cài sẵn"},
     {"pkg": "com.facebook.services", "label": "Meta Services", "removal": "Recommended", "desc": "Dịch vụ chạy nền của Meta"},
     {"pkg": "com.facebook.system", "label": "Meta App Installer", "removal": "Recommended", "desc": "Trình cài đặt nền của Meta"},
-    {"pkg": "com.facebook.appmanager", "label": "Meta App Manager", "removal": "Recommended", "desc": "Trình cập nhật nền của Meta"}
+    {"pkg": "com.facebook.appmanager", "label": "Meta App Manager", "removal": "Recommended", "desc": "Trình cập nhật nền của Meta"},
+    {"pkg": "com.amazon.appmanager", "label": "Amazon AppManager", "removal": "Recommended", "desc": "Dịch vụ cài đặt nền đối tác Amazon"},
+    {"pkg": "com.xiaomi.joyose", "label": "Joyose", "removal": "Advanced", "desc": "Lưu ý: Có thể ảnh hưởng giới hạn hiệu năng trò chơi trên một số máy"}
   ]
 }

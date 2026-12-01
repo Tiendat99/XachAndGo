@@ -135,7 +135,10 @@ fun KitKatSectionHeader(
                 ),
                 color = ext.holoCyan,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp)
             )
             if (!trailingText.isNullOrBlank()) {
                 Text(
@@ -739,6 +742,7 @@ fun SpecRow(label: String, value: String, modifier: Modifier = Modifier) {
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurface,
+            textAlign = androidx.compose.ui.text.style.TextAlign.End,
             modifier = Modifier.weight(0.58f)
         )
     }

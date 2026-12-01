@@ -78,7 +78,6 @@ object PairingInputParser {
             )
         }
 
-        // Direct 6-digit code using mDNS-discovered port
         val directCode = parseCode(trimmed)
         if (directCode != null) {
             return if (discoveredPort != null && discoveredPort in 1..65535) {
@@ -91,7 +90,6 @@ object PairingInputParser {
             }
         }
 
-        // Combined "port code" or "host:port code" or "port:code"
         val whitespaceParts = trimmed.split(Regex("\\s+")).filter { it.isNotBlank() }
         if (whitespaceParts.size == 2) {
             return parseAndValidate(whitespaceParts[0], whitespaceParts[1])
@@ -108,9 +106,7 @@ object PairingInputParser {
     }
 }
 
-data class FloatingBubbleStatus(
-    val isRunning: Boolean = false,
-    val isExpanded: Boolean = false,
+data class WirelessPairingStatus(
     val isNotificationRunning: Boolean = false,
     val discoveredPairingPort: Int? = null,
     val discoveredConnectPort: Int? = null,
@@ -122,23 +118,12 @@ data class FloatingBubbleStatus(
 )
 
 /**
- * Process-wide state bus synchronizing both Notification Quick Pairing and Floating Pairing Bubble
- * with MainViewModel.
+ * Process-wide state bus synchronizing Notification Quick Pairing with MainViewModel.
  */
-object FloatingPairingBridge {
+object WirelessPairingBridge {
     private val seq = AtomicLong(0L)
-    private val _status = MutableStateFlow(FloatingBubbleStatus())
-    val status: StateFlow<FloatingBubbleStatus> = _status.asStateFlow()
-
-    fun setRunning(running: Boolean, expanded: Boolean = false) {
-        _status.update {
-            it.copy(
-                isRunning = running,
-                isExpanded = if (running) expanded else false,
-                isBusy = if (running) it.isBusy else false
-            )
-        }
-    }
+    private val _status = MutableStateFlow(WirelessPairingStatus())
+    val status: StateFlow<WirelessPairingStatus> = _status.asStateFlow()
 
     fun setNotificationRunning(running: Boolean) {
         _status.update {
@@ -156,10 +141,6 @@ object FloatingPairingBridge {
                 discoveredConnectPort = connectPort
             )
         }
-    }
-
-    fun setExpanded(expanded: Boolean) {
-        _status.update { it.copy(isExpanded = expanded) }
     }
 
     fun emitProgress(message: String) {
@@ -186,17 +167,16 @@ object FloatingPairingBridge {
     }
 
     fun reset() {
-        _status.value = FloatingBubbleStatus()
+        _status.value = WirelessPairingStatus()
     }
 }
 
 /**
- * Controller executing Wireless ADB pair + auto-connect for both Notification Quick Pairing
- * and the Floating Pairing Bubble.
+ * Controller executing Wireless ADB pair + auto-connect for Notification Quick Pairing.
  */
-class FloatingPairingController(
+class WirelessPairingController(
     private val adb: AdbShellGateway,
-    private val bridge: FloatingPairingBridge = FloatingPairingBridge,
+    private val bridge: WirelessPairingBridge = WirelessPairingBridge,
     private val postPairConnectDelayMs: Long = 350L
 ) {
     suspend fun submitPairAndConnect(
@@ -262,7 +242,6 @@ class FloatingPairingController(
             }
         )
 
-        // Allow adbd a brief moment after pairing closes to advertise `_adb-tls-connect._tcp`.
         if (postPairConnectDelayMs > 0L) {
             delay(postPairConnectDelayMs)
         }

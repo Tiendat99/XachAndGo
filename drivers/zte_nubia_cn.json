@@ -2,14 +2,90 @@
   "id": "zte_nubia_cn",
   "brand": "ZTE / Nubia / RedMagic (MyOS CN)",
   "gmsCapable": true,
+  "needsNotificationFix": true,
   "supportsLocaleForce": true,
   "limitations": [
     "MyOS nội địa hạn chế chạy nền khá mạnh, nên bật ưu tiên chạy nền cho ứng dụng nhắn tin."
   ],
   "autostartComponent": "",
-  "protectedPackages": ["cn.nubia.launcher", "com.zte.mifavor.launcher"],
+  "protectedPackages": [
+    "cn.nubia.launcher",
+    "com.zte.mifavor.launcher"
+  ],
+  "tweaks": [
+    {
+      "id": "nubia_privacy_ads",
+      "category": "privacy",
+      "titleVi": "Tắt quảng cáo cá nhân hóa & log mở app",
+      "titleEn": "Disable Personalized Ads & Launch Telemetry",
+      "descVi": "Giảm theo dõi quảng cáo cá nhân hóa và giảm ghi log I/O nền.",
+      "descEn": "Disables personalized ad ID tracking and activity-start telemetry.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "global", "key": "personalized_ad_enabled", "value": "0"},
+        {"namespace": "global", "key": "activity_starts_logging_enabled", "value": "0"}
+      ]
+    },
+    {
+      "id": "nubia_touch_responsive",
+      "category": "performance",
+      "titleVi": "Giảm độ trễ nhấn giữ & chạm liên tiếp",
+      "titleEn": "Faster Touch Hold & Multi-Tap Response",
+      "descVi": "Rút ngắn ngưỡng nhận diện nhấn giữ xuống 250ms cho thao tác phản hồi nhanh hơn.",
+      "descEn": "Tightens long-press and multi-press recognition delay to 250ms.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "secure", "key": "long_press_timeout", "value": "250"},
+        {"namespace": "secure", "key": "multi_press_timeout", "value": "250"}
+      ]
+    },
+    {
+      "id": "phantom_procs_unlimit",
+      "category": "system",
+      "titleVi": "Chống hệ thống giết tiến trình nền (Android 12+)",
+      "titleEn": "Relax Phantom Process Killer (Android 12+)",
+      "descVi": "Giảm tình trạng MyOS / RedMagic OS đóng tiến trình con chạy nền.",
+      "descEn": "Disables Android 12+ phantom process restrictions.",
+      "minSdk": 31,
+      "settings": [
+        {"namespace": "global", "key": "settings_enable_monitor_phantom_procs", "value": "false"}
+      ]
+    },
+    {
+      "id": "ble_scan_off",
+      "category": "battery",
+      "titleVi": "Tắt quét Bluetooth nền liên tục",
+      "titleEn": "Disable Always-On BLE Scanning",
+      "descVi": "Ngăn quét thiết bị BLE ngầm khi đã tắt Bluetooth.",
+      "descEn": "Stops background BLE beacon scanning when Bluetooth is off.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "global", "key": "ble_scan_always_enabled", "value": "0"}
+      ]
+    },
+    {
+      "id": "wifi_scan_off",
+      "category": "battery",
+      "titleVi": "Tiết kiệm pin quét Wi-Fi nền",
+      "titleEn": "Throttle Background Wi-Fi Scanning",
+      "descVi": "Tắt quét Wi-Fi khi tắt mạng và giới hạn tần suất quét ngầm.",
+      "descEn": "Disables always-on Wi-Fi scanning and enforces background scan throttling.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "global", "key": "wifi_scan_always_enabled", "value": "0"},
+        {"namespace": "global", "key": "wifi_scan_throttle_enabled", "value": "1"}
+      ]
+    }
+  ],
   "bloatware": [
     {"pkg": "com.zte.browser", "label": "ZTE Browser (Nội địa)", "removal": "Recommended", "desc": "Trình duyệt nội địa Trung Quốc"},
-    {"pkg": "zte.com.cn.filer", "label": "ZTE App Store (Nội địa)", "removal": "Recommended", "desc": "Kho ứng dụng nội địa Trung Quốc"}
+    {"pkg": "zte.com.cn.filer", "label": "ZTE App Store (Nội địa)", "removal": "Recommended", "desc": "Kho ứng dụng nội địa Trung Quốc"},
+    {"pkg": "cn.nubia.market", "label": "Nubia App Store (Nội địa)", "removal": "Recommended", "desc": "Kho ứng dụng Nubia nội địa"},
+    {"pkg": "cn.zte.market", "label": "ZTE Market (Nội địa)", "removal": "Recommended", "desc": "Kho ứng dụng ZTE nội địa"},
+    {"pkg": "cn.nubia.paycomponent", "label": "Nubia Pay (Nội địa)", "removal": "Recommended", "desc": "Thành phần thanh toán nội địa Trung Quốc"},
+    {"pkg": "cn.nubia.videoeditor", "label": "Nubia Video Editor", "removal": "Recommended", "desc": "Trình chỉnh sửa video cài sẵn"},
+    {"pkg": "cn.zte.aftersale", "label": "ZTE Aftersale Support", "removal": "Recommended", "desc": "Ứng dụng chăm sóc hậu mãi nội địa"},
+    {"pkg": "cn.zte.music", "label": "ZTE Music (Nội địa)", "removal": "Recommended", "desc": "Trình nghe nhạc nội địa Trung Quốc"},
+    {"pkg": "cn.zte.bbs", "label": "ZTE Community", "removal": "Recommended", "desc": "Ứng dụng cộng đồng ZTE nội địa"}
   ]
 }

@@ -13,11 +13,11 @@ import vn.droidtune.adb.BuildConfig
 import vn.droidtune.adb.adb.AdbErrorKind
 import vn.droidtune.adb.adb.AdbFailureException
 import vn.droidtune.adb.adb.AdbShellGateway
-import vn.droidtune.adb.adb.FloatingPairingBridge
 import vn.droidtune.adb.adb.LocalAdbManager
 import vn.droidtune.adb.adb.PairingInputParser
 import vn.droidtune.adb.adb.PairingParseResult
 import vn.droidtune.adb.adb.ShellResult
+import vn.droidtune.adb.adb.WirelessPairingBridge
 import vn.droidtune.adb.core.ApkDownloadResult
 import vn.droidtune.adb.core.AppReleaseInfo
 import vn.droidtune.adb.core.AppUpdateRepository
@@ -25,6 +25,7 @@ import vn.droidtune.adb.core.BloatwareEntry
 import vn.droidtune.adb.core.DeviceInfo
 import vn.droidtune.adb.core.DeviceInspector
 import vn.droidtune.adb.core.DriverLoadResult
+import vn.droidtune.adb.core.DriverTweak
 import vn.droidtune.adb.core.GitHubDriverLoader
 import vn.droidtune.adb.core.GitHubUpdateChecker
 import vn.droidtune.adb.core.OemDriver
@@ -66,7 +67,7 @@ class MainViewModel(
     private var artAppliedThisSession = false
     private var bankingAppliedThisSession = false
     private var lastNotificationTargets = listOf("com.google.android.gms", "com.zing.zalo", "com.facebook.orca")
-    private var lastHandledBubbleEventId = FloatingPairingBridge.status.value.eventId
+    private var lastHandledPairingEventId = WirelessPairingBridge.status.value.eventId
 
     private val _uiState = MutableStateFlow(
         buildInitialState(
@@ -81,7 +82,7 @@ class MainViewModel(
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
     init {
-        observeFloatingBubble()
+        observeNotificationPairing()
         observeMdnsDiscoveryIfAvailable()
         if (autoLoadDriver) {
             loadDriver()
@@ -91,47 +92,48 @@ class MainViewModel(
         }
     }
 
-    private fun observeFloatingBubble() {
+    private fun observeNotificationPairing() {
         viewModelScope.launch {
-            FloatingPairingBridge.status.collect { bubble ->
+            WirelessPairingBridge.status.collect { pairing ->
                 _uiState.update { state ->
                     state.copy(
-                        isFloatingBubbleActive = bubble.isRunning,
-                        isNotificationPairingActive = bubble.isNotificationRunning,
-                        discoveredPairingPort = bubble.discoveredPairingPort ?: state.discoveredPairingPort,
-                        discoveredConnectPort = bubble.discoveredConnectPort ?: state.discoveredConnectPort
+                        isNotificationPairingActive = pairing.isNotificationRunning,
+                        discoveredPairingPort = pairing.discoveredPairingPort ?: state.discoveredPairingPort,
+                        discoveredConnectPort = pairing.discoveredConnectPort ?: state.discoveredConnectPort
                     )
                 }
-                if (bubble.eventId > lastHandledBubbleEventId) {
-                    lastHandledBubbleEventId = bubble.eventId
+                if (pairing.eventId > lastHandledPairingEventId) {
+                    lastHandledPairingEventId = pairing.eventId
                     when {
-                        bubble.isBusy && bubble.statusMessage.isNotBlank() -> {
+                        pairing.isBusy && pairing.statusMessage.isNotBlank() -> {
                             _uiState.update {
                                 it.copy(
                                     adbConnectionPhase = AdbConnectionPhase.PAIRING,
                                     operationProgress = OperationProgress(
                                         title = if (it.language == AppLanguage.VI) "Đang ghép đôi ADB..." else "Pairing ADB...",
-                                        currentStepLabel = bubble.statusMessage,
+                                        currentStepLabel = pairing.statusMessage,
                                         isIndeterminate = true
                                     )
                                 )
                             }
                         }
-                        bubble.isConnected -> {
-                            appendLog(LogSeverity.SUCCESS, "[Ghép đôi nhanh] ${bubble.statusMessage}")
+                        pairing.isConnected -> {
+                            appendLog(LogSeverity.SUCCESS, "[Ghép đôi nhanh] ${pairing.statusMessage}")
+                            bankingAppliedThisSession = false
                             _uiState.update {
                                 it.copy(
                                     hasPairedPreviously = true,
+                                    bankingApplied = false,
                                     adbConnectionPhase = AdbConnectionPhase.CONNECTED,
                                     operationProgress = null,
-                                    lastSuccessBanner = bubble.statusMessage,
+                                    lastSuccessBanner = pairing.statusMessage,
                                     activeError = null
                                 )
                             }
                             refreshDeviceStatus()
                         }
-                        bubble.isError && bubble.statusMessage.isNotBlank() -> {
-                            appendLog(LogSeverity.ERROR, "[Ghép đôi nhanh] ${bubble.statusMessage}")
+                        pairing.isError && pairing.statusMessage.isNotBlank() -> {
+                            appendLog(LogSeverity.ERROR, "[Ghép đôi nhanh] ${pairing.statusMessage}")
                             _uiState.update {
                                 it.copy(
                                     adbConnectionPhase = AdbConnectionPhase.ERROR,
@@ -142,8 +144,8 @@ class MainViewModel(
                                         } else {
                                             "Pairing Failed"
                                         },
-                                        message = bubble.statusMessage,
-                                        source = "FloatingBubble"
+                                        message = pairing.statusMessage,
+                                        source = "NotificationPairing"
                                     )
                                 )
                             }
@@ -177,18 +179,15 @@ class MainViewModel(
 
     fun stopPassiveDiscovery() {
         val localAdb = adb as? LocalAdbManager ?: return
-        if (!FloatingPairingBridge.status.value.isRunning &&
-            !FloatingPairingBridge.status.value.isNotificationRunning
-        ) {
+        if (!WirelessPairingBridge.status.value.isNotificationRunning) {
             runCatching { localAdb.discoveryGateway.stopDiscovery() }
         }
     }
 
-    fun syncBubbleAndConnectionState() {
-        val bridge = FloatingPairingBridge.status.value
+    fun syncConnectionState() {
+        val bridge = WirelessPairingBridge.status.value
         _uiState.update {
             it.copy(
-                isFloatingBubbleActive = bridge.isRunning,
                 isNotificationPairingActive = bridge.isNotificationRunning,
                 hasPairedPreviously = it.hasPairedPreviously || adb.hasPairedPreviously
             )
@@ -208,31 +207,12 @@ class MainViewModel(
         setThemeMode(next)
     }
 
-    fun reportOverlayPermissionNeeded() {
-        val lang = _uiState.value.language
-        val msg = if (lang == AppLanguage.VI) {
-            "Vui lòng cấp quyền 'Hiển thị trên ứng dụng khác' cho Xach & Go, sau đó quay lại bấm Bật bong bóng nổi."
-        } else {
-            "Please allow 'Display over other apps' for Xach & Go, then return and tap Enable Floating Bubble."
-        }
-        _uiState.update {
-            it.copy(
-                activeError = AppErrorInfo(
-                    title = if (lang == AppLanguage.VI) "Cần quyền bong bóng nổi" else "Overlay Permission Required",
-                    message = msg,
-                    source = "OverlayPermission"
-                )
-            )
-        }
-        appendLog(LogSeverity.WARNING, msg)
-    }
-
     fun reportNotificationPermissionNeeded() {
         val lang = _uiState.value.language
         val msg = if (lang == AppLanguage.VI) {
-            "Cần quyền Thông báo để hiển thị khung nhập mã 6 số trực tiếp trên thanh thông báo (hoặc dùng Bong bóng nổi)."
+            "Cần quyền Thông báo để hiển thị khung nhập mã 6 số trực tiếp trên thanh thông báo."
         } else {
-            "Notification permission is required to show the inline 6-digit pairing reply (or use the Floating Bubble)."
+            "Notification permission is required to show the inline 6-digit pairing reply."
         }
         _uiState.update {
             it.copy(
@@ -244,17 +224,6 @@ class MainViewModel(
             )
         }
         appendLog(LogSeverity.WARNING, msg)
-    }
-
-    fun notifyFloatingBubbleStarted() {
-        val lang = _uiState.value.language
-        val msg = if (lang == AppLanguage.VI) {
-            "Đã bật bong bóng nổi! Hãy mở Gỡ lỗi không dây -> Ghép đôi bằng mã và chạm bong bóng để nhập."
-        } else {
-            "Floating bubble enabled! Open Wireless Debugging -> Pair with code and tap the bubble."
-        }
-        _uiState.update { it.copy(isFloatingBubbleActive = true, lastSuccessBanner = msg, activeError = null) }
-        appendLog(LogSeverity.INFO, msg)
     }
 
     fun notifyNotificationPairingStarted() {
@@ -328,24 +297,29 @@ class MainViewModel(
             when (val res = driverLoader.loadForDevice(dev, urlToUse)) {
                 is DriverLoadResult.Success -> {
                     val src = if (res.driver.fromCache) "bộ nhớ đệm ngoại tuyến" else "GitHub"
-                    val baseStatuses = if (adb.isSessionConnected) {
+                    val inspected = if (adb.isSessionConnected) {
                         engine.inspectAppliedFeatures(
                             dev,
                             res.driver,
                             lastNotificationTargets,
                             artAppliedThisSession,
                             bankingAppliedThisSession
-                        ).featureStatuses
+                        )
                     } else {
-                        mergeAvailabilityWithExisting(_uiState.value.featureStatuses, dev, res.driver)
+                        null
                     }
+                    val baseStatuses = inspected?.featureStatuses
+                        ?: mergeAvailabilityWithExisting(_uiState.value.featureStatuses, dev, res.driver)
+                    val tweakStatuses = inspected?.tweakStatuses
+                        ?: engine.buildOfflineTweakStatuses(dev, res.driver)
                     _uiState.update {
                         it.copy(
                             isBusy = false,
                             driver = res.driver,
                             driverError = false,
                             driverStatus = "${res.driver.brand} ($src)",
-                            featureStatuses = baseStatuses
+                            featureStatuses = baseStatuses,
+                            tweakStatuses = tweakStatuses
                         )
                     }
                     appendLog(LogSeverity.SUCCESS, "Đã nạp hồ sơ máy ${res.driver.id} từ $src.")
@@ -468,8 +442,10 @@ class MainViewModel(
         val connected = res.getOrDefault(false) && adb.isSessionConnected
 
         if (connected) {
+            bankingAppliedThisSession = false
             _uiState.update {
                 it.copy(
+                    bankingApplied = false,
                     adbConnectionPhase = AdbConnectionPhase.VERIFYING,
                     operationProgress = OperationProgress(
                         title = if (lang == AppLanguage.VI) "Đang đồng bộ thiết bị" else "Syncing Device State",
@@ -524,6 +500,7 @@ class MainViewModel(
                 enabledPackages = inventory?.enabledPackages ?: emptySet(),
                 disabledPackages = inventory?.disabledPackages ?: emptySet(),
                 featureStatuses = inspection?.featureStatuses ?: state.featureStatuses,
+                tweakStatuses = inspection?.tweakStatuses ?: state.tweakStatuses,
                 activeDnsHost = inspection?.privateDnsHost ?: state.activeDnsHost,
                 activeAnimationScale = inspection?.windowScale ?: state.activeAnimationScale,
                 activeError = if (connected) null else AppErrorInfo(
@@ -594,6 +571,7 @@ class MainViewModel(
                     enabledPackages = inventory.enabledPackages,
                     disabledPackages = inventory.disabledPackages,
                     featureStatuses = inspection.featureStatuses,
+                    tweakStatuses = inspection.tweakStatuses,
                     activeDnsHost = inspection.privateDnsHost,
                     activeAnimationScale = inspection.windowScale
                 )
@@ -652,15 +630,27 @@ class MainViewModel(
             lastNotificationTargets = notifTargets
 
             data class BatchStep(
-                val featureId: FeatureId,
+                val featureId: FeatureId? = null,
+                val tweakId: String? = null,
+                val isDebloat: Boolean = false,
                 val labelVi: String,
                 val labelEn: String,
                 val detail: String,
                 val run: suspend () -> ShellResult
             )
 
+            val debloatTargets = if (driver != null && snapshotState.installedPackages.isNotEmpty()) {
+                driver.bloatware.filter { entry ->
+                    entry.removal.equals("Recommended", ignoreCase = true) &&
+                        entry.pkg in snapshotState.installedPackages &&
+                        entry.pkg !in snapshotState.disabledPackages
+                }
+            } else {
+                emptyList()
+            }
+
             val steps = buildList {
-                if ((dev.hasGms || driver?.gmsCapable == true) &&
+                if (engine.needsNotificationFix(dev, driver) &&
                     snapshotState.featureStatuses[FeatureId.NOTIFICATIONS]?.phase != ApplyPhase.APPLIED
                 ) {
                     add(
@@ -708,6 +698,32 @@ class MainViewModel(
                         )
                     )
                 }
+                driver?.tweaks.orEmpty()
+                    .filter { dev.sdkInt >= it.minSdk }
+                    .forEach { tweak ->
+                        if (snapshotState.tweakStatuses[tweak.id]?.phase != ApplyPhase.APPLIED) {
+                            add(
+                                BatchStep(
+                                    tweakId = tweak.id,
+                                    labelVi = tweak.titleVi,
+                                    labelEn = tweak.titleEn,
+                                    detail = "${tweak.settings.size}/${tweak.settings.size}",
+                                    run = { engine.applyDriverTweak(dev, driver, tweak) }
+                                )
+                            )
+                        }
+                    }
+                debloatTargets.forEach { entry ->
+                    add(
+                        BatchStep(
+                            isDebloat = true,
+                            labelVi = "Tắt ứng dụng rác: ${entry.label}",
+                            labelEn = "Disable bloatware: ${entry.label}",
+                            detail = entry.pkg,
+                            run = { engine.disableBloatwareSafe(dev, driver, entry) }
+                        )
+                    )
+                }
                 if (includeArt &&
                     snapshotState.featureStatuses[FeatureId.ART_DEXOPT]?.phase != ApplyPhase.APPLIED
                 ) {
@@ -725,9 +741,9 @@ class MainViewModel(
 
             if (steps.isEmpty()) {
                 val msg = if (lang == AppLanguage.VI) {
-                    "Tất cả mục tối ưu đề xuất đã đạt 100%!"
+                    "Tất cả mục tối ưu khả dụng đã đạt 100%!"
                 } else {
-                    "All recommended optimizations are already 100% applied!"
+                    "All available optimizations are already 100% applied!"
                 }
                 _uiState.update { it.copy(lastSuccessBanner = msg, activeError = null) }
                 return@launch
@@ -736,21 +752,34 @@ class MainViewModel(
             val total = steps.size
             val failures = mutableListOf<String>()
             var succeeded = 0
+            var ranDebloat = false
 
             steps.forEachIndexed { index, step ->
+                if (step.isDebloat) ranDebloat = true
                 val stepLabel = if (lang == AppLanguage.VI) step.labelVi else step.labelEn
                 _uiState.update { state ->
                     val nextMap = state.featureStatuses.toMutableMap()
-                    nextMap[step.featureId] = FeatureStatus(
-                        phase = ApplyPhase.APPLYING,
-                        detail = "",
-                        updatedAtMs = System.currentTimeMillis()
-                    )
+                    val nextTweakMap = state.tweakStatuses.toMutableMap()
+                    if (step.featureId != null) {
+                        nextMap[step.featureId] = FeatureStatus(
+                            phase = ApplyPhase.APPLYING,
+                            detail = "",
+                            updatedAtMs = System.currentTimeMillis()
+                        )
+                    }
+                    if (step.tweakId != null) {
+                        nextTweakMap[step.tweakId] = FeatureStatus(
+                            phase = ApplyPhase.APPLYING,
+                            detail = "",
+                            updatedAtMs = System.currentTimeMillis()
+                        )
+                    }
                     state.copy(
                         isBusy = true,
                         activeError = null,
                         lastSuccessBanner = null,
                         featureStatuses = nextMap,
+                        tweakStatuses = nextTweakMap,
                         operationProgress = OperationProgress(
                             title = if (lang == AppLanguage.VI) "Đang tối ưu 1 chạm" else "1-Tap Optimizing",
                             currentStepLabel = "${index + 1}/$total • $stepLabel",
@@ -768,14 +797,19 @@ class MainViewModel(
                     }
                     appendLog(LogSeverity.SUCCESS, "[1-Tap OK] $stepLabel")
                 } else {
-                    val reason = res.error.ifBlank { res.output.ifBlank { "Lỗi thực thi lệnh ADB" } }
+                    val reason = enrichSecurityExceptionHint(
+                        res.error.ifBlank { res.output.ifBlank { "Lỗi thực thi lệnh ADB" } },
+                        driver,
+                        lang
+                    )
                     failures += "$stepLabel: $reason"
                     appendLog(LogSeverity.ERROR, "[1-Tap LỖI] $stepLabel: $reason")
                 }
 
                 _uiState.update { state ->
                     val nextMap = state.featureStatuses.toMutableMap()
-                    nextMap[step.featureId] = if (res.isSuccess) {
+                    val nextTweakMap = state.tweakStatuses.toMutableMap()
+                    val statusResult = if (res.isSuccess) {
                         FeatureStatus(
                             phase = ApplyPhase.APPLIED,
                             detail = step.detail,
@@ -790,8 +824,11 @@ class MainViewModel(
                             updatedAtMs = System.currentTimeMillis()
                         )
                     }
+                    if (step.featureId != null) nextMap[step.featureId] = statusResult
+                    if (step.tweakId != null) nextTweakMap[step.tweakId] = statusResult
                     state.copy(
                         featureStatuses = nextMap,
+                        tweakStatuses = nextTweakMap,
                         operationProgress = state.operationProgress?.copy(completedSteps = index + 1)
                     )
                 }
@@ -799,6 +836,7 @@ class MainViewModel(
 
             // Final verification sync on device
             val connectedNow = adb.isSessionConnected
+            val refreshedInventory = if (connectedNow && ranDebloat) engine.queryPackageInventory() else null
             val inspection = if (connectedNow) {
                 val cur = _uiState.value
                 engine.inspectAppliedFeatures(
@@ -815,22 +853,38 @@ class MainViewModel(
 
             _uiState.update { state ->
                 val mergedMap = (inspection?.featureStatuses ?: state.featureStatuses).toMutableMap()
+                val mergedTweaks = (inspection?.tweakStatuses ?: state.tweakStatuses).toMutableMap()
                 steps.forEach { step ->
-                    val curEntry = state.featureStatuses[step.featureId]
-                    val inspectedEntry = mergedMap[step.featureId]
-                    if (curEntry?.phase == ApplyPhase.FAILED) {
-                        mergedMap[step.featureId] = curEntry
-                    } else if (curEntry?.phase == ApplyPhase.APPLIED && inspectedEntry?.phase != ApplyPhase.APPLIED) {
-                        mergedMap[step.featureId] = curEntry
+                    if (step.featureId != null) {
+                        val curEntry = state.featureStatuses[step.featureId]
+                        val inspectedEntry = mergedMap[step.featureId]
+                        if (curEntry?.phase == ApplyPhase.FAILED) {
+                            mergedMap[step.featureId] = curEntry
+                        } else if (curEntry?.phase == ApplyPhase.APPLIED && inspectedEntry?.phase != ApplyPhase.APPLIED) {
+                            mergedMap[step.featureId] = curEntry
+                        }
+                    }
+                    if (step.tweakId != null) {
+                        val curEntry = state.tweakStatuses[step.tweakId]
+                        val inspectedEntry = mergedTweaks[step.tweakId]
+                        if (curEntry?.phase == ApplyPhase.FAILED) {
+                            mergedTweaks[step.tweakId] = curEntry
+                        } else if (curEntry?.phase == ApplyPhase.APPLIED && inspectedEntry?.phase != ApplyPhase.APPLIED) {
+                            mergedTweaks[step.tweakId] = curEntry
+                        }
                     }
                 }
-                state.copy(
+                val finalState = state.copy(
                     isBusy = false,
                     isAdbConnected = connectedNow,
                     adbConnectionPhase = if (connectedNow) AdbConnectionPhase.CONNECTED else AdbConnectionPhase.DISCONNECTED,
                     operationProgress = null,
                     snapshots = currentSnapshots,
+                    installedPackages = refreshedInventory?.allPackages ?: state.installedPackages,
+                    enabledPackages = refreshedInventory?.enabledPackages ?: state.enabledPackages,
+                    disabledPackages = refreshedInventory?.disabledPackages ?: state.disabledPackages,
                     featureStatuses = mergedMap,
+                    tweakStatuses = mergedTweaks,
                     activeDnsHost = inspection?.privateDnsHost ?: state.activeDnsHost,
                     activeAnimationScale = inspection?.windowScale ?: state.activeAnimationScale,
                     activeError = if (failures.isEmpty()) null else AppErrorInfo(
@@ -842,11 +896,15 @@ class MainViewModel(
                         message = failures.joinToString("\n"),
                         source = "ApplyAll"
                     ),
+                    lastSuccessBanner = null
+                )
+                val finalPercent = finalState.appliedPercent
+                finalState.copy(
                     lastSuccessBanner = if (failures.isEmpty()) {
                         if (lang == AppLanguage.VI) {
-                            "Đã áp dụng xong $succeeded/$total mục (${state.copy(featureStatuses = mergedMap).appliedPercent}%)!"
+                            "Đã áp dụng xong $succeeded/$total mục ($finalPercent%)!"
                         } else {
-                            "Applied $succeeded/$total optimizations (${state.copy(featureStatuses = mergedMap).appliedPercent}%)!"
+                            "Applied $succeeded/$total optimizations ($finalPercent%)!"
                         }
                     } else {
                         null
@@ -1006,15 +1064,105 @@ class MainViewModel(
         }
     }
 
+    fun applyDriverTweak(tweak: DriverTweak) {
+        viewModelScope.launch {
+            val cur = _uiState.value
+            val lang = cur.language
+            val label = if (lang == AppLanguage.VI) tweak.titleVi else tweak.titleEn
+            _uiState.update { state ->
+                val nextTweaks = state.tweakStatuses.toMutableMap()
+                nextTweaks[tweak.id] = FeatureStatus(
+                    phase = ApplyPhase.APPLYING,
+                    updatedAtMs = System.currentTimeMillis()
+                )
+                state.copy(
+                    isBusy = true,
+                    operationProgress = OperationProgress(
+                        title = label,
+                        currentStepLabel = if (lang == AppLanguage.VI) "Đang thực thi qua ADB..." else "Executing via ADB...",
+                        isIndeterminate = true
+                    ),
+                    activeError = null,
+                    lastSuccessBanner = null,
+                    tweakStatuses = nextTweaks
+                )
+            }
+
+            val res = engine.applyDriverTweak(_uiState.value.device, _uiState.value.driver, tweak)
+            val connectedNow = adb.isSessionConnected
+            val inspection = if (connectedNow) {
+                val nowState = _uiState.value
+                engine.inspectAppliedFeatures(
+                    device = nowState.device,
+                    driver = nowState.driver,
+                    notificationTargets = lastNotificationTargets,
+                    artAlreadyApplied = artAppliedThisSession,
+                    bankingAlreadyApplied = bankingAppliedThisSession
+                )
+            } else {
+                null
+            }
+            val currentSnapshots = snapshotManager.loadAll()
+
+            _uiState.update { state ->
+                val nextTweaks = (inspection?.tweakStatuses ?: state.tweakStatuses).toMutableMap()
+                val reason = enrichSecurityExceptionHint(
+                    res.error.ifBlank { res.output.ifBlank { "Lỗi thực thi lệnh ADB" } },
+                    state.driver,
+                    lang
+                )
+                nextTweaks[tweak.id] = if (res.isSuccess) {
+                    FeatureStatus(
+                        phase = ApplyPhase.APPLIED,
+                        detail = "${tweak.settings.size}/${tweak.settings.size}",
+                        verifiedFromDevice = nextTweaks[tweak.id]?.verifiedFromDevice == true,
+                        updatedAtMs = System.currentTimeMillis()
+                    )
+                } else {
+                    FeatureStatus(
+                        phase = ApplyPhase.FAILED,
+                        detail = reason,
+                        verifiedFromDevice = false,
+                        updatedAtMs = System.currentTimeMillis()
+                    )
+                }
+                state.copy(
+                    isBusy = false,
+                    operationProgress = null,
+                    isAdbConnected = connectedNow,
+                    adbConnectionPhase = if (connectedNow) AdbConnectionPhase.CONNECTED else AdbConnectionPhase.DISCONNECTED,
+                    snapshots = currentSnapshots,
+                    featureStatuses = inspection?.featureStatuses ?: state.featureStatuses,
+                    tweakStatuses = nextTweaks,
+                    activeError = if (res.isSuccess) null else AppErrorInfo(
+                        title = "Không áp dụng được: $label",
+                        message = reason,
+                        source = "TWEAK:${tweak.id}"
+                    ),
+                    lastSuccessBanner = if (res.isSuccess) {
+                        if (lang == AppLanguage.VI) "Đã áp dụng: $label" else "Applied: $label"
+                    } else null
+                )
+            }
+            if (res.isSuccess) {
+                appendLog(LogSeverity.SUCCESS, "[OK] $label")
+            } else {
+                appendLog(LogSeverity.ERROR, "[LỖI] $label: ${res.error.ifBlank { res.output }}")
+            }
+        }
+    }
+
     fun hideAdbForBanking() {
+        val lang = _uiState.value.language
         runFeatureAction(
             featureId = FeatureId.BANKING_HIDE_ADB,
-            label = "Ẩn gỡ lỗi cho Ngân hàng / VNeID",
-            successDetail = "Đã ẩn ADB",
+            label = if (lang == AppLanguage.VI) "Tự đóng ADB & Kết thúc" else "Close ADB & Finish",
+            successDetail = if (lang == AppLanguage.VI) "Đã đóng ADB" else "ADB Closed",
             onSuccessMark = {
                 bankingAppliedThisSession = true
                 _uiState.update {
                     it.copy(
+                        bankingApplied = true,
                         isAdbConnected = false,
                         adbConnectionPhase = AdbConnectionPhase.DISCONNECTED,
                         adbStatusMessage = buildAdbStatusText(false, 0, it.language)
@@ -1211,12 +1359,27 @@ class MainViewModel(
                     featureStatuses = nextMap,
                     activeDnsHost = inspection?.privateDnsHost ?: state.activeDnsHost,
                     activeAnimationScale = inspection?.windowScale ?: state.activeAnimationScale,
+                    tweakStatuses = inspection?.tweakStatuses ?: state.tweakStatuses,
                     activeError = if (res.isSuccess) null else AppErrorInfo(
                         title = "Không áp dụng được: $label",
-                        message = errMsg,
+                        message = enrichSecurityExceptionHint(errMsg, state.driver, state.language),
                         source = featureId.name
                     ),
-                    lastSuccessBanner = if (res.isSuccess) "Đã áp dụng thành công: $label" else null
+                    lastSuccessBanner = if (res.isSuccess) {
+                        if (featureId == FeatureId.BANKING_HIDE_ADB) {
+                            if (state.language == AppLanguage.VI) {
+                                "Đã đóng ADB an toàn! Có thể dùng Ngân hàng / VNeID ngay."
+                            } else {
+                                "ADB closed safely! Ready for Banking / VNeID."
+                            }
+                        } else {
+                            if (state.language == AppLanguage.VI) {
+                                "Đã áp dụng thành công: $label"
+                            } else {
+                                "Applied successfully: $label"
+                            }
+                        }
+                    } else null
                 )
             }
             if (res.isSuccess) {
@@ -1284,6 +1447,7 @@ class MainViewModel(
                     enabledPackages = refreshedInventory?.enabledPackages ?: state.enabledPackages,
                     disabledPackages = refreshedInventory?.disabledPackages ?: state.disabledPackages,
                     featureStatuses = inspection?.featureStatuses ?: state.featureStatuses,
+                    tweakStatuses = inspection?.tweakStatuses ?: state.tweakStatuses,
                     activeDnsHost = inspection?.privateDnsHost ?: state.activeDnsHost,
                     activeAnimationScale = inspection?.windowScale ?: state.activeAnimationScale,
                     activeError = if (res.isSuccess) null else AppErrorInfo(
@@ -1316,6 +1480,28 @@ class MainViewModel(
                 else -> defaultStatus
             }
         }
+    }
+
+    private fun enrichSecurityExceptionHint(raw: String, driver: OemDriver?, lang: AppLanguage): String {
+        val isPermError = raw.contains("SecurityException", ignoreCase = true) ||
+            raw.contains("WRITE_SECURE_SETTINGS", ignoreCase = true) ||
+            raw.contains("Permission denial", ignoreCase = true)
+        if (!isPermError) return raw
+        val id = driver?.id.orEmpty()
+        val hint = when {
+            id.startsWith("xiaomi") -> if (lang == AppLanguage.VI) {
+                "Gợi ý Xiaomi/HyperOS: Bật thêm 'Gỡ lỗi USB (Cài đặt bảo mật)' trong Tùy chọn nhà phát triển."
+            } else {
+                "Xiaomi tip: Enable 'USB debugging (Security settings)' in Developer Options."
+            }
+            id.startsWith("oppo") -> if (lang == AppLanguage.VI) {
+                "Gợi ý OPPO/realme: Bật 'Tắt giám sát quyền' trong Tùy chọn nhà phát triển."
+            } else {
+                "OPPO/realme tip: Enable 'Disable permission monitoring' in Developer Options."
+            }
+            else -> ""
+        }
+        return if (hint.isNotBlank() && !raw.contains(hint)) "$raw\n$hint" else raw
     }
 
     private fun appendLog(severity: LogSeverity, msg: String) {

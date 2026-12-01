@@ -1,18 +1,101 @@
 {
   "id": "generic_global",
-  "brand": "Global Standard (Xiaomi/OPPO/Pixel/Nokia/TECNO/Infinix/HONOR)",
+  "brand": "Global Standard (HONOR/TECNO/Infinix/Nokia/Lenovo/Motorola/Sony/ASUS)",
   "gmsCapable": true,
+  "needsNotificationFix": false,
   "supportsLocaleForce": false,
   "limitations": [
-    "Áp dụng các tối ưu chuẩn hệ thống: ưu tiên chạy nền thông báo, DNS riêng tư, tối ưu biên dịch và đóng băng ứng dụng."
+    "Áp dụng các tối ưu chuẩn hệ thống: DNS riêng tư, tăng tốc hiệu ứng, tối ưu pin chờ và dọn ứng dụng đối tác."
   ],
   "autostartComponent": "",
   "protectedPackages": [],
+  "tweaks": [
+    {
+      "id": "generic_privacy_ads",
+      "category": "privacy",
+      "titleVi": "Tắt quảng cáo cá nhân hóa & log mở app",
+      "titleEn": "Disable Personalized Ads & Launch Telemetry",
+      "descVi": "Giảm theo dõi quảng cáo cá nhân hóa và giảm ghi log I/O nền.",
+      "descEn": "Disables personalized ad ID tracking and activity-start telemetry.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "global", "key": "personalized_ad_enabled", "value": "0"},
+        {"namespace": "global", "key": "activity_starts_logging_enabled", "value": "0"}
+      ]
+    },
+    {
+      "id": "cached_apps_freezer",
+      "category": "battery",
+      "titleVi": "Đóng băng ứng dụng nền (Cgroup Freezer)",
+      "titleEn": "Enable Cached Apps Freezer",
+      "descVi": "Đưa ứng dụng tạm nghỉ vào trạng thái 0% CPU để kéo dài pin chờ.",
+      "descEn": "Freezes cached background apps in Linux cgroup v2 to cut idle CPU drain.",
+      "minSdk": 30,
+      "settings": [
+        {"namespace": "global", "key": "cached_apps_freezer", "value": "enabled"}
+      ]
+    },
+    {
+      "id": "adaptive_battery_on",
+      "category": "battery",
+      "titleVi": "Bật Pin thích ứng & App Standby",
+      "titleEn": "Enable Adaptive Battery & App Standby",
+      "descVi": "Đảm bảo cơ chế quản lý pin thông minh của Android hoạt động tối ưu.",
+      "descEn": "Ensures Android Adaptive Battery and App Standby buckets are active.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "global", "key": "adaptive_battery_management_enabled", "value": "1"},
+        {"namespace": "global", "key": "app_standby_enabled", "value": "1"}
+      ]
+    },
+    {
+      "id": "ble_scan_off",
+      "category": "battery",
+      "titleVi": "Tắt quét Bluetooth nền liên tục",
+      "titleEn": "Disable Always-On BLE Scanning",
+      "descVi": "Ngăn quét thiết bị BLE ngầm khi đã tắt Bluetooth.",
+      "descEn": "Stops background BLE beacon scanning when Bluetooth is off.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "global", "key": "ble_scan_always_enabled", "value": "0"}
+      ]
+    },
+    {
+      "id": "wifi_scan_off",
+      "category": "battery",
+      "titleVi": "Tiết kiệm pin quét Wi-Fi nền",
+      "titleEn": "Throttle Background Wi-Fi Scanning",
+      "descVi": "Tắt quét Wi-Fi khi tắt mạng và giới hạn tần suất quét ngầm.",
+      "descEn": "Disables always-on Wi-Fi scanning and enforces background scan throttling.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "global", "key": "wifi_scan_always_enabled", "value": "0"},
+        {"namespace": "global", "key": "wifi_scan_throttle_enabled", "value": "1"}
+      ]
+    },
+    {
+      "id": "generic_touch_responsive",
+      "category": "performance",
+      "titleVi": "Giảm độ trễ nhấn giữ & chạm liên tiếp",
+      "titleEn": "Faster Touch Hold & Multi-Tap Response",
+      "descVi": "Rút ngắn ngưỡng nhận diện nhấn giữ xuống 250ms cho thao tác phản hồi nhanh hơn.",
+      "descEn": "Tightens long-press and multi-press recognition delay to 250ms.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "secure", "key": "long_press_timeout", "value": "250"},
+        {"namespace": "secure", "key": "multi_press_timeout", "value": "250"}
+      ]
+    }
+  ],
   "bloatware": [
     {"pkg": "com.facebook.services", "label": "Meta Services", "removal": "Recommended", "desc": "Dịch vụ chạy nền của Meta"},
     {"pkg": "com.facebook.system", "label": "Meta App Installer", "removal": "Recommended", "desc": "Trình cài đặt nền của Meta"},
     {"pkg": "com.facebook.appmanager", "label": "Meta App Manager", "removal": "Recommended", "desc": "Trình cập nhật nền của Meta"},
+    {"pkg": "com.amazon.appmanager", "label": "Amazon AppManager", "removal": "Recommended", "desc": "Dịch vụ cài đặt nền đối tác Amazon"},
     {"pkg": "com.google.android.apps.tachyon", "label": "Google Meet (Duo cũ)", "removal": "Recommended", "desc": "Có thể tắt nếu không dùng"},
-    {"pkg": "com.google.android.videos", "label": "Google TV", "removal": "Recommended", "desc": "Ứng dụng phim mặc định ít dùng tại Việt Nam"}
+    {"pkg": "com.google.android.videos", "label": "Google TV", "removal": "Recommended", "desc": "Ứng dụng phim mặc định ít dùng tại Việt Nam"},
+    {"pkg": "com.google.android.apps.wellbeing", "label": "Digital Wellbeing", "removal": "Recommended", "desc": "Theo dõi thời gian sử dụng chạy nền"},
+    {"pkg": "com.google.android.feedback", "label": "Market Feedback Agent", "removal": "Recommended", "desc": "Dịch vụ gửi phản hồi hệ thống"},
+    {"pkg": "com.android.printspooler", "label": "Print Spooler", "removal": "Recommended", "desc": "Dịch vụ in ấn mặc định"}
   ]
 }

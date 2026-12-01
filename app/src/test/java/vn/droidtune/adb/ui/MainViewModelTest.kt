@@ -16,11 +16,12 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import vn.droidtune.adb.adb.AdbErrorKind
 import vn.droidtune.adb.adb.AdbFailureException
-import vn.droidtune.adb.adb.FloatingPairingBridge
 import vn.droidtune.adb.adb.ShellResult
+import vn.droidtune.adb.adb.WirelessPairingBridge
 import vn.droidtune.adb.core.ApkDownloadResult
 import vn.droidtune.adb.core.AppReleaseInfo
 import vn.droidtune.adb.core.DriverLoadResult
+import vn.droidtune.adb.core.RomRegion
 import vn.droidtune.adb.core.SnapshotManager
 import vn.droidtune.adb.core.UpdateCheckResult
 import vn.droidtune.adb.testutil.FakeAdbShellGateway
@@ -42,7 +43,7 @@ class MainViewModelTest {
         app = ApplicationProvider.getApplicationContext()
         File(app.filesDir, "rollback_snapshots.json").delete()
         app.getSharedPreferences("xach_and_go_prefs", 0).edit().clear().commit()
-        FloatingPairingBridge.reset()
+        WirelessPairingBridge.reset()
         adb = FakeAdbShellGateway(isSessionConnected = false)
         snapshots = SnapshotManager(app)
     }
@@ -211,6 +212,7 @@ class MainViewModelTest {
         vm.hideAdbForBanking()
         awaitCondition { !vm.uiState.value.isAdbConnected }
         assertFalse(vm.uiState.value.isAdbConnected)
+        assertTrue(vm.uiState.value.bankingApplied)
         assertEquals(ApplyPhase.APPLIED, vm.uiState.value.featureStatuses[FeatureId.BANKING_HIDE_ADB]?.phase)
     }
 
@@ -286,7 +288,7 @@ class MainViewModelTest {
     }
 
     @Test
-    fun `MainViewModel pairs via pasted IP-Port and syncs with FloatingPairingBridge events`() {
+    fun `MainViewModel pairs via pasted IP-Port and syncs with WirelessPairingBridge events`() {
         adb.handler = { cmd ->
             if (cmd == "pm list packages") ShellResult(0, "package:com.zing.zalo") else ShellResult(0, "")
         }
@@ -300,29 +302,17 @@ class MainViewModelTest {
         )
         awaitCondition { vm.uiState.value.driver != null }
 
-        // Test inline IP:Port + spaced code parsing (retaining pasted IP host)
         vm.pairWirelessAdb("192.168.1.8:39111", "445 566")
         awaitCondition { vm.uiState.value.isAdbConnected }
         assertTrue(adb.executedCommands.contains("PAIR:39111:445566@192.168.1.8"))
 
-        // Simulate floating bubble running & reporting error -> success
-        FloatingPairingBridge.setRunning(running = true, expanded = false)
-        awaitCondition { vm.uiState.value.isFloatingBubbleActive }
-
-        FloatingPairingBridge.emitResult(connected = false, isError = true, message = "Pair timeout")
-        awaitCondition { vm.uiState.value.activeError?.source == "FloatingBubble" }
+        WirelessPairingBridge.emitResult(connected = false, isError = true, message = "Pair timeout")
+        awaitCondition { vm.uiState.value.activeError?.source == "NotificationPairing" }
 
         adb.isSessionConnected = true
-        FloatingPairingBridge.emitResult(connected = true, isError = false, message = "Connected from bubble")
-        awaitCondition { vm.uiState.value.lastSuccessBanner == "Connected from bubble" }
+        WirelessPairingBridge.emitResult(connected = true, isError = false, message = "Connected from notification")
+        awaitCondition { vm.uiState.value.lastSuccessBanner == "Connected from notification" }
         assertNull(vm.uiState.value.activeError)
-
-        vm.reportOverlayPermissionNeeded()
-        assertEquals("OverlayPermission", vm.uiState.value.activeError?.source)
-
-        vm.notifyFloatingBubbleStarted()
-        assertNull(vm.uiState.value.activeError)
-        assertTrue(vm.uiState.value.isFloatingBubbleActive)
 
         vm.reportNotificationPermissionNeeded()
         assertEquals("NotificationPermission", vm.uiState.value.activeError?.source)
@@ -492,5 +482,65 @@ class MainViewModelTest {
         vm.connectWirelessAdb()
         awaitCondition { !vm.uiState.value.isBusy && vm.uiState.value.activeError != null }
         assertEquals(AdbConnectionPhase.PAIRING_REQUIRED, vm.uiState.value.adbConnectionPhase)
+    }
+
+    @Test
+    fun `Global ROM excludes notifications and locale while 1-tap applies driver tweaks and debloat to 100 percent`() {
+        var dnsMode = "opportunistic"
+        var dnsHost = ""
+        var animScale = "1.0"
+        var bleScan = "1"
+        val disabled = mutableSetOf<String>()
+        adb.isSessionConnected = true
+        adb.handler = { cmd ->
+            when {
+                cmd == "pm list packages" -> ShellResult(0, "package:com.samsung.android.app.tips")
+                cmd == "pm list packages -e" -> ShellResult(
+                    0,
+                    if ("com.samsung.android.app.tips" in disabled) "" else "package:com.samsung.android.app.tips"
+                )
+                cmd == "pm list packages -d" -> ShellResult(0, disabled.joinToString("\n") { "package:$it" })
+                cmd.startsWith("pm disable-user --user 0 ") -> {
+                    disabled += cmd.removePrefix("pm disable-user --user 0 ").trim()
+                    ShellResult(0, "Success")
+                }
+                cmd.contains("private_dns_specifier dns.adguard-dns.com") -> {
+                    dnsMode = "hostname"; dnsHost = "dns.adguard-dns.com"; ShellResult(0, "")
+                }
+                cmd == "settings get global private_dns_mode" -> ShellResult(0, dnsMode)
+                cmd == "settings get global private_dns_specifier" -> ShellResult(0, dnsHost)
+                cmd.contains("window_animation_scale 0.5") -> { animScale = "0.5"; ShellResult(0, "") }
+                cmd.startsWith("settings get global window_animation_scale") -> ShellResult(0, animScale)
+                cmd.startsWith("settings get global transition_animation_scale") -> ShellResult(0, animScale)
+                cmd.startsWith("settings get global animator_duration_scale") -> ShellResult(0, animScale)
+                cmd == "settings get global ble_scan_always_enabled" -> ShellResult(0, bleScan)
+                cmd.contains("settings put global ble_scan_always_enabled 0") -> { bleScan = "0"; ShellResult(0, "") }
+                else -> ShellResult(0, "")
+            }
+        }
+
+        val vm = MainViewModel(
+            application = app,
+            adb = adb,
+            driverLoader = FakeDriverRepository(DriverLoadResult.Success(TestFixtures.samsungGlobalDriver())),
+            snapshotManager = snapshots,
+            initialDevice = TestFixtures.device(manufacturer = "samsung", romRegion = RomRegion.GLOBAL),
+            autoLoadDriver = true
+        )
+        awaitCondition { vm.uiState.value.driver != null }
+        vm.refreshDeviceStatus()
+        awaitCondition { !vm.uiState.value.isBusy && vm.uiState.value.installedPackages.isNotEmpty() }
+
+        // Global ROM must exclude NOTIFICATIONS & FORCE_LOCALE_VI
+        assertFalse(FeatureId.NOTIFICATIONS in vm.uiState.value.coreOptimizeFeatures)
+        assertFalse(FeatureId.FORCE_LOCALE_VI in vm.uiState.value.coreOptimizeFeatures)
+        assertEquals(0, vm.uiState.value.appliedPercent)
+
+        // 1-Tap applies DNS + Anim + BLE tweak + Samsung Tips debloat -> 100%
+        vm.applyAllRecommended(emptyList())
+        awaitCondition { !vm.uiState.value.isBusy && vm.uiState.value.appliedPercent == 100 }
+        assertEquals(100, vm.uiState.value.appliedPercent)
+        assertEquals(ApplyPhase.APPLIED, vm.uiState.value.tweakStatuses["ble_scan_off"]?.phase)
+        assertTrue("com.samsung.android.app.tips" in vm.uiState.value.disabledPackages)
     }
 }

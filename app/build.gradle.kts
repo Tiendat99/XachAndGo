@@ -44,8 +44,8 @@ android {
         applicationId = "vn.droidtune.adb"
         minSdk = 29
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "1.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Configure your GitHub raw driver repository URL via -PDROIDTUNE_DRIVER_BASE_URL=... or here

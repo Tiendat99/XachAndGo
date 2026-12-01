@@ -59,16 +59,13 @@ class DeviceAndAppSmokeTest {
     }
 
     @Test
-    fun mainActivityLaunchesAndSwitchesTabs() {
+    fun mainActivityLaunchesAndOpensSettings() {
         composeRule.onNodeWithTag("topbar_title").assertIsDisplayed()
         composeRule.onNodeWithTag("adb_status_pill").assertIsDisplayed()
-        composeRule.onNodeWithText("Thông tin máy & Hồ sơ tối ưu").assertIsDisplayed()
-
-        composeRule.onNodeWithTag("nav_tab_1").performClick()
-        composeRule.onNodeWithText("Chống trễ thông báo").assertIsDisplayed()
-
-        composeRule.onNodeWithTag("nav_tab_2").performClick()
-        composeRule.onNodeWithTag("nav_tab_3").performClick()
-        composeRule.onNodeWithText("Khôi phục nhanh (1 chạm)").assertIsDisplayed()
+        composeRule.onNodeWithTag("optimize_summary_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("btn_apply_all").assertIsDisplayed()
+        composeRule.onNodeWithTag("btn_settings").performClick()
+        composeRule.onNodeWithTag("settings_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("btn_close_settings").performClick()
     }
 }

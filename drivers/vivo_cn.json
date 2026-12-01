@@ -2,6 +2,7 @@
   "id": "vivo_cn",
   "brand": "vivo / iQOO (OriginOS CN)",
   "gmsCapable": true,
+  "needsNotificationFix": true,
   "supportsLocaleForce": true,
   "limitations": [
     "OriginOS quản lý bộ nhớ và chạy nền rất chặt: nên bật Cho phép chạy nền cao trong iManager."
@@ -11,11 +12,94 @@
     "com.iqoo.secure",
     "com.bbk.launcher2"
   ],
+  "tweaks": [
+    {
+      "id": "vivo_telemetry_off",
+      "category": "privacy",
+      "titleVi": "Tắt quảng cáo cá nhân hóa & gửi báo cáo lỗi",
+      "titleEn": "Disable Personalized Ads & Crash Telemetry",
+      "descVi": "Ngăn gợi ý quảng cáo cá nhân hóa và tắt tự động gửi báo cáo lỗi ứng dụng.",
+      "descEn": "Disables personalized ad ID tracking and app crash telemetry.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "global", "key": "personalized_ad_enabled", "value": "0"},
+        {"namespace": "secure", "key": "send_action_app_error", "value": "0"}
+      ]
+    },
+    {
+      "id": "vivo_touch_responsive",
+      "category": "performance",
+      "titleVi": "Giảm độ trễ nhấn giữ & chạm liên tiếp",
+      "titleEn": "Faster Touch Hold & Multi-Tap Response",
+      "descVi": "Rút ngắn ngưỡng nhận diện nhấn giữ xuống 250ms cho cảm giác thao tác nhanh nhạy hơn.",
+      "descEn": "Tightens long-press and multi-press recognition delay to 250ms.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "secure", "key": "long_press_timeout", "value": "250"},
+        {"namespace": "secure", "key": "multi_press_timeout", "value": "250"}
+      ]
+    },
+    {
+      "id": "phantom_procs_unlimit",
+      "category": "system",
+      "titleVi": "Chống hệ thống giết tiến trình nền (Android 12+)",
+      "titleEn": "Relax Phantom Process Killer (Android 12+)",
+      "descVi": "Hạn chế OriginOS đóng đột ngột tiến trình con chạy nền.",
+      "descEn": "Disables Android 12+ phantom process restrictions.",
+      "minSdk": 31,
+      "settings": [
+        {"namespace": "global", "key": "settings_enable_monitor_phantom_procs", "value": "false"}
+      ]
+    },
+    {
+      "id": "ble_scan_off",
+      "category": "battery",
+      "titleVi": "Tắt quét Bluetooth nền liên tục",
+      "titleEn": "Disable Always-On BLE Scanning",
+      "descVi": "Ngăn quét thiết bị BLE ngầm khi đã tắt Bluetooth.",
+      "descEn": "Stops background BLE beacon scanning when Bluetooth is off.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "global", "key": "ble_scan_always_enabled", "value": "0"}
+      ]
+    },
+    {
+      "id": "wifi_scan_off",
+      "category": "battery",
+      "titleVi": "Tiết kiệm pin quét Wi-Fi nền",
+      "titleEn": "Throttle Background Wi-Fi Scanning",
+      "descVi": "Tắt quét Wi-Fi khi tắt mạng và giới hạn tần suất quét ngầm.",
+      "descEn": "Disables always-on Wi-Fi scanning and enforces background scan throttling.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "global", "key": "wifi_scan_always_enabled", "value": "0"},
+        {"namespace": "global", "key": "wifi_scan_throttle_enabled", "value": "1"}
+      ]
+    },
+    {
+      "id": "disable_activity_logging",
+      "category": "privacy",
+      "titleVi": "Tắt ghi nhật ký mở ứng dụng",
+      "titleEn": "Disable Activity-Start Telemetry",
+      "descVi": "Giảm ghi log I/O nền mỗi khi chuyển đổi ứng dụng.",
+      "descEn": "Reduces background disk and telemetry overhead on app launches.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "global", "key": "activity_starts_logging_enabled", "value": "0"}
+      ]
+    }
+  ],
   "bloatware": [
     {"pkg": "com.vivo.browser", "label": "vivo Browser (Nội địa)", "removal": "Recommended", "desc": "Trình duyệt nội địa hay đẩy thông báo tiếng Trung"},
     {"pkg": "com.bbk.appstore", "label": "vivo App Store (Nội địa)", "removal": "Recommended", "desc": "Kho ứng dụng nội địa Trung Quốc"},
     {"pkg": "com.vivo.game", "label": "vivo Game Center", "removal": "Recommended", "desc": "Trung tâm trò chơi nội địa"},
+    {"pkg": "com.vivo.gamecube", "label": "vivo Game Cube", "removal": "Recommended", "desc": "Kho trò chơi & quảng cáo game nội địa"},
     {"pkg": "com.vivo.wallet", "label": "vivo Wallet (Nội địa)", "removal": "Recommended", "desc": "Ví điện tử nội địa"},
-    {"pkg": "com.vivo.ad", "label": "vivo Ad Service", "removal": "Recommended", "desc": "Dịch vụ quảng cáo hệ thống"}
+    {"pkg": "com.vivo.ad", "label": "vivo Ad Service", "removal": "Recommended", "desc": "Dịch vụ quảng cáo hệ thống"},
+    {"pkg": "com.vivo.assistant", "label": "Jovi Assistant (Nội địa)", "removal": "Recommended", "desc": "Trợ lý ảo tiếng Trung"},
+    {"pkg": "com.vivo.hybrid", "label": "vivo Quick Apps", "removal": "Recommended", "desc": "Nền tảng ứng dụng nhanh nội địa"},
+    {"pkg": "com.vivo.nps", "label": "vivo NPS Telemetry", "removal": "Recommended", "desc": "Dịch vụ khảo sát & thu thập trải nghiệm"},
+    {"pkg": "com.android.bbklog", "label": "BBK System Logger", "removal": "Recommended", "desc": "Tiến trình ghi nhật ký hệ thống nền"},
+    {"pkg": "com.bbk.iqoo.logsystem", "label": "iQOO Log System", "removal": "Recommended", "desc": "Dịch vụ thu thập log hệ thống iQOO"}
   ]
 }

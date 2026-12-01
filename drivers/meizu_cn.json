@@ -2,14 +2,88 @@
   "id": "meizu_cn",
   "brand": "Meizu (Flyme OS CN)",
   "gmsCapable": true,
+  "needsNotificationFix": true,
   "supportsLocaleForce": true,
   "limitations": [
     "Flyme nội địa quản lý chạy nền khá chặt: cần mở khóa chạy nền trong Trung tâm bảo mật."
   ],
   "autostartComponent": "",
-  "protectedPackages": ["com.meizu.flyme.launcher"],
+  "protectedPackages": [
+    "com.meizu.flyme.launcher"
+  ],
+  "tweaks": [
+    {
+      "id": "meizu_privacy_ads",
+      "category": "privacy",
+      "titleVi": "Tắt quảng cáo cá nhân hóa & log mở app",
+      "titleEn": "Disable Personalized Ads & Launch Telemetry",
+      "descVi": "Giảm theo dõi quảng cáo cá nhân hóa và giảm ghi log I/O nền trên Flyme.",
+      "descEn": "Disables personalized ad ID tracking and activity-start telemetry.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "global", "key": "personalized_ad_enabled", "value": "0"},
+        {"namespace": "global", "key": "activity_starts_logging_enabled", "value": "0"}
+      ]
+    },
+    {
+      "id": "meizu_touch_responsive",
+      "category": "performance",
+      "titleVi": "Giảm độ trễ nhấn giữ & chạm liên tiếp",
+      "titleEn": "Faster Touch Hold & Multi-Tap Response",
+      "descVi": "Rút ngắn ngưỡng nhận diện nhấn giữ xuống 250ms cho thao tác Flyme nhanh hơn.",
+      "descEn": "Tightens long-press and multi-press recognition delay to 250ms.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "secure", "key": "long_press_timeout", "value": "250"},
+        {"namespace": "secure", "key": "multi_press_timeout", "value": "250"}
+      ]
+    },
+    {
+      "id": "phantom_procs_unlimit",
+      "category": "system",
+      "titleVi": "Chống hệ thống giết tiến trình nền (Android 12+)",
+      "titleEn": "Relax Phantom Process Killer (Android 12+)",
+      "descVi": "Giúp Flyme không tự đóng ứng dụng đa nhiệm và tiến trình con chạy nền.",
+      "descEn": "Disables Android 12+ phantom process restrictions.",
+      "minSdk": 31,
+      "settings": [
+        {"namespace": "global", "key": "settings_enable_monitor_phantom_procs", "value": "false"}
+      ]
+    },
+    {
+      "id": "ble_scan_off",
+      "category": "battery",
+      "titleVi": "Tắt quét Bluetooth nền liên tục",
+      "titleEn": "Disable Always-On BLE Scanning",
+      "descVi": "Ngăn quét thiết bị BLE ngầm khi đã tắt Bluetooth.",
+      "descEn": "Stops background BLE beacon scanning when Bluetooth is off.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "global", "key": "ble_scan_always_enabled", "value": "0"}
+      ]
+    },
+    {
+      "id": "wifi_scan_off",
+      "category": "battery",
+      "titleVi": "Tiết kiệm pin quét Wi-Fi nền",
+      "titleEn": "Throttle Background Wi-Fi Scanning",
+      "descVi": "Tắt quét Wi-Fi khi tắt mạng và giới hạn tần suất quét ngầm.",
+      "descEn": "Disables always-on Wi-Fi scanning and enforces background scan throttling.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "global", "key": "wifi_scan_always_enabled", "value": "0"},
+        {"namespace": "global", "key": "wifi_scan_throttle_enabled", "value": "1"}
+      ]
+    }
+  ],
   "bloatware": [
     {"pkg": "com.meizu.mstore", "label": "Meizu App Store (Nội địa)", "removal": "Recommended", "desc": "Kho ứng dụng nội địa Trung Quốc"},
-    {"pkg": "com.android.browser", "label": "Meizu Browser (Nội địa)", "removal": "Recommended", "desc": "Trình duyệt nội địa Trung Quốc"}
+    {"pkg": "com.android.browser", "label": "Meizu Browser (Nội địa)", "removal": "Recommended", "desc": "Trình duyệt nội địa Trung Quốc"},
+    {"pkg": "com.meizu.flyme.gamecenter", "label": "Flyme Game Center", "removal": "Recommended", "desc": "Trung tâm trò chơi nội địa"},
+    {"pkg": "com.meizu.media.music", "label": "Meizu Music (Nội địa)", "removal": "Recommended", "desc": "Trình nghe nhạc nội địa Trung Quốc"},
+    {"pkg": "com.meizu.media.video", "label": "Meizu Video (Nội địa)", "removal": "Recommended", "desc": "Ứng dụng xem video nội địa"},
+    {"pkg": "com.meizu.mread", "label": "Meizu Reader (Nội địa)", "removal": "Recommended", "desc": "Ứng dụng đọc sách nội địa"},
+    {"pkg": "com.meizu.net.bbs", "label": "Meizu Community", "removal": "Recommended", "desc": "Ứng dụng cộng đồng Meizu nội địa"},
+    {"pkg": "com.meizu.cloud", "label": "Flyme Cloud", "removal": "Advanced", "desc": "Lưu ý: Cần thiết nếu bạn đồng bộ tài khoản Flyme"}
   ]
 }

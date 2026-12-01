@@ -35,6 +35,29 @@ CORE_SYSTEM_PACKAGES = {
     "com.google.android.gsf",
     "com.android.vending",
 }
+TWEAK_ID_RE = re.compile(r"^[a-z][a-z0-9_]{1,47}$")
+VALID_TWEAK_CATEGORIES = {"battery", "performance", "privacy", "system"}
+ALLOWED_TWEAK_SETTINGS: dict[tuple[str, str], set[str] | tuple[int, int]] = {
+    ("global", "ble_scan_always_enabled"): {"0", "1"},
+    ("global", "wifi_scan_always_enabled"): {"0", "1"},
+    ("global", "wifi_scan_throttle_enabled"): {"0", "1"},
+    ("global", "activity_starts_logging_enabled"): {"0", "1"},
+    ("global", "cached_apps_freezer"): {"enabled", "disabled", "device_default"},
+    ("global", "settings_enable_monitor_phantom_procs"): {"false", "true"},
+    ("global", "adaptive_battery_management_enabled"): {"0", "1"},
+    ("global", "app_standby_enabled"): {"0", "1"},
+    ("global", "app_auto_restriction_enabled"): {"0", "1"},
+    ("global", "personalized_ad_enabled"): {"0", "1"},
+    ("global", "sem_enhanced_cpu_responsiveness"): {"0", "1"},
+    ("secure", "upload_log_pref"): {"0", "1"},
+    ("secure", "speed_mode_enable"): {"0", "1"},
+    ("secure", "send_action_app_error"): {"0", "1"},
+    ("secure", "long_press_timeout"): (150, 1000),
+    ("secure", "multi_press_timeout"): (150, 1000),
+    ("system", "nearby_scanning_enabled"): {"0", "1"},
+    ("system", "samsung_errorlog_agree"): {"0", "1"},
+    ("system", "send_security_reports"): {"0", "1"},
+}
 
 
 def sha256_lf(path: Path, normalize_lf: bool = False) -> str:
@@ -103,6 +126,48 @@ def validate(sync: bool) -> int:
             errors.append(f"{fname} gmsCapable mismatch with manifest")
         if bool(drv.get("supportsLocaleForce")) != bool(entry.get("supportsLocaleForce")):
             errors.append(f"{fname} supportsLocaleForce mismatch with manifest")
+        if "needsNotificationFix" not in drv or not isinstance(drv.get("needsNotificationFix"), bool):
+            errors.append(f"{fname} missing boolean needsNotificationFix")
+        elif "needsNotificationFix" not in entry or bool(drv.get("needsNotificationFix")) != bool(entry.get("needsNotificationFix")):
+            errors.append(f"{fname} needsNotificationFix mismatch with manifest")
+
+        tweaks = drv.get("tweaks", [])
+        if not isinstance(tweaks, list) or len(tweaks) == 0:
+            errors.append(f"{fname} tweaks must be a non-empty list")
+        else:
+            seen_tweak_ids: set[str] = set()
+            for tw in tweaks:
+                tid = tw.get("id", "")
+                cat = tw.get("category", "")
+                min_sdk = tw.get("minSdk", 29)
+                if not TWEAK_ID_RE.match(tid):
+                    errors.append(f"{fname} invalid tweak id '{tid}'")
+                elif tid in seen_tweak_ids:
+                    errors.append(f"{fname} duplicate tweak id '{tid}'")
+                seen_tweak_ids.add(tid)
+                if cat not in VALID_TWEAK_CATEGORIES:
+                    errors.append(f"{fname} invalid tweak category '{cat}' for {tid}")
+                if not tw.get("titleVi") or not tw.get("titleEn"):
+                    errors.append(f"{fname} tweak '{tid}' missing titleVi/titleEn")
+                if not isinstance(min_sdk, int) or min_sdk < 29 or min_sdk > 40:
+                    errors.append(f"{fname} tweak '{tid}' invalid minSdk={min_sdk}")
+                settings = tw.get("settings", [])
+                if not isinstance(settings, list) or len(settings) == 0:
+                    errors.append(f"{fname} tweak '{tid}' missing settings list")
+                    continue
+                for s in settings:
+                    ns = s.get("namespace", "")
+                    key = s.get("key", "")
+                    val = str(s.get("value", ""))
+                    rule = ALLOWED_TWEAK_SETTINGS.get((ns, key))
+                    if rule is None:
+                        errors.append(f"{fname} tweak '{tid}' uses non-allowlisted setting {ns}/{key}")
+                    elif isinstance(rule, tuple):
+                        lo, hi = rule
+                        if not val.isdigit() or not (lo <= int(val) <= hi):
+                            errors.append(f"{fname} tweak '{tid}' invalid int value '{val}' for {ns}/{key}")
+                    elif val not in rule:
+                        errors.append(f"{fname} tweak '{tid}' invalid value '{val}' for {ns}/{key}")
 
         protected = set(drv.get("protectedPackages", []))
         for p in protected:

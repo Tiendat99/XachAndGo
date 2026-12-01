@@ -54,6 +54,10 @@ object DiagnosticReportBuilder {
             val st = state.featureStatuses[fid]
             appendLine("${fid.name}: ${st?.phase?.name ?: "NOT_APPLIED"} (${sanitizeText(st?.detail.orEmpty())})")
         }
+        state.driver?.tweaks?.forEach { tw ->
+            val st = state.tweakStatuses[tw.id]
+            appendLine("TWEAK:${tw.id}: ${st?.phase?.name ?: "NOT_APPLIED"} (${sanitizeText(st?.detail.orEmpty())})")
+        }
         appendLine("Snapshots: ${state.snapshots.size}")
         appendLine()
         appendLine("--- Execution Logs (newest first) ---")

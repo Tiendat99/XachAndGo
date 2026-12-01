@@ -279,4 +279,44 @@ class OptimizationEngineTest {
         val artFail = engine.runArtDexopt(TestFixtures.device(), TestFixtures.xiaomiCnDriver())
         assertFalse(artFail.isSuccess)
     }
+
+    @Test
+    fun `applyDriverTweak snapshots previous value, inspects applied state, and rolls back cleanly`() = runBlocking {
+        var bleValue = "1"
+        adb.handler = { cmd ->
+            when {
+                cmd == "settings get global ble_scan_always_enabled" -> ShellResult(0, bleValue)
+                cmd == "settings put global ble_scan_always_enabled 0" -> {
+                    bleValue = "0"
+                    ShellResult(0, "")
+                }
+                cmd == "settings put global ble_scan_always_enabled 1" -> {
+                    bleValue = "1"
+                    ShellResult(0, "")
+                }
+                else -> ShellResult(0, "")
+            }
+        }
+
+        val tweak = TestFixtures.sampleBleTweak()
+        val driver = TestFixtures.samsungGlobalDriver(tweaks = listOf(tweak))
+        val globalDevice = TestFixtures.device(manufacturer = "samsung", romRegion = RomRegion.GLOBAL)
+
+        val res = engine.applyDriverTweak(globalDevice, driver, tweak)
+        assertTrue(res.isSuccess)
+        assertEquals("0", bleValue)
+
+        val snap = snapshots.loadAll().single { it.type == "tweak_settings" }
+        assertEquals("global|ble_scan_always_enabled|1", snap.previousValue)
+
+        val inspected = engine.inspectAppliedFeatures(globalDevice, driver, emptyList())
+        assertEquals(ApplyPhase.UNAVAILABLE, inspected.featureStatuses[FeatureId.NOTIFICATIONS]?.phase)
+        assertEquals(ApplyPhase.UNAVAILABLE, inspected.featureStatuses[FeatureId.FORCE_LOCALE_VI]?.phase)
+        assertEquals(ApplyPhase.APPLIED, inspected.tweakStatuses[tweak.id]?.phase)
+
+        val rb = engine.rollback(snap)
+        assertTrue(rb.isSuccess)
+        assertEquals("1", bleValue)
+        assertTrue(snapshots.loadAll().isEmpty())
+    }
 }

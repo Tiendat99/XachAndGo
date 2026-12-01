@@ -4,7 +4,9 @@ import vn.droidtune.adb.adb.AdbShellGateway
 import vn.droidtune.adb.adb.ShellResult
 import vn.droidtune.adb.core.BloatwareEntry
 import vn.droidtune.adb.core.DeviceInfo
+import vn.droidtune.adb.core.DriverTweak
 import vn.droidtune.adb.core.OemDriver
+import vn.droidtune.adb.core.RomRegion
 import vn.droidtune.adb.core.SafeActionType
 import vn.droidtune.adb.core.SafetyDecision
 import vn.droidtune.adb.core.SafetyGate
@@ -29,7 +31,8 @@ data class AppliedSystemInspection(
     val systemLocales: String = "",
     val whitelistedPackages: Set<String> = emptySet(),
     val adbEnabled: String = "",
-    val featureStatuses: Map<FeatureId, FeatureStatus> = emptyMap()
+    val featureStatuses: Map<FeatureId, FeatureStatus> = emptyMap(),
+    val tweakStatuses: Map<String, FeatureStatus> = emptyMap()
 )
 
 /**
@@ -54,6 +57,12 @@ class OptimizationEngine(
         )
     }
 
+    fun needsNotificationFix(device: DeviceInfo, driver: OemDriver?): Boolean {
+        val gmsSupported = device.hasGms || (driver?.gmsCapable == true)
+        if (!gmsSupported) return false
+        return driver?.needsNotificationFix ?: (device.romRegion == RomRegion.CN)
+    }
+
     suspend fun inspectAppliedFeatures(
         device: DeviceInfo,
         driver: OemDriver?,
@@ -63,7 +72,8 @@ class OptimizationEngine(
     ): AppliedSystemInspection {
         if (!adb.isSessionConnected) {
             return AppliedSystemInspection(
-                featureStatuses = buildOfflineStatuses(device, driver, artAlreadyApplied, bankingAlreadyApplied)
+                featureStatuses = buildOfflineStatuses(device, driver, artAlreadyApplied, bankingAlreadyApplied),
+                tweakStatuses = buildOfflineTweakStatuses(device, driver)
             )
         }
 
@@ -75,14 +85,26 @@ class OptimizationEngine(
         val animScale = normalizeSettingValue(adb.exec("settings get global animator_duration_scale").output)
         val locales = normalizeSettingValue(adb.exec("settings get system system_locales").output)
         val adbEnabled = normalizeSettingValue(adb.exec("settings get global adb_enabled").output)
-        val whitelistRaw = adb.exec("dumpsys deviceidle whitelist")
-        val whitelisted = if (whitelistRaw.isSuccess) parseWhitelistPackages(whitelistRaw.output) else emptySet()
 
         val cleanTargets = notificationTargets.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val needsNotif = needsNotificationFix(device, driver)
+        val whitelisted = if (needsNotif) {
+            val whitelistRaw = adb.exec("dumpsys deviceidle whitelist")
+            if (whitelistRaw.isSuccess) parseWhitelistPackages(whitelistRaw.output) else emptySet()
+        } else {
+            emptySet()
+        }
+
         val notifStatus = when {
             !device.hasGms && (driver == null || !driver.gmsCapable) -> FeatureStatus(
                 phase = ApplyPhase.UNAVAILABLE,
                 detail = "no_gms",
+                verifiedFromDevice = true,
+                updatedAtMs = now
+            )
+            !needsNotif -> FeatureStatus(
+                phase = ApplyPhase.UNAVAILABLE,
+                detail = "not_needed",
                 verifiedFromDevice = true,
                 updatedAtMs = now
             )
@@ -178,6 +200,41 @@ class OptimizationEngine(
             FeatureId.BANKING_HIDE_ADB to bankingStatus
         )
 
+        val queriedSettings = mutableMapOf<Pair<String, String>, String>()
+        val tweakStatuses = buildMap {
+            driver?.tweaks.orEmpty().forEach { tweak ->
+                if (device.sdkInt < tweak.minSdk) {
+                    put(
+                        tweak.id,
+                        FeatureStatus(
+                            phase = ApplyPhase.UNAVAILABLE,
+                            detail = "SDK ${tweak.minSdk}+",
+                            verifiedFromDevice = true,
+                            updatedAtMs = now
+                        )
+                    )
+                } else {
+                    val allMatch = tweak.settings.isNotEmpty() && tweak.settings.all { setting ->
+                        val key = setting.namespace.trim() to setting.key.trim()
+                        if (!SafetyGate.isValidSettingKey(key.first, key.second)) return@all false
+                        val live = queriedSettings.getOrPut(key) {
+                            normalizeSettingValue(adb.exec("settings get ${key.first} ${key.second}").output)
+                        }
+                        live.equals(setting.value.trim(), ignoreCase = true)
+                    }
+                    put(
+                        tweak.id,
+                        FeatureStatus(
+                            phase = if (allMatch) ApplyPhase.APPLIED else ApplyPhase.NOT_APPLIED,
+                            detail = if (allMatch) "${tweak.settings.size}/${tweak.settings.size}" else "",
+                            verifiedFromDevice = true,
+                            updatedAtMs = now
+                        )
+                    )
+                }
+            }
+        }
+
         return AppliedSystemInspection(
             privateDnsMode = dnsMode,
             privateDnsHost = dnsHost,
@@ -187,7 +244,8 @@ class OptimizationEngine(
             systemLocales = locales,
             whitelistedPackages = whitelisted,
             adbEnabled = adbEnabled,
-            featureStatuses = map
+            featureStatuses = map,
+            tweakStatuses = tweakStatuses
         )
     }
 
@@ -198,7 +256,7 @@ class OptimizationEngine(
         bankingAlreadyApplied: Boolean = false
     ): Map<FeatureId, FeatureStatus> = mapOf(
         FeatureId.NOTIFICATIONS to FeatureStatus(
-            phase = if (!device.hasGms && (driver == null || !driver.gmsCapable)) ApplyPhase.UNAVAILABLE else ApplyPhase.NOT_APPLIED
+            phase = if (needsNotificationFix(device, driver)) ApplyPhase.NOT_APPLIED else ApplyPhase.UNAVAILABLE
         ),
         FeatureId.PRIVATE_DNS to FeatureStatus(ApplyPhase.NOT_APPLIED),
         FeatureId.ANIMATION_SCALE to FeatureStatus(ApplyPhase.NOT_APPLIED),
@@ -212,6 +270,20 @@ class OptimizationEngine(
             phase = if (bankingAlreadyApplied) ApplyPhase.APPLIED else ApplyPhase.NOT_APPLIED
         )
     )
+
+    fun buildOfflineTweakStatuses(
+        device: DeviceInfo,
+        driver: OemDriver?
+    ): Map<String, FeatureStatus> = buildMap {
+        driver?.tweaks.orEmpty().forEach { tweak ->
+            put(
+                tweak.id,
+                FeatureStatus(
+                    phase = if (device.sdkInt >= tweak.minSdk) ApplyPhase.NOT_APPLIED else ApplyPhase.UNAVAILABLE
+                )
+            )
+        }
+    }
 
     suspend fun fixGmsNotifications(
         device: DeviceInfo,
@@ -237,6 +309,7 @@ class OptimizationEngine(
         val cmds = cleanPackages.flatMap { pkg ->
             listOf(
                 "dumpsys deviceidle whitelist +$pkg",
+                "cmd appops set $pkg RUN_IN_BACKGROUND allow",
                 "cmd appops set $pkg RUN_ANY_IN_BACKGROUND allow",
                 "cmd appops set $pkg WAKE_LOCK allow"
             )
@@ -420,6 +493,52 @@ class OptimizationEngine(
         return res
     }
 
+    suspend fun applyDriverTweak(
+        device: DeviceInfo,
+        driver: OemDriver?,
+        tweak: DriverTweak
+    ): ShellResult {
+        when (val check = SafetyGate.evaluate(
+            action = SafeActionType.APPLY_DRIVER_TWEAK,
+            device = device,
+            driver = driver,
+            isAdbConnected = adb.isSessionConnected,
+            tweak = tweak
+        )) {
+            is SafetyDecision.Blocked -> return ShellResult(-1, "", check.reason)
+            SafetyDecision.Allowed -> Unit
+        }
+
+        val previousEncoded = tweak.settings.map { s ->
+            val ns = s.namespace.trim()
+            val key = s.key.trim()
+            val prev = normalizeSettingValue(adb.exec("settings get $ns $key").output)
+                .replace(";", ",")
+                .replace("|", "/")
+            "$ns|$key|$prev"
+        }.joinToString(";;")
+
+        val snap = SnapshotEntry(
+            id = "tweak_${tweak.id}",
+            type = "tweak_settings",
+            target = tweak.id,
+            previousValue = previousEncoded,
+            timestamp = System.currentTimeMillis()
+        )
+        if (!snapshots.record(snap)) {
+            return ShellResult(-1, "", "Không thể lưu Snapshot hoàn tác. Đã hủy thao tác để đảm bảo an toàn.")
+        }
+
+        val cmds = tweak.settings.map { s ->
+            "settings put ${s.namespace.trim()} ${s.key.trim()} ${s.value.trim()}"
+        }
+        val res = normalizeShellFailure(adb.execBatch(cmds))
+        if (!res.isSuccess) {
+            snapshots.remove(snap)
+        }
+        return res
+    }
+
     suspend fun runArtDexopt(device: DeviceInfo, driver: OemDriver?): ShellResult {
         when (val check = SafetyGate.evaluate(SafeActionType.ART_DEXOPT, device, driver, adb.isSessionConnected)) {
             is SafetyDecision.Blocked -> return ShellResult(-1, "", check.reason)
@@ -508,6 +627,31 @@ class OptimizationEngine(
                     normalizeShellFailure(adb.exec("settings put system ${entry.target} ${entry.previousValue}"))
                 }
             }
+            "tweak_settings" -> {
+                val records = entry.previousValue.split(";;").filter { it.isNotBlank() }
+                val cmds = mutableListOf<String>()
+                for (rec in records) {
+                    val parts = rec.split("|", limit = 3)
+                    val ns = parts.getOrNull(0)?.trim().orEmpty()
+                    val key = parts.getOrNull(1)?.trim().orEmpty()
+                    val prev = parts.getOrNull(2)?.trim().orEmpty()
+                    if (!SafetyGate.isValidSettingKey(ns, key)) {
+                        return ShellResult(-1, "", "Khóa cài đặt hoàn tác không hợp lệ ($ns/$key).")
+                    }
+                    if (prev.isBlank() || prev == "null") {
+                        cmds += "settings delete $ns $key"
+                    } else if (!SafetyGate.isValidRollbackSettingValue(prev)) {
+                        return ShellResult(-1, "", "Giá trị hoàn tác không hợp lệ ($prev).")
+                    } else {
+                        cmds += "settings put $ns $key $prev"
+                    }
+                }
+                if (cmds.isEmpty()) {
+                    ShellResult(-1, "", "Không có thông số hoàn tác.")
+                } else {
+                    normalizeShellFailure(adb.execBatch(cmds))
+                }
+            }
             else -> ShellResult(-1, "", "Loại snapshot không hỗ trợ")
         }
         if (result.isSuccess) {
@@ -541,6 +685,7 @@ class OptimizationEngine(
         val text = result.output
         val failureIndicators = listOf(
             "SecurityException",
+            "Permission denial",
             "Exception occurred",
             "Unknown package",
             "Failure ["

@@ -210,4 +210,60 @@ class SafetyGateTest {
                 is SafetyDecision.Allowed
         )
     }
+
+    @Test
+    fun `validates driver tweaks against allowlist and SDK requirement`() {
+        val device = TestFixtures.device(sdkInt = 30)
+        val driver = TestFixtures.samsungGlobalDriver()
+
+        val valid = TestFixtures.sampleBleTweak()
+        assertTrue(
+            SafetyGate.evaluate(
+                SafeActionType.APPLY_DRIVER_TWEAK,
+                device,
+                driver,
+                true,
+                tweak = valid
+            ) is SafetyDecision.Allowed
+        )
+
+        val blockedMinSdk = valid.copy(id = "android12_only", minSdk = 31)
+        assertTrue(
+            SafetyGate.evaluate(
+                SafeActionType.APPLY_DRIVER_TWEAK,
+                device,
+                driver,
+                true,
+                tweak = blockedMinSdk
+            ) is SafetyDecision.Blocked
+        )
+
+        val dangerousKey = valid.copy(
+            id = "bad_key",
+            settings = listOf(DriverTweakSetting("global", "adb_enabled", "0"))
+        )
+        assertTrue(
+            SafetyGate.evaluate(
+                SafeActionType.APPLY_DRIVER_TWEAK,
+                device,
+                driver,
+                true,
+                tweak = dangerousKey
+            ) is SafetyDecision.Blocked
+        )
+
+        val badValue = valid.copy(
+            id = "bad_val",
+            settings = listOf(DriverTweakSetting("global", "ble_scan_always_enabled", "1; rm -rf /"))
+        )
+        assertTrue(
+            SafetyGate.evaluate(
+                SafeActionType.APPLY_DRIVER_TWEAK,
+                device,
+                driver,
+                true,
+                tweak = badValue
+            ) is SafetyDecision.Blocked
+        )
+    }
 }

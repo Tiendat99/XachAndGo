@@ -66,6 +66,29 @@ class DriverCatalogValidationTest {
             assertEquals(id, drv.getString("id"))
             assertEquals(entry.getBoolean("gmsCapable"), drv.getBoolean("gmsCapable"))
             assertEquals(entry.getBoolean("supportsLocaleForce"), drv.getBoolean("supportsLocaleForce"))
+            assertEquals(entry.getBoolean("needsNotificationFix"), drv.getBoolean("needsNotificationFix"))
+
+            val tweaksArr = drv.getJSONArray("tweaks")
+            assertTrue("Expected at least 5 tweaks in $fileName", tweaksArr.length() >= 5)
+            val seenTweakIds = mutableSetOf<String>()
+            for (t in 0 until tweaksArr.length()) {
+                val tw = tweaksArr.getJSONObject(t)
+                val tid = tw.getString("id")
+                assertTrue("Duplicate tweak $tid in $fileName", seenTweakIds.add(tid))
+                assertTrue("Missing titles for tweak $tid in $fileName", tw.getString("titleVi").isNotBlank() && tw.getString("titleEn").isNotBlank())
+                val settingsArr = tw.getJSONArray("settings")
+                assertTrue("Empty settings for tweak $tid in $fileName", settingsArr.length() > 0)
+                for (s in 0 until settingsArr.length()) {
+                    val setting = settingsArr.getJSONObject(s)
+                    val ns = setting.getString("namespace")
+                    val key = setting.getString("key")
+                    val value = setting.getString("value")
+                    assertTrue(
+                        "Non-allowlisted tweak setting $ns/$key=$value in $fileName/$tid",
+                        SafetyGate.isValidTweakSetting(ns, key, value)
+                    )
+                }
+            }
 
             val protectedSet = mutableSetOf<String>()
             val protectedArr = drv.getJSONArray("protectedPackages")

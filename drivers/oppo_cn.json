@@ -2,10 +2,11 @@
   "id": "oppo_cn",
   "brand": "OPPO / OnePlus / realme (ColorOS CN)",
   "gmsCapable": true,
+  "needsNotificationFix": true,
   "supportsLocaleForce": true,
   "limitations": [
     "Khóa vùng nghe gọi trên một số dòng máy nội địa không thể mở bằng lệnh ADB thông thường.",
-    "Nên bật Cho phép hoạt động nền và Tự khởi chạy trong phần Pin để nhận thông báo nhanh."
+    "Nên bật 'Tắt giám sát quyền' trong Tùy chọn nhà phát triển nếu ColorOS chặn lệnh ghi cài đặt."
   ],
   "autostartComponent": "com.coloros.safecenter/com.coloros.safecenter.startupapp.StartupAppListActivity",
   "protectedPackages": [
@@ -13,12 +14,81 @@
     "com.oplus.battery",
     "com.android.launcher"
   ],
+  "tweaks": [
+    {
+      "id": "oppo_telemetry_off",
+      "category": "privacy",
+      "titleVi": "Tắt gửi báo cáo lỗi & bảo mật ColorOS",
+      "titleEn": "Disable ColorOS Telemetry Reports",
+      "descVi": "Ngăn tự động gửi báo cáo lỗi ứng dụng và thống kê bảo mật chạy ngầm.",
+      "descEn": "Stops background app crash and security diagnostic report uploads.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "system", "key": "send_security_reports", "value": "0"},
+        {"namespace": "secure", "key": "send_action_app_error", "value": "0"}
+      ]
+    },
+    {
+      "id": "phantom_procs_unlimit",
+      "category": "system",
+      "titleVi": "Chống hệ thống giết tiến trình nền (Android 12+)",
+      "titleEn": "Relax Phantom Process Killer (Android 12+)",
+      "descVi": "Hạn chế ColorOS đóng đột ngột tiến trình con chạy nền.",
+      "descEn": "Disables Android 12+ phantom process restrictions.",
+      "minSdk": 31,
+      "settings": [
+        {"namespace": "global", "key": "settings_enable_monitor_phantom_procs", "value": "false"}
+      ]
+    },
+    {
+      "id": "ble_scan_off",
+      "category": "battery",
+      "titleVi": "Tắt quét Bluetooth nền liên tục",
+      "titleEn": "Disable Always-On BLE Scanning",
+      "descVi": "Ngăn quét thiết bị BLE ngầm khi đã tắt Bluetooth.",
+      "descEn": "Stops background BLE beacon scanning when Bluetooth is off.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "global", "key": "ble_scan_always_enabled", "value": "0"}
+      ]
+    },
+    {
+      "id": "wifi_scan_off",
+      "category": "battery",
+      "titleVi": "Tiết kiệm pin quét Wi-Fi nền",
+      "titleEn": "Throttle Background Wi-Fi Scanning",
+      "descVi": "Tắt quét Wi-Fi khi tắt mạng và giới hạn tần suất quét ngầm.",
+      "descEn": "Disables always-on Wi-Fi scanning and enforces background scan throttling.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "global", "key": "wifi_scan_always_enabled", "value": "0"},
+        {"namespace": "global", "key": "wifi_scan_throttle_enabled", "value": "1"}
+      ]
+    },
+    {
+      "id": "disable_activity_logging",
+      "category": "privacy",
+      "titleVi": "Tắt ghi nhật ký mở ứng dụng",
+      "titleEn": "Disable Activity-Start Telemetry",
+      "descVi": "Giảm ghi log I/O nền mỗi khi chuyển đổi ứng dụng.",
+      "descEn": "Reduces background disk and telemetry overhead on app launches.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "global", "key": "activity_starts_logging_enabled", "value": "0"}
+      ]
+    }
+  ],
   "bloatware": [
     {"pkg": "com.heytap.browser", "label": "HeyTap Browser (Nội địa)", "removal": "Recommended", "desc": "Trình duyệt nội địa hay đẩy tin tức tiếng Trung"},
     {"pkg": "com.heytap.market", "label": "HeyTap App Market", "removal": "Recommended", "desc": "Kho ứng dụng nội địa Trung Quốc"},
+    {"pkg": "com.oppo.market", "label": "OPPO App Market", "removal": "Recommended", "desc": "Kho ứng dụng cài sẵn của OPPO"},
     {"pkg": "com.heytap.yoli", "label": "HeyTap Video", "removal": "Recommended", "desc": "Ứng dụng xem video nội địa Trung Quốc"},
     {"pkg": "com.nearme.gamecenter", "label": "OPPO Game Center", "removal": "Recommended", "desc": "Trung tâm trò chơi nội địa"},
     {"pkg": "com.finshell.wallet", "label": "FinShell Wallet", "removal": "Recommended", "desc": "Ví điện tử nội địa"},
-    {"pkg": "com.oplus.ads", "label": "Oplus Ads", "removal": "Recommended", "desc": "Dịch vụ quảng cáo hệ thống"}
+    {"pkg": "com.oplus.ads", "label": "Oplus Ads", "removal": "Recommended", "desc": "Dịch vụ quảng cáo hệ thống"},
+    {"pkg": "com.coloros.assistantscreen", "label": "Breeno Feed", "removal": "Recommended", "desc": "Màn hình trợ lý tin tức nội địa"},
+    {"pkg": "com.heytap.speechassist", "label": "Breeno Voice", "removal": "Recommended", "desc": "Trợ lý giọng nói tiếng Trung"},
+    {"pkg": "com.heytap.reader", "label": "HeyTap Reader", "removal": "Recommended", "desc": "Ứng dụng đọc sách nội địa"},
+    {"pkg": "com.nearme.statistics.rom", "label": "ColorOS Telemetry", "removal": "Recommended", "desc": "Dịch vụ thu thập thống kê hệ thống"}
   ]
 }

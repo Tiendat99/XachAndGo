@@ -17,14 +17,33 @@ data class BloatwareEntry(
     val desc: String
 )
 
+data class DriverTweakSetting(
+    val namespace: String,
+    val key: String,
+    val value: String
+)
+
+data class DriverTweak(
+    val id: String,
+    val category: String,
+    val titleVi: String,
+    val titleEn: String,
+    val descVi: String,
+    val descEn: String,
+    val minSdk: Int = 29,
+    val settings: List<DriverTweakSetting>
+)
+
 data class OemDriver(
     val id: String,
     val brand: String,
     val gmsCapable: Boolean,
     val supportsLocaleForce: Boolean,
+    val needsNotificationFix: Boolean = supportsLocaleForce,
     val limitations: List<String>,
     val autostartComponent: String,
     val protectedPackages: Set<String>,
+    val tweaks: List<DriverTweak> = emptyList(),
     val bloatware: List<BloatwareEntry>,
     val fromCache: Boolean = false
 )
@@ -193,14 +212,51 @@ class GitHubDriverLoader(
             }
         }
 
+        val tweaks = mutableListOf<DriverTweak>()
+        obj.optJSONArray("tweaks")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val t = arr.getJSONObject(i)
+                val settingsList = mutableListOf<DriverTweakSetting>()
+                t.optJSONArray("settings")?.let { sArr ->
+                    for (j in 0 until sArr.length()) {
+                        val s = sArr.getJSONObject(j)
+                        settingsList += DriverTweakSetting(
+                            namespace = s.getString("namespace"),
+                            key = s.getString("key"),
+                            value = s.getString("value")
+                        )
+                    }
+                }
+                tweaks += DriverTweak(
+                    id = t.getString("id"),
+                    category = t.optString("category", "system"),
+                    titleVi = t.optString("titleVi", t.getString("id")),
+                    titleEn = t.optString("titleEn", t.getString("id")),
+                    descVi = t.optString("descVi", ""),
+                    descEn = t.optString("descEn", ""),
+                    minSdk = t.optInt("minSdk", 29),
+                    settings = settingsList
+                )
+            }
+        }
+
+        val supportsLocaleForce = obj.optBoolean("supportsLocaleForce", false)
+        val needsNotificationFix = if (obj.has("needsNotificationFix")) {
+            obj.optBoolean("needsNotificationFix", false)
+        } else {
+            supportsLocaleForce
+        }
+
         return OemDriver(
             id = obj.getString("id"),
             brand = obj.getString("brand"),
             gmsCapable = obj.optBoolean("gmsCapable", true),
-            supportsLocaleForce = obj.optBoolean("supportsLocaleForce", false),
+            supportsLocaleForce = supportsLocaleForce,
+            needsNotificationFix = needsNotificationFix,
             limitations = limitations,
             autostartComponent = obj.optString("autostartComponent", ""),
             protectedPackages = protected,
+            tweaks = tweaks,
             bloatware = bloatware,
             fromCache = fromCache
         )

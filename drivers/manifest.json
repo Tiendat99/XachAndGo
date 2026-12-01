@@ -13,8 +13,9 @@
         "redmi"
       ],
       "gmsCapable": true,
+      "needsNotificationFix": true,
       "supportsLocaleForce": true,
-      "sha256": "1d6a0a736c2f7792d60c8b26eef53303565e97d21b2f9043c12aa26b5002f715"
+      "sha256": "e1ed24706e0d2d02830e04fe9ae132a4e8363a9d2c6a716e0b29ebf4b9b18779"
     },
     {
       "id": "xiaomi_global",
@@ -28,8 +29,9 @@
         "poco"
       ],
       "gmsCapable": true,
+      "needsNotificationFix": false,
       "supportsLocaleForce": false,
-      "sha256": "65eb241a13788071141c06f017be671e4f331a19b7938f64604eaa1f0bf48aee"
+      "sha256": "17316da937f327ccb8c1920e64538d07eab934dda5a1e917b8a7b4c994acaa68"
     },
     {
       "id": "oppo_cn",
@@ -43,8 +45,9 @@
         "realme"
       ],
       "gmsCapable": true,
+      "needsNotificationFix": true,
       "supportsLocaleForce": true,
-      "sha256": "cbc13fac6ba493dc12cebb7024f06007960e443daf0c899a82f7b73703d73529"
+      "sha256": "5b21cb0e54898f2015e5ad302c7a9b361dccbc931d1bd0899b68f1bf720dfe40"
     },
     {
       "id": "oppo_global",
@@ -58,8 +61,9 @@
         "oneplus"
       ],
       "gmsCapable": true,
+      "needsNotificationFix": false,
       "supportsLocaleForce": false,
-      "sha256": "ca240240542fddfa727ce250dfb75391870e845cc5417e1f1ac181a1a04bff82"
+      "sha256": "ac324eafa1c4578589926c6a5696276bcd82991001195651c9ccce37467b6e77"
     },
     {
       "id": "vivo_cn",
@@ -72,8 +76,9 @@
         "iqoo"
       ],
       "gmsCapable": true,
+      "needsNotificationFix": true,
       "supportsLocaleForce": true,
-      "sha256": "2429916bdf9f1f1ceda195924556e660ddc767c1817178b277f27b4c3826c92b"
+      "sha256": "5bdf45f73b8056c36a3608358e3c1f206079103bdbeb963a2d08752ca93c31f1"
     },
     {
       "id": "vivo_global",
@@ -86,8 +91,9 @@
         "iqoo"
       ],
       "gmsCapable": true,
+      "needsNotificationFix": false,
       "supportsLocaleForce": false,
-      "sha256": "e5fbca4c28d2dbfac290d0333fc8b4e6768c545e2c9c0db731c76b888e4b9e87"
+      "sha256": "210ddd278489ad8639d3712c9e8c1807d9505c1b529e8710fdbd44f21e267452"
     },
     {
       "id": "lenovo_cn",
@@ -99,8 +105,9 @@
         "lenovo"
       ],
       "gmsCapable": true,
+      "needsNotificationFix": true,
       "supportsLocaleForce": true,
-      "sha256": "d6cf993b1daa34c6185612480656cf857a2fdedc09d33f8cc4d12ac2aa440760"
+      "sha256": "72be449719186759cec73a794da4974a0ae64e14783503c346061101992584e1"
     },
     {
       "id": "samsung_global",
@@ -112,8 +119,9 @@
         "samsung"
       ],
       "gmsCapable": true,
+      "needsNotificationFix": false,
       "supportsLocaleForce": false,
-      "sha256": "259129dc6e34ea5c22c86de5482a3b47d6a852ac30c9acdc4afa3ef33b6a8a7f"
+      "sha256": "5762ddf143cdd3ea06229e3e46e58293e1cd91add59b70615ae52d8997c2b302"
     },
     {
       "id": "samsung_kr_us",
@@ -125,8 +133,9 @@
         "samsung"
       ],
       "gmsCapable": true,
+      "needsNotificationFix": false,
       "supportsLocaleForce": false,
-      "sha256": "243e34d969ea9b78976aa45e4a63f9d80b52975d1093bd427e35d34ae5672be1"
+      "sha256": "d9220b865c3af79ef4e7ee4509c499ddc015fc925af21e4321fad6752c719db8"
     },
     {
       "id": "pixel_imported",
@@ -138,8 +147,9 @@
         "google"
       ],
       "gmsCapable": true,
+      "needsNotificationFix": false,
       "supportsLocaleForce": false,
-      "sha256": "fde16d76798a91f9898aadd74e52279cf01355a54288a18933e9bd72e2892ff1"
+      "sha256": "157a6767007bf3db38eb230402bc43e1deb91b898a1f9e334ef20b506e476734"
     },
     {
       "id": "honor_cn",
@@ -151,8 +161,9 @@
         "honor"
       ],
       "gmsCapable": true,
+      "needsNotificationFix": true,
       "supportsLocaleForce": true,
-      "sha256": "5699c69ce17281502fd9a6513422a63e2ea43b877e983e092ca57b4a688133d3"
+      "sha256": "d9a993d5794f8fcd6aea17d878229ffc3fe6255d866bd938dfa3110ff852a818"
     },
     {
       "id": "zte_nubia_cn",
@@ -166,8 +177,9 @@
         "redmagic"
       ],
       "gmsCapable": true,
+      "needsNotificationFix": true,
       "supportsLocaleForce": true,
-      "sha256": "560015bb1198da457018074c77f6a7ca5c18c645e24a2ccb11db7a2c9eaaa641"
+      "sha256": "8c550b6ec8b8e813deca37680dee792e3d0d6ebcd125e7f7db8bfa0ca3283841"
     },
     {
       "id": "meizu_cn",
@@ -179,8 +191,9 @@
         "meizu"
       ],
       "gmsCapable": true,
+      "needsNotificationFix": true,
       "supportsLocaleForce": true,
-      "sha256": "b55618e51cea819ecc55be2d69845bb72c946a8c9e3818eb81b161d7364481e4"
+      "sha256": "31809141d9d0b70bd0f36249122c9f02d55bdfd694ef206d4b220ec44b8dabca"
     },
     {
       "id": "huawei_cn",
@@ -192,8 +205,9 @@
         "huawei"
       ],
       "gmsCapable": false,
+      "needsNotificationFix": false,
       "supportsLocaleForce": false,
-      "sha256": "22fd6d16a9413bf83ff741d4df586482ddb593e93e289cb458f8fc16f24e6973"
+      "sha256": "f8391b4bac65244eda97c06be90db296d0b299bc15676972e437a7ebc74e7e9b"
     },
     {
       "id": "generic_global",
@@ -214,8 +228,9 @@
         "asus"
       ],
       "gmsCapable": true,
+      "needsNotificationFix": false,
       "supportsLocaleForce": false,
-      "sha256": "a07f7d5a3cc6a2b4b7da1bb8612aaa2b3fe1718e87d47b2856dbbb9caca57f5d"
+      "sha256": "f5db8608b7b084b236c22c05347664e9fc5b8a6607cc6eec42b14b70d53c8c7f"
     }
   ]
 }

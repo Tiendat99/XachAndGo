@@ -36,6 +36,7 @@ Each entry in `drivers[]`:
 | `file` | `string` | Filename inside `drivers/` (e.g., `"xiaomi_cn.json"`) |
 | `manufacturers` | `string[]` | Lowercase tokens matched against `Build.MANUFACTURER` or `Build.BRAND` |
 | `gmsCapable` | `boolean` | Must match `"gmsCapable"` in `<file>` (`false` for Huawei CN) |
+| `needsNotificationFix` | `boolean` | Must match `"needsNotificationFix"` in `<file>` (`true` only on ROMs with delayed background notifications) |
 | `supportsLocaleForce` | `boolean` | Must match `"supportsLocaleForce"` in `<file>` (`true` only for CN ROMs supporting `vi-VN`) |
 | `sha256` | `string` | Lowercase hex SHA-256 of `<file>` with LF endings (auto-updated by `--sync`) |
 
@@ -56,15 +57,30 @@ If your device needs new ROM region system properties, inspect `DeviceInspector.
   "id": "xiaomi_cn",
   "brand": "Xiaomi / Redmi (HyperOS CN)",
   "gmsCapable": true,
+  "needsNotificationFix": true,
   "supportsLocaleForce": true,
   "limitations": [
-    "Optional user-facing notes shown on the Connect tab."
+    "Optional user-facing notes shown in Settings."
   ],
   "autostartComponent": "com.miui.securitycenter/com.miui.permcenter.autostart.AutoStartManagementActivity",
   "protectedPackages": [
     "com.miui.securitycenter",
     "com.miui.home",
     "com.xiaomi.xmsf"
+  ],
+  "tweaks": [
+    {
+      "id": "ble_scan_off",
+      "category": "battery",
+      "titleVi": "Tắt quét Bluetooth nền",
+      "titleEn": "Disable Background BLE Scan",
+      "descVi": "Ngăn quét thiết bị BLE ngầm khi tắt Bluetooth để tiết kiệm pin chờ.",
+      "descEn": "Stops background BLE beacon scanning when Bluetooth is off.",
+      "minSdk": 29,
+      "settings": [
+        { "namespace": "global", "key": "ble_scan_always_enabled", "value": "0" }
+      ]
+    }
   ],
   "bloatware": [
     {

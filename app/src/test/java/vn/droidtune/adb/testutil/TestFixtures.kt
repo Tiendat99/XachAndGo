@@ -8,6 +8,8 @@ import vn.droidtune.adb.core.AppUpdateRepository
 import vn.droidtune.adb.core.BloatwareEntry
 import vn.droidtune.adb.core.DeviceInfo
 import vn.droidtune.adb.core.DriverLoadResult
+import vn.droidtune.adb.core.DriverTweak
+import vn.droidtune.adb.core.DriverTweakSetting
 import vn.droidtune.adb.core.OemDriver
 import vn.droidtune.adb.core.OemDriverRepository
 import vn.droidtune.adb.core.RomRegion
@@ -131,28 +133,43 @@ object TestFixtures {
         isGmsSystemApp = isGmsSystemApp
     )
 
-    fun xiaomiCnDriver() = OemDriver(
+    fun sampleBleTweak() = DriverTweak(
+        id = "ble_scan_off",
+        category = "battery",
+        titleVi = "Tắt quét Bluetooth nền",
+        titleEn = "Disable Background BLE Scan",
+        descVi = "Tiết kiệm pin chờ",
+        descEn = "Save standby battery",
+        minSdk = 29,
+        settings = listOf(DriverTweakSetting("global", "ble_scan_always_enabled", "0"))
+    )
+
+    fun xiaomiCnDriver(tweaks: List<DriverTweak> = emptyList()) = OemDriver(
         id = "xiaomi_cn",
         brand = "Xiaomi / Redmi (HyperOS CN)",
         gmsCapable = true,
         supportsLocaleForce = true,
+        needsNotificationFix = true,
         limitations = listOf("Thong bao GMS dat ~90-95%"),
         autostartComponent = "com.miui.securitycenter/com.miui.permcenter.autostart.AutoStartManagementActivity",
         protectedPackages = setOf("com.miui.securitycenter", "com.miui.home", "com.xiaomi.xmsf"),
+        tweaks = tweaks,
         bloatware = listOf(
             BloatwareEntry("com.miui.analytics", "MIUI Analytics", "Recommended", "Telemetry"),
             BloatwareEntry("com.xiaomi.joyose", "Joyose", "Advanced", "Game tuner")
         )
     )
 
-    fun samsungGlobalDriver() = OemDriver(
+    fun samsungGlobalDriver(tweaks: List<DriverTweak> = listOf(sampleBleTweak())) = OemDriver(
         id = "samsung_global",
         brand = "Samsung (One UI Global / VN)",
         gmsCapable = true,
         supportsLocaleForce = false,
+        needsNotificationFix = false,
         limitations = listOf("May chinh hang da co san GMS"),
         autostartComponent = "com.samsung.android.lool/com.samsung.android.sm.ui.battery.BatteryActivity",
         protectedPackages = setOf("com.sec.android.app.launcher", "com.samsung.android.lool"),
+        tweaks = tweaks,
         bloatware = listOf(
             BloatwareEntry("com.samsung.android.app.tips", "Samsung Tips", "Recommended", "Tips")
         )
@@ -163,6 +180,7 @@ object TestFixtures {
         brand = "Huawei (HarmonyOS / EMUI)",
         gmsCapable = false,
         supportsLocaleForce = false,
+        needsNotificationFix = false,
         limitations = listOf("KHONG co khung GMS goc"),
         autostartComponent = "com.huawei.systemmanager/com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
         protectedPackages = setOf("com.huawei.systemmanager", "com.huawei.android.launcher"),

@@ -168,4 +168,54 @@ class GitHubDriverLoaderTest {
         )
         assertTrue(res is DriverLoadResult.Error)
     }
+
+    @Test
+    fun `parses needsNotificationFix and tweaks array from driver JSON`() = runBlocking {
+        val driverJson = """
+            {
+              "id": "samsung_global",
+              "brand": "Samsung",
+              "gmsCapable": true,
+              "needsNotificationFix": false,
+              "supportsLocaleForce": false,
+              "limitations": [],
+              "autostartComponent": "",
+              "protectedPackages": [],
+              "tweaks": [
+                {
+                  "id": "ble_scan_off",
+                  "category": "battery",
+                  "titleVi": "Tắt quét BLE",
+                  "titleEn": "Disable BLE scan",
+                  "descVi": "Tiết kiệm pin",
+                  "descEn": "Save battery",
+                  "minSdk": 29,
+                  "settings": [{"namespace": "global", "key": "ble_scan_always_enabled", "value": "0"}]
+                }
+              ],
+              "bloatware": []
+            }
+        """.trimIndent()
+        val sha = sha256(driverJson)
+        val manifest = """
+            {
+              "schemaVersion": 1,
+              "drivers": [
+                {"id": "samsung_global", "region": "GLOBAL", "file": "samsung_global.json", "manufacturers": ["samsung"], "sha256": "$sha"}
+              ]
+            }
+        """.trimIndent()
+        val loader = GitHubDriverLoader(context) { url ->
+            if (url.endsWith("manifest.json")) manifest else driverJson
+        }
+        val res = loader.loadForDevice(
+            TestFixtures.device(manufacturer = "samsung", romRegion = RomRegion.GLOBAL),
+            "https://example.test/drivers/"
+        )
+        assertTrue(res is DriverLoadResult.Success)
+        val drv = (res as DriverLoadResult.Success).driver
+        assertFalse(drv.needsNotificationFix)
+        assertEquals(1, drv.tweaks.size)
+        assertEquals("ble_scan_off", drv.tweaks[0].id)
+    }
 }

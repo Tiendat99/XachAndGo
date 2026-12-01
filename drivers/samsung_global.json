@@ -2,6 +2,7 @@
   "id": "samsung_global",
   "brand": "Samsung (One UI Global / VN)",
   "gmsCapable": true,
+  "needsNotificationFix": false,
   "supportsLocaleForce": false,
   "limitations": [
     "Máy chính hãng đã có sẵn Dịch vụ Google và thông báo ổn định mặc định."
@@ -12,11 +13,106 @@
     "com.samsung.android.lool",
     "com.samsung.android.knox.containercore"
   ],
+  "tweaks": [
+    {
+      "id": "samsung_nearby_off",
+      "category": "battery",
+      "titleVi": "Tắt quét thiết bị lân cận One UI",
+      "titleEn": "Disable Nearby Device Scanning",
+      "descVi": "Ngăn One UI quét Bluetooth/phụ kiện liên tục ở chế độ chờ để tiết kiệm pin.",
+      "descEn": "Stops continuous background Nearby Device Scanning on One UI.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "system", "key": "nearby_scanning_enabled", "value": "0"}
+      ]
+    },
+    {
+      "id": "samsung_telemetry_off",
+      "category": "privacy",
+      "titleVi": "Tắt gửi nhật ký lỗi & bảo mật Samsung",
+      "titleEn": "Disable Samsung Error & Security Telemetry",
+      "descVi": "Tắt tự động gửi báo cáo lỗi và thống kê bảo mật chạy ngầm về máy chủ.",
+      "descEn": "Stops automatic Samsung crash log and security report uploads.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "system", "key": "samsung_errorlog_agree", "value": "0"},
+        {"namespace": "system", "key": "send_security_reports", "value": "0"}
+      ]
+    },
+    {
+      "id": "samsung_enhanced_cpu",
+      "category": "performance",
+      "titleVi": "Bật tăng phản hồi CPU One UI",
+      "titleEn": "Enable One UI Enhanced Processing",
+      "descVi": "Kích hoạt cấu hình ưu tiên phản hồi nhanh khi mở ứng dụng và đa nhiệm.",
+      "descEn": "Enables Samsung Enhanced Processing for faster app launches.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "global", "key": "sem_enhanced_cpu_responsiveness", "value": "1"}
+      ]
+    },
+    {
+      "id": "cached_apps_freezer",
+      "category": "battery",
+      "titleVi": "Đóng băng ứng dụng nền (Cgroup Freezer)",
+      "titleEn": "Enable Cached Apps Freezer",
+      "descVi": "Đưa ứng dụng tạm nghỉ vào trạng thái 0% CPU để kéo dài pin chờ.",
+      "descEn": "Freezes cached background apps in Linux cgroup v2 to cut idle CPU drain.",
+      "minSdk": 30,
+      "settings": [
+        {"namespace": "global", "key": "cached_apps_freezer", "value": "enabled"}
+      ]
+    },
+    {
+      "id": "adaptive_battery_on",
+      "category": "battery",
+      "titleVi": "Bật Pin thích ứng & App Standby",
+      "titleEn": "Enable Adaptive Battery & App Standby",
+      "descVi": "Đảm bảo cơ chế quản lý pin thông minh của Android hoạt động tối ưu.",
+      "descEn": "Ensures Android Adaptive Battery and App Standby buckets are active.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "global", "key": "adaptive_battery_management_enabled", "value": "1"},
+        {"namespace": "global", "key": "app_standby_enabled", "value": "1"}
+      ]
+    },
+    {
+      "id": "ble_scan_off",
+      "category": "battery",
+      "titleVi": "Tắt quét Bluetooth nền liên tục",
+      "titleEn": "Disable Always-On BLE Scanning",
+      "descVi": "Ngăn quét thiết bị BLE ngầm khi đã tắt Bluetooth.",
+      "descEn": "Stops background BLE beacon scanning when Bluetooth is off.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "global", "key": "ble_scan_always_enabled", "value": "0"}
+      ]
+    },
+    {
+      "id": "wifi_scan_off",
+      "category": "battery",
+      "titleVi": "Tiết kiệm pin quét Wi-Fi nền",
+      "titleEn": "Throttle Background Wi-Fi Scanning",
+      "descVi": "Tắt quét Wi-Fi khi tắt mạng và giới hạn tần suất quét ngầm.",
+      "descEn": "Disables always-on Wi-Fi scanning and enforces background scan throttling.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "global", "key": "wifi_scan_always_enabled", "value": "0"},
+        {"namespace": "global", "key": "wifi_scan_throttle_enabled", "value": "1"}
+      ]
+    }
+  ],
   "bloatware": [
     {"pkg": "com.samsung.android.app.tips", "label": "Samsung Tips", "removal": "Recommended", "desc": "Ứng dụng mẹo sử dụng"},
+    {"pkg": "com.samsung.android.bixby.wakeup", "label": "Bixby Voice Wakeup", "removal": "Recommended", "desc": "Đánh thức Bixby bằng giọng nói"},
+    {"pkg": "com.samsung.android.bixby.agent", "label": "Bixby Voice", "removal": "Recommended", "desc": "Trợ lý giọng nói Bixby"},
+    {"pkg": "com.samsung.android.bixbyvision.framework", "label": "Bixby Vision", "removal": "Recommended", "desc": "Khung nhận diện hình ảnh Bixby"},
+    {"pkg": "com.samsung.android.arzone", "label": "AR Zone", "removal": "Recommended", "desc": "Bộ công cụ thực tế ảo tăng cường"},
+    {"pkg": "com.sec.android.mimage.avatarstickers", "label": "AR Emoji Stickers", "removal": "Recommended", "desc": "Nhãn dán AR Emoji cài sẵn"},
+    {"pkg": "com.samsung.android.app.spage", "label": "Samsung Free", "removal": "Recommended", "desc": "Trang tin tức bên trái màn hình chính"},
+    {"pkg": "com.samsung.android.kidsinstaller", "label": "Samsung Kids", "removal": "Recommended", "desc": "Trình cài đặt chế độ trẻ em"},
     {"pkg": "com.facebook.services", "label": "Meta Services", "removal": "Recommended", "desc": "Dịch vụ chạy nền của Facebook"},
     {"pkg": "com.facebook.system", "label": "Meta App Installer", "removal": "Recommended", "desc": "Trình cài đặt nền của Meta"},
-    {"pkg": "com.facebook.appmanager", "label": "Meta App Manager", "removal": "Recommended", "desc": "Trình cập nhật nền của Meta"},
-    {"pkg": "com.samsung.android.bixby.wakeup", "label": "Bixby Voice Wakeup", "removal": "Recommended", "desc": "Đánh thức Bixby bằng giọng nói"}
+    {"pkg": "com.facebook.appmanager", "label": "Meta App Manager", "removal": "Recommended", "desc": "Trình cập nhật nền của Meta"}
   ]
 }

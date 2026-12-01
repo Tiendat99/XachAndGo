@@ -3,6 +3,7 @@ package vn.droidtune.adb.ui
 import vn.droidtune.adb.BuildConfig
 import vn.droidtune.adb.core.AppReleaseInfo
 import vn.droidtune.adb.core.DeviceInfo
+import vn.droidtune.adb.core.DriverTweak
 import vn.droidtune.adb.core.OemDriver
 import vn.droidtune.adb.core.SnapshotEntry
 import java.io.File
@@ -118,9 +119,9 @@ data class MainUiState(
     val isAdbConnected: Boolean = false,
     val adbConnectionPhase: AdbConnectionPhase = if (isAdbConnected) AdbConnectionPhase.CONNECTED else AdbConnectionPhase.DISCONNECTED,
     val hasPairedPreviously: Boolean = false,
+    val bankingApplied: Boolean = false,
     val isBusy: Boolean = false,
     val operationProgress: OperationProgress? = null,
-    val isFloatingBubbleActive: Boolean = false,
     val isNotificationPairingActive: Boolean = false,
     val discoveredPairingPort: Int? = null,
     val discoveredConnectPort: Int? = null,
@@ -134,6 +135,7 @@ data class MainUiState(
     val disabledPackages: Set<String> = emptySet(),
     val frozenPackages: Set<String> = emptySet(),
     val featureStatuses: Map<FeatureId, FeatureStatus> = emptyMap(),
+    val tweakStatuses: Map<String, FeatureStatus> = emptyMap(),
     val activeDnsHost: String = "",
     val activeAnimationScale: String = "",
     val activeError: AppErrorInfo? = null,
@@ -144,9 +146,8 @@ data class MainUiState(
     val logs: List<String> = emptyList()
 ) {
     /**
-     * Core recommended optimizations tracked in the primary % optimization score.
-     * Excludes UNAVAILABLE features (e.g. non-GMS or Global locale) and utility/security actions
-     * like Hide ADB (which intentionally disconnects ADB) so users can reach 100%.
+     * Core optimizations applicable to this exact device & ROM (omits UNAVAILABLE items such as
+     * CN notification fixes on Global phones or vi-VN locale forcing on Global ROMs).
      */
     val coreOptimizeFeatures: List<FeatureId>
         get() = listOf(
@@ -156,14 +157,20 @@ data class MainUiState(
             FeatureId.FORCE_LOCALE_VI
         ).filter { (featureStatuses[it]?.phase ?: ApplyPhase.NOT_APPLIED) != ApplyPhase.UNAVAILABLE }
 
+    val applicableTweaks: List<DriverTweak>
+        get() = (driver?.tweaks ?: emptyList()).filter { device.sdkInt >= it.minSdk }
+
     val coreAppliedCount: Int
         get() = coreOptimizeFeatures.count { featureStatuses[it]?.phase == ApplyPhase.APPLIED }
 
     val coreTotalCount: Int
         get() = coreOptimizeFeatures.size
 
-    val appliedPercent: Int
-        get() = if (coreTotalCount == 0) 0 else ((coreAppliedCount * 100) / coreTotalCount).coerceIn(0, 100)
+    val tweaksAppliedCount: Int
+        get() = applicableTweaks.count { tweakStatuses[it.id]?.phase == ApplyPhase.APPLIED }
+
+    val tweaksTotalCount: Int
+        get() = applicableTweaks.size
 
     val recommendedDebloatCandidatesCount: Int
         get() = driver?.bloatware?.count { entry ->
@@ -183,6 +190,29 @@ data class MainUiState(
             entry.removal.equals("Recommended", ignoreCase = true) &&
                 entry.pkg in disabledPackages
         } ?: 0
+
+    val hasDebloatMilestone: Boolean
+        get() = driver != null &&
+            (!isAdbConnected || installedPackages.isNotEmpty()) &&
+            recommendedDebloatTotalCount > 0
+
+    val isDebloatMilestoneDone: Boolean
+        get() = hasDebloatMilestone &&
+            installedPackages.isNotEmpty() &&
+            recommendedDebloatCandidatesCount == 0
+
+    val totalOptimizationCount: Int
+        get() = coreTotalCount + tweaksTotalCount + (if (hasDebloatMilestone) 1 else 0)
+
+    val appliedOptimizationCount: Int
+        get() = coreAppliedCount + tweaksAppliedCount + (if (isDebloatMilestoneDone) 1 else 0)
+
+    val appliedPercent: Int
+        get() = if (totalOptimizationCount == 0) {
+            0
+        } else {
+            ((appliedOptimizationCount * 100) / totalOptimizationCount).coerceIn(0, 100)
+        }
 
     val debloatRecommendedPercent: Int
         get() = if (recommendedDebloatTotalCount == 0) {

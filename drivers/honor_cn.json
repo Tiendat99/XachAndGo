@@ -2,15 +2,89 @@
   "id": "honor_cn",
   "brand": "HONOR (MagicOS CN)",
   "gmsCapable": true,
+  "needsNotificationFix": true,
   "supportsLocaleForce": true,
   "limitations": [
-    "Cần bật Dịch vụ Google trong Cài đặt và cấp quyền chạy nền thủ công cho ứng dụng nhắn tin."
+    "Cần bật Dịch vụ Google trong Cài đặt và cấp quyền chạy nền cho ứng dụng nhắn tin."
   ],
   "autostartComponent": "com.hihonor.systemmanager/com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
-  "protectedPackages": ["com.hihonor.systemmanager", "com.hihonor.android.launcher"],
+  "protectedPackages": [
+    "com.hihonor.systemmanager",
+    "com.hihonor.android.launcher"
+  ],
+  "tweaks": [
+    {
+      "id": "honor_telemetry_off",
+      "category": "privacy",
+      "titleVi": "Tắt gửi báo cáo lỗi & bảo mật MagicOS",
+      "titleEn": "Disable MagicOS Telemetry Reports",
+      "descVi": "Ngăn tự động gửi báo cáo lỗi ứng dụng và thống kê bảo mật chạy ngầm.",
+      "descEn": "Stops background app crash and security diagnostic report uploads.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "system", "key": "send_security_reports", "value": "0"},
+        {"namespace": "secure", "key": "send_action_app_error", "value": "0"}
+      ]
+    },
+    {
+      "id": "phantom_procs_unlimit",
+      "category": "system",
+      "titleVi": "Chống hệ thống giết tiến trình nền (Android 12+)",
+      "titleEn": "Relax Phantom Process Killer (Android 12+)",
+      "descVi": "Hạn chế MagicOS đóng đột ngột tiến trình con chạy nền.",
+      "descEn": "Disables Android 12+ phantom process restrictions.",
+      "minSdk": 31,
+      "settings": [
+        {"namespace": "global", "key": "settings_enable_monitor_phantom_procs", "value": "false"}
+      ]
+    },
+    {
+      "id": "ble_scan_off",
+      "category": "battery",
+      "titleVi": "Tắt quét Bluetooth nền liên tục",
+      "titleEn": "Disable Always-On BLE Scanning",
+      "descVi": "Ngăn quét thiết bị BLE ngầm khi đã tắt Bluetooth.",
+      "descEn": "Stops background BLE beacon scanning when Bluetooth is off.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "global", "key": "ble_scan_always_enabled", "value": "0"}
+      ]
+    },
+    {
+      "id": "wifi_scan_off",
+      "category": "battery",
+      "titleVi": "Tiết kiệm pin quét Wi-Fi nền",
+      "titleEn": "Throttle Background Wi-Fi Scanning",
+      "descVi": "Tắt quét Wi-Fi khi tắt mạng và giới hạn tần suất quét ngầm.",
+      "descEn": "Disables always-on Wi-Fi scanning and enforces background scan throttling.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "global", "key": "wifi_scan_always_enabled", "value": "0"},
+        {"namespace": "global", "key": "wifi_scan_throttle_enabled", "value": "1"}
+      ]
+    },
+    {
+      "id": "disable_activity_logging",
+      "category": "privacy",
+      "titleVi": "Tắt ghi nhật ký mở ứng dụng",
+      "titleEn": "Disable Activity-Start Telemetry",
+      "descVi": "Giảm ghi log I/O nền mỗi khi chuyển đổi ứng dụng.",
+      "descEn": "Reduces background disk and telemetry overhead on app launches.",
+      "minSdk": 29,
+      "settings": [
+        {"namespace": "global", "key": "activity_starts_logging_enabled", "value": "0"}
+      ]
+    }
+  ],
   "bloatware": [
     {"pkg": "com.hihonor.browser", "label": "HONOR Browser (Nội địa)", "removal": "Recommended", "desc": "Trình duyệt nội địa Trung Quốc"},
     {"pkg": "com.hihonor.appmarket", "label": "HONOR App Market (Nội địa)", "removal": "Recommended", "desc": "Kho ứng dụng nội địa Trung Quốc"},
-    {"pkg": "com.hihonor.wallet", "label": "HONOR Wallet (Nội địa)", "removal": "Recommended", "desc": "Ví điện tử nội địa Trung Quốc"}
+    {"pkg": "com.hihonor.wallet", "label": "HONOR Wallet (Nội địa)", "removal": "Recommended", "desc": "Ví điện tử nội địa Trung Quốc"},
+    {"pkg": "com.hihonor.gameservice", "label": "HONOR Game Service", "removal": "Recommended", "desc": "Dịch vụ trò chơi nội địa"},
+    {"pkg": "com.hihonor.assistant", "label": "YOYO Assistant (Nội địa)", "removal": "Recommended", "desc": "Trợ lý ảo tiếng Trung"},
+    {"pkg": "com.hihonor.himovie", "label": "HONOR Video (Nội địa)", "removal": "Recommended", "desc": "Ứng dụng xem video nội địa"},
+    {"pkg": "com.hihonor.music", "label": "HONOR Music (Nội địa)", "removal": "Recommended", "desc": "Ứng dụng nghe nhạc nội địa"},
+    {"pkg": "com.hihonor.tips", "label": "HONOR Tips", "removal": "Recommended", "desc": "Ứng dụng mẹo sử dụng nội địa"},
+    {"pkg": "com.hihonor.cloud", "label": "HONOR Cloud", "removal": "Advanced", "desc": "Lưu ý: Cần thiết nếu bạn sao lưu qua tài khoản HONOR"}
   ]
 }
