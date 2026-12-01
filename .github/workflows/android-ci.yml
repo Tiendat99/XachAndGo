@@ -10,6 +10,7 @@ on:
 jobs:
   validate-and-build:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     env:
       DROIDTUNE_DRIVER_BASE_URL: ${{ vars.DRIVER_BASE_URL || format('https://raw.githubusercontent.com/{0}/{1}/drivers/', github.repository, github.ref_name) }}
 
