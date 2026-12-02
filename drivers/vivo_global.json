@@ -22,8 +22,16 @@
       "descEn": "Disables personalized ad ID tracking and app crash telemetry.",
       "minSdk": 29,
       "settings": [
-        {"namespace": "global", "key": "personalized_ad_enabled", "value": "0"},
-        {"namespace": "secure", "key": "send_action_app_error", "value": "0"}
+        {
+          "namespace": "global",
+          "key": "personalized_ad_enabled",
+          "value": "0"
+        },
+        {
+          "namespace": "secure",
+          "key": "send_action_app_error",
+          "value": "0"
+        }
       ]
     },
     {
@@ -35,8 +43,16 @@
       "descEn": "Tightens long-press and multi-press recognition delay to 250ms.",
       "minSdk": 29,
       "settings": [
-        {"namespace": "secure", "key": "long_press_timeout", "value": "250"},
-        {"namespace": "secure", "key": "multi_press_timeout", "value": "250"}
+        {
+          "namespace": "secure",
+          "key": "long_press_timeout",
+          "value": "250"
+        },
+        {
+          "namespace": "secure",
+          "key": "multi_press_timeout",
+          "value": "250"
+        }
       ]
     },
     {
@@ -48,7 +64,11 @@
       "descEn": "Freezes cached background apps in Linux cgroup v2 to cut idle CPU drain.",
       "minSdk": 30,
       "settings": [
-        {"namespace": "global", "key": "cached_apps_freezer", "value": "enabled"}
+        {
+          "namespace": "global",
+          "key": "cached_apps_freezer",
+          "value": "enabled"
+        }
       ]
     },
     {
@@ -60,8 +80,16 @@
       "descEn": "Ensures Android Adaptive Battery and App Standby buckets are active.",
       "minSdk": 29,
       "settings": [
-        {"namespace": "global", "key": "adaptive_battery_management_enabled", "value": "1"},
-        {"namespace": "global", "key": "app_standby_enabled", "value": "1"}
+        {
+          "namespace": "global",
+          "key": "adaptive_battery_management_enabled",
+          "value": "1"
+        },
+        {
+          "namespace": "global",
+          "key": "app_standby_enabled",
+          "value": "1"
+        }
       ]
     },
     {
@@ -73,7 +101,11 @@
       "descEn": "Stops background BLE beacon scanning when Bluetooth is off.",
       "minSdk": 29,
       "settings": [
-        {"namespace": "global", "key": "ble_scan_always_enabled", "value": "0"}
+        {
+          "namespace": "global",
+          "key": "ble_scan_always_enabled",
+          "value": "0"
+        }
       ]
     },
     {
@@ -85,21 +117,113 @@
       "descEn": "Disables always-on Wi-Fi scanning and enforces background scan throttling.",
       "minSdk": 29,
       "settings": [
-        {"namespace": "global", "key": "wifi_scan_always_enabled", "value": "0"},
-        {"namespace": "global", "key": "wifi_scan_throttle_enabled", "value": "1"}
+        {
+          "namespace": "global",
+          "key": "wifi_scan_always_enabled",
+          "value": "0"
+        },
+        {
+          "namespace": "global",
+          "key": "wifi_scan_throttle_enabled",
+          "value": "1"
+        }
+      ]
+    },
+    {
+      "id": "disable_window_blurs",
+      "category": "display",
+      "titleVi": "Tắt làm mờ cửa sổ GPU (Android 12+)",
+      "titleEn": "Disable GPU Window Blurs (Android 12+)",
+      "descVi": "Giảm tải GPU khi kéo thanh thông báo và đa nhiệm giúp máy mượt và mát hơn.",
+      "descEn": "Replaces heavy real-time Gaussian window blurs to boost UI fluidity and battery.",
+      "minSdk": 31,
+      "recommendedDefault": true,
+      "settings": [
+        {
+          "namespace": "global",
+          "key": "disable_window_blurs",
+          "value": "1"
+        }
+      ]
+    },
+    {
+      "id": "phantom_procs_unlimit",
+      "category": "system",
+      "titleVi": "Chống hệ thống giết tiến trình nền (Android 12+)",
+      "titleEn": "Relax Phantom Process Killer (Android 12+)",
+      "descVi": "Giảm tình trạng Android 12+ tự đóng tiến trình con khi chạy đa nhiệm nặng.",
+      "descEn": "Disables aggressive Android 12+ phantom child-process termination.",
+      "minSdk": 31,
+      "recommendedDefault": true,
+      "settings": [
+        {
+          "namespace": "global",
+          "key": "settings_enable_monitor_phantom_procs",
+          "value": "false"
+        }
       ]
     }
   ],
   "bloatware": [
-    {"pkg": "com.vivo.browser", "label": "vivo Browser", "removal": "Recommended", "desc": "Trình duyệt mặc định của vivo"},
-    {"pkg": "com.bbk.appstore", "label": "V-Appstore", "removal": "Recommended", "desc": "Kho ứng dụng phụ của vivo"},
-    {"pkg": "com.vivo.game", "label": "vivo Game Center", "removal": "Recommended", "desc": "Trung tâm trò chơi cài sẵn"},
-    {"pkg": "com.vivo.assistant", "label": "Jovi Assistant", "removal": "Recommended", "desc": "Trợ lý ảo cài sẵn"},
-    {"pkg": "com.vivo.ad", "label": "vivo Ad Service", "removal": "Recommended", "desc": "Dịch vụ quảng cáo hệ thống"},
-    {"pkg": "com.vivo.nps", "label": "vivo NPS Telemetry", "removal": "Recommended", "desc": "Dịch vụ khảo sát & thu thập trải nghiệm"},
-    {"pkg": "com.android.bbklog", "label": "BBK System Logger", "removal": "Recommended", "desc": "Tiến trình ghi nhật ký hệ thống nền"},
-    {"pkg": "com.facebook.services", "label": "Meta Services", "removal": "Recommended", "desc": "Dịch vụ chạy nền của Meta"},
-    {"pkg": "com.facebook.system", "label": "Meta App Installer", "removal": "Recommended", "desc": "Trình cài đặt nền của Meta"},
-    {"pkg": "com.facebook.appmanager", "label": "Meta App Manager", "removal": "Recommended", "desc": "Trình cập nhật nền của Meta"}
+    {
+      "pkg": "com.vivo.browser",
+      "label": "vivo Browser",
+      "removal": "Recommended",
+      "desc": "Trình duyệt mặc định của vivo"
+    },
+    {
+      "pkg": "com.bbk.appstore",
+      "label": "V-Appstore",
+      "removal": "Recommended",
+      "desc": "Kho ứng dụng phụ của vivo"
+    },
+    {
+      "pkg": "com.vivo.game",
+      "label": "vivo Game Center",
+      "removal": "Recommended",
+      "desc": "Trung tâm trò chơi cài sẵn"
+    },
+    {
+      "pkg": "com.vivo.assistant",
+      "label": "Jovi Assistant",
+      "removal": "Recommended",
+      "desc": "Trợ lý ảo cài sẵn"
+    },
+    {
+      "pkg": "com.vivo.ad",
+      "label": "vivo Ad Service",
+      "removal": "Recommended",
+      "desc": "Dịch vụ quảng cáo hệ thống"
+    },
+    {
+      "pkg": "com.vivo.nps",
+      "label": "vivo NPS Telemetry",
+      "removal": "Recommended",
+      "desc": "Dịch vụ khảo sát & thu thập trải nghiệm"
+    },
+    {
+      "pkg": "com.android.bbklog",
+      "label": "BBK System Logger",
+      "removal": "Recommended",
+      "desc": "Tiến trình ghi nhật ký hệ thống nền"
+    },
+    {
+      "pkg": "com.facebook.services",
+      "label": "Meta Services",
+      "removal": "Recommended",
+      "desc": "Dịch vụ chạy nền của Meta"
+    },
+    {
+      "pkg": "com.facebook.system",
+      "label": "Meta App Installer",
+      "removal": "Recommended",
+      "desc": "Trình cài đặt nền của Meta"
+    },
+    {
+      "pkg": "com.facebook.appmanager",
+      "label": "Meta App Manager",
+      "removal": "Recommended",
+      "desc": "Trình cập nhật nền của Meta"
+    }
   ]
 }

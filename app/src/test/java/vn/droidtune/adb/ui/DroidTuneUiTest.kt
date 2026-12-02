@@ -22,22 +22,26 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import vn.droidtune.adb.DroidTuneApp
 import vn.droidtune.adb.adb.ShellResult
+import vn.droidtune.adb.adb.WirelessPairingBridge
 import vn.droidtune.adb.core.ApkDownloadResult
 import vn.droidtune.adb.core.AppReleaseInfo
 import vn.droidtune.adb.core.DriverLoadResult
+import vn.droidtune.adb.core.OemDriver
+import vn.droidtune.adb.core.OemDriverRepository
 import vn.droidtune.adb.core.RomRegion
 import vn.droidtune.adb.core.SnapshotManager
 import vn.droidtune.adb.core.UpdateCheckResult
-import vn.droidtune.adb.adb.WirelessPairingBridge
 import vn.droidtune.adb.testutil.FakeAdbShellGateway
 import vn.droidtune.adb.testutil.FakeDriverRepository
 import vn.droidtune.adb.testutil.FakeUpdateRepository
 import vn.droidtune.adb.testutil.TestFixtures
 import vn.droidtune.adb.ui.theme.XachAndGoTheme
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], qualifiers = "w411dp-h891dp")
 class DroidTuneUiTest {
 
     @get:Rule
@@ -54,12 +58,15 @@ class DroidTuneUiTest {
     private fun createVm(
         isTablet: Boolean = false,
         firstApiLevel: Int = 34,
+        sdkInt: Int = 34,
         isConnected: Boolean = true,
         supportsLocaleForce: Boolean = true,
         hasGms: Boolean = true,
         adbGateway: FakeAdbShellGateway? = null,
+        driverRepo: OemDriverRepository? = null,
         updateRepo: FakeUpdateRepository = FakeUpdateRepository(),
-        autoCheckUpdates: Boolean = false
+        autoCheckUpdates: Boolean = false,
+        autoLoadDriver: Boolean = true
     ): MainViewModel {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val adb = adbGateway ?: FakeAdbShellGateway(isSessionConnected = isConnected)
@@ -71,6 +78,7 @@ class DroidTuneUiTest {
         val device = TestFixtures.device(
             manufacturer = if (supportsLocaleForce) "Xiaomi" else "samsung",
             model = if (supportsLocaleForce) "23127PN0CC" else "SM-S928B",
+            sdkInt = sdkInt,
             firstApiLevel = firstApiLevel,
             isTablet = isTablet,
             hasGms = hasGms,
@@ -79,36 +87,56 @@ class DroidTuneUiTest {
         return MainViewModel(
             application = app,
             adb = adb,
-            driverLoader = FakeDriverRepository(DriverLoadResult.Success(driver)),
+            driverLoader = driverRepo ?: FakeDriverRepository(DriverLoadResult.Success(driver)),
             snapshotManager = SnapshotManager(app),
             initialDevice = device,
-            autoLoadDriver = true,
+            autoLoadDriver = autoLoadDriver,
             updateChecker = updateRepo,
             autoCheckUpdates = autoCheckUpdates
         )
     }
 
     @Test
-    fun `minimalist dashboard shows clean topbar, hero percent, 3-step flow, and no bubble UI`() {
-        val vm = createVm(isConnected = true)
+    fun `phone NavigationBar and tablet NavigationRail adapt cleanly across all 4 tabs`() {
+        val phoneVm = createVm(isTablet = false, isConnected = true)
         composeRule.setContent {
-            XachAndGoTheme { DroidTuneApp(vm = vm) }
+            XachAndGoTheme { DroidTuneApp(vm = phoneVm) }
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("topbar_title").assertIsDisplayed()
-        composeRule.onNodeWithTag("adb_status_pill").assertIsDisplayed()
-        composeRule.onNodeWithText("ADB: Bật").assertIsDisplayed()
-        composeRule.onNodeWithTag("btn_settings").assertIsDisplayed()
-        composeRule.onNodeWithTag("optimize_summary_card").assertIsDisplayed()
-        composeRule.onNodeWithTag("optimize_percent_badge").assertIsDisplayed()
-        composeRule.onNodeWithTag("flow_card").assertIsDisplayed()
-        composeRule.onNodeWithTag("btn_apply_all").assertIsDisplayed()
-        composeRule.onNodeWithTag("btn_hide_adb").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("phone_nav_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("tablet_nav_rail").assertDoesNotExist()
+        composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
 
-        // No floating bubble or bottom navigation clutter
-        composeRule.onNodeWithTag("btn_floating_bubble").assertDoesNotExist()
+        composeRule.onNodeWithTag("nav_tab_TWEAKS").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tweaks_screen").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("nav_tab_APPS").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("apps_screen").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("nav_tab_SETTINGS").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_screen").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w840dp-h900dp")
+    fun `tablet layout shows NavigationRail and hides phone NavigationBar`() {
+        val tabletVm = createVm(isTablet = true, isConnected = true)
+        composeRule.setContent {
+            XachAndGoTheme { DroidTuneApp(vm = tabletVm) }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("tablet_nav_rail").assertIsDisplayed()
         composeRule.onNodeWithTag("phone_nav_bar").assertDoesNotExist()
+        composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("nav_tab_TWEAKS").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tweaks_screen").assertIsDisplayed()
     }
 
     @Test
@@ -119,42 +147,51 @@ class DroidTuneUiTest {
         }
         composeRule.waitForIdle()
 
-        // Notification fix & locale force must NOT appear on Global checklist or Settings Tweaks
+        // Expand checklist preview on Home
+        composeRule.onNodeWithTag("btn_toggle_home_checklist").performScrollTo().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("checklist_feature_NOTIFICATIONS").assertDoesNotExist()
         composeRule.onNodeWithTag("checklist_feature_FORCE_LOCALE_VI").assertDoesNotExist()
         composeRule.onNodeWithTag("checklist_feature_PRIVATE_DNS").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("checklist_tweak_ble_scan_off").performScrollTo().assertIsDisplayed()
 
-        composeRule.onNodeWithTag("btn_settings").performClick()
+        // Switch to Tweaks tab -> verify notification & locale cards do not exist
+        composeRule.onNodeWithTag("nav_tab_TWEAKS").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_tweaks_list").assertIsDisplayed()
         composeRule.onNodeWithTag("btn_fix_notifications").assertDoesNotExist()
         composeRule.onNodeWithTag("btn_force_locale").assertDoesNotExist()
     }
 
     @Test
-    fun `CN ROM shows notification fix and force locale and language switches cleanly`() {
+    fun `CN ROM shows notification chips, force locale, and language switches cleanly`() {
         val cnVm = createVm(isConnected = true, supportsLocaleForce = true)
         composeRule.setContent {
             XachAndGoTheme { DroidTuneApp(vm = cnVm) }
         }
         composeRule.waitForIdle()
 
+        composeRule.onNodeWithTag("btn_toggle_home_checklist").performScrollTo().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("checklist_feature_NOTIFICATIONS").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("checklist_feature_FORCE_LOCALE_VI").performScrollTo().assertIsDisplayed()
 
-        // Open Settings -> App tab -> switch to English
-        composeRule.onNodeWithTag("btn_settings").performClick()
+        // Verify smart messaging picker chip exists on Tweaks tab
+        composeRule.onNodeWithTag("nav_tab_TWEAKS").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_tab_2").performClick()
+        composeRule.onNodeWithTag("tweaks_list").performScrollToNode(hasTestTag("notif_chip_com.zing.zalo"))
+        composeRule.onNodeWithTag("notif_chip_com.zing.zalo").assertIsDisplayed()
+
+        // Switch to Settings tab -> toggle language to English
+        composeRule.onNodeWithTag("nav_tab_SETTINGS").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("btn_lang_toggle").performScrollTo().performClick()
+        composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("btn_lang_toggle"))
+        composeRule.onNodeWithTag("btn_lang_toggle").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("ADB: On").assertIsDisplayed()
 
-        composeRule.onNodeWithTag("btn_close_settings").performClick()
+        composeRule.onNodeWithTag("nav_tab_TWEAKS").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Notification Delay Fix").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Notification Delay Fix").assertIsDisplayed()
     }
 
     @Test
@@ -171,7 +208,7 @@ class DroidTuneUiTest {
     }
 
     @Test
-    fun `full 3-step flow connects, optimizes to 100 percent, and closes ADB cleanly`() {
+    fun `full 3-step Home flow connects, switches preset, optimizes to 100 percent, and closes ADB`() {
         var dnsApplied = false
         var animApplied = false
         var bleApplied = false
@@ -198,6 +235,7 @@ class DroidTuneUiTest {
                 cmd.startsWith("settings get global animator_duration_scale") -> ShellResult(0, if (animApplied) "0.5" else "1.0")
                 cmd == "settings get global ble_scan_always_enabled" -> ShellResult(0, if (bleApplied) "0" else "1")
                 cmd.contains("ble_scan_always_enabled 0") -> { bleApplied = true; ShellResult(0, "") }
+                cmd == "dumpsys battery" -> ShellResult(0, "level: 88\ntemperature: 330")
                 else -> ShellResult(0, "")
             }
         }
@@ -209,58 +247,220 @@ class DroidTuneUiTest {
         }
         composeRule.waitForIdle()
 
+        composeRule.onNodeWithTag("diagnostics_chips_row").assertIsDisplayed()
         composeRule.onNodeWithTag("optimize_percent_badge").assertTextEquals("0%")
+        composeRule.onNodeWithTag("preset_chip_RECOMMENDED").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("btn_apply_all").performScrollTo().performClick()
-        composeRule.waitForIdle()
+        awaitCondition { vm.uiState.value.appliedPercent == 100 }
 
         composeRule.onNodeWithTag("optimize_percent_badge").assertTextEquals("100%")
-        composeRule.onNodeWithTag("btn_apply_all").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("btn_apply_all").performScrollTo()
         composeRule.onNodeWithText("Đã tối ưu 100%").assertIsDisplayed()
 
         // Step 3: Auto-close ADB to finish
         composeRule.onNodeWithTag("btn_hide_adb").performScrollTo().performClick()
+        awaitCondition { !vm.uiState.value.isAdbConnected && vm.uiState.value.bankingApplied }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("finish_done_banner").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("ADB: Tắt").assertIsDisplayed()
     }
 
+    private fun awaitCondition(timeoutMs: Long = 2500L, predicate: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline && !predicate()) {
+            Thread.sleep(10)
+        }
+        composeRule.waitForIdle()
+        assert(predicate())
+    }
+
     @Test
-    fun `settings debloat locks Advanced tier and rollback restores snapshots and opens GitHub bug dialog`() {
-        val cnVm = createVm(isConnected = true, supportsLocaleForce = true)
+    @Config(sdk = [35], qualifiers = "w320dp-h560dp-night", fontScale = 1.3f)
+    fun `non-blocking message invariant keeps main dashboard visible even with 30-line error on narrow high-font screen`() {
+        val manyErrors = (1..30).joinToString("\n") { "Step $it failed: SecurityException denied WRITE_SECURE_SETTINGS" }
+        val adb = object : FakeAdbShellGateway(isSessionConnected = true) {
+            override suspend fun execBatch(commands: List<String>): ShellResult =
+                ShellResult(-1, "", manyErrors)
+        }
+        val vm = createVm(isConnected = true, supportsLocaleForce = false, adbGateway = adb)
+        composeRule.setContent {
+            XachAndGoTheme(darkTheme = true) { DroidTuneApp(vm = vm) }
+        }
+        composeRule.waitForIdle()
+
+        vm.applyAllRecommended(emptyList())
+        val deadline = System.currentTimeMillis() + 2500L
+        while (System.currentTimeMillis() < deadline && vm.uiState.value.activeError == null) {
+            Thread.sleep(10)
+        }
+        composeRule.waitForIdle()
+
+        // Error banner is visible AND compact, while Hero Card + Apply All button stay completely usable on tiny screen!
+        composeRule.onNodeWithTag("error_banner").assertIsDisplayed()
+        composeRule.onNodeWithTag("optimize_summary_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("btn_apply_all").performScrollTo().assertIsDisplayed()
+
+        // Quick-fix and View Details dialog work cleanly
+        composeRule.onNodeWithTag("btn_error_quick_fix").assertIsDisplayed()
+        composeRule.onNodeWithTag("btn_error_details").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("error_details_dialog").assertIsDisplayed()
+    }
+
+    @Test
+    fun `loading progress banner shows clear determinate percent for driver load, batch optimize, and rollbackAll`() {
+        val driverGate = CountDownLatch(1)
+        val slowDriverRepo = object : OemDriverRepository {
+            override suspend fun loadForDevice(device: vn.droidtune.adb.core.DeviceInfo, baseUrl: String): DriverLoadResult {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    driverGate.await(5, TimeUnit.SECONDS)
+                }
+                return DriverLoadResult.Success(TestFixtures.samsungGlobalDriver())
+            }
+        }
+        val execGate = CountDownLatch(1)
+        val adb = object : FakeAdbShellGateway(isSessionConnected = true) {
+            override suspend fun execBatch(commands: List<String>): ShellResult {
+                if (commands.any { it.contains("private_dns_specifier") || it.contains("ble_scan_always_enabled") }) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        execGate.await(5, TimeUnit.SECONDS)
+                    }
+                }
+                return super.execBatch(commands)
+            }
+        }
+
+        val vm = createVm(
+            isConnected = true,
+            supportsLocaleForce = false,
+            adbGateway = adb,
+            driverRepo = slowDriverRepo,
+            autoLoadDriver = false
+        )
+        composeRule.setContent {
+            XachAndGoTheme { DroidTuneApp(vm = vm) }
+        }
+        composeRule.waitForIdle()
+
+        // 1. Driver loading shows determinate progress bar & top progress bar
+        vm.loadDriver()
+        val drvDeadline = System.currentTimeMillis() + 2000L
+        while (System.currentTimeMillis() < drvDeadline && vm.uiState.value.operationProgress == null) {
+            Thread.sleep(10)
+        }
+        composeRule.onNodeWithTag("loading_progress_banner").assertIsDisplayed()
+        composeRule.onNodeWithTag("loading_progress_percent").assertIsDisplayed()
+        composeRule.onNodeWithTag("global_top_progress").assertIsDisplayed()
+        driverGate.countDown()
+
+        val drvEnd = System.currentTimeMillis() + 2500L
+        while (System.currentTimeMillis() < drvEnd && vm.uiState.value.driver == null) {
+            Thread.sleep(10)
+        }
+        composeRule.waitForIdle()
+
+        // 2. Batch optimize shows determinate progress banner & %
+        composeRule.onNodeWithTag("btn_apply_all").performScrollTo().performClick()
+        val opStart = System.currentTimeMillis() + 2000L
+        while (System.currentTimeMillis() < opStart && vm.uiState.value.operationProgress == null) {
+            Thread.sleep(10)
+        }
+        composeRule.onNodeWithTag("loading_progress_banner").assertIsDisplayed()
+        composeRule.onNodeWithTag("loading_progress_percent").assertIsDisplayed()
+        execGate.countDown()
+
+        val opEnd = System.currentTimeMillis() + 3000L
+        while (System.currentTimeMillis() < opEnd && vm.uiState.value.operationProgress != null) {
+            Thread.sleep(10)
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("loading_progress_banner").assertDoesNotExist()
+    }
+
+    @Test
+    fun `Tweaks screen filters categories, searches, and applies refresh rate, blur, and cache trim`() {
+        val vm = createVm(isConnected = true, supportsLocaleForce = true, sdkInt = 34)
+        composeRule.setContent {
+            XachAndGoTheme { DroidTuneApp(vm = vm) }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("nav_tab_TWEAKS").performClick()
+        composeRule.waitForIdle()
+
+        // Filter Display & Smooth category -> verify Refresh Rate, Window Blurs, Animation Scale
+        composeRule.onNodeWithTag("tweak_cat_DISPLAY_SMOOTH").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tweaks_list").performScrollToNode(hasTestTag("btn_hz_120"))
+        composeRule.onNodeWithTag("btn_hz_120").performClick()
+        awaitCondition { vm.uiState.value.featureStatuses[FeatureId.REFRESH_RATE]?.phase == ApplyPhase.APPLIED }
+
+        composeRule.onNodeWithTag("tweaks_list").performScrollToNode(hasTestTag("btn_blur_disable"))
+        composeRule.onNodeWithTag("btn_blur_disable").performClick()
+        awaitCondition { vm.uiState.value.featureStatuses[FeatureId.DISABLE_WINDOW_BLURS]?.phase == ApplyPhase.APPLIED }
+
+        // Filter Battery & Background -> Trim Caches
+        composeRule.onNodeWithTag("tweak_cat_BATTERY_BACKGROUND").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tweaks_list").performScrollToNode(hasTestTag("btn_trim_caches"))
+        composeRule.onNodeWithTag("btn_trim_caches").performClick()
+        awaitCondition { vm.uiState.value.featureStatuses[FeatureId.TRIM_CACHES]?.phase == ApplyPhase.APPLIED }
+    }
+
+    @Test
+    fun `Apps screen locks Advanced debloat, freezes, restricts installed third-party apps, and Settings restores all`() {
+        val adb = FakeAdbShellGateway(isSessionConnected = true)
+        adb.handler = { cmd ->
+            when {
+                cmd == "pm list packages" -> ShellResult(0, "package:com.miui.analytics\npackage:com.xiaomi.joyose\npackage:com.shopee.vn")
+                cmd == "pm list packages -e" -> ShellResult(0, "package:com.miui.analytics\npackage:com.xiaomi.joyose\npackage:com.shopee.vn")
+                cmd == "pm list packages -d" -> ShellResult(0, "")
+                cmd == "pm list packages -3" -> ShellResult(0, "package:com.shopee.vn")
+                else -> ShellResult(0, "")
+            }
+        }
+        val cnVm = createVm(isConnected = true, supportsLocaleForce = true, adbGateway = adb)
+        cnVm.refreshDeviceStatus()
+
         composeRule.setContent {
             XachAndGoTheme { DroidTuneApp(vm = cnVm) }
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("btn_settings").performClick()
+        composeRule.onNodeWithTag("nav_tab_APPS").performClick()
         composeRule.waitForIdle()
 
+        // Recommended tab shows analytics enabled
         composeRule.onNodeWithTag("settings_tweaks_list").performScrollToNode(hasTestTag("btn_debloat_com.miui.analytics"))
         composeRule.onNodeWithTag("btn_debloat_com.miui.analytics").assertIsEnabled()
+
+        // All driver tab locks Joyose disable, allows Freeze
+        composeRule.onNodeWithTag("filter_chip_all").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_tweaks_list").performScrollToNode(hasTestTag("btn_debloat_com.xiaomi.joyose"))
         composeRule.onNodeWithTag("btn_debloat_com.xiaomi.joyose").assertIsNotEnabled()
-        composeRule.onNodeWithText("Khóa").assertIsDisplayed()
-
-        // Freeze Joyose -> filter Frozen
-        composeRule.onNodeWithTag("settings_tweaks_list").performScrollToNode(hasTestTag("btn_freeze_com.xiaomi.joyose"))
         composeRule.onNodeWithTag("btn_freeze_com.xiaomi.joyose").performClick()
-        composeRule.waitForIdle()
+        awaitCondition { "com.xiaomi.joyose" in cnVm.uiState.value.frozenPackages }
 
-        composeRule.onNodeWithTag("settings_tweaks_list").performScrollToNode(hasTestTag("filter_chip_frozen"))
-        composeRule.onNodeWithTag("filter_chip_frozen").performClick()
+        // All Installed tab lets user restrict third-party Shopee background
+        composeRule.onNodeWithTag("filter_chip_installed").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_tweaks_list").performScrollToNode(hasTestTag("btn_freeze_com.xiaomi.joyose"))
-        composeRule.onNodeWithTag("btn_freeze_com.xiaomi.joyose").assertTextEquals("Đã đóng băng")
+        composeRule.onNodeWithTag("settings_tweaks_list").performScrollToNode(hasTestTag("btn_restrict_com.shopee.vn"))
+        composeRule.onNodeWithTag("btn_restrict_com.shopee.vn").performClick()
+        awaitCondition { "com.shopee.vn" in cnVm.uiState.value.restrictedPackages }
 
-        // Switch to Rollback tab -> restore + verify bug report dialog
-        composeRule.onNodeWithTag("settings_tab_1").performClick()
+        // Settings & Restore tab -> 1-Tap Rollback All restores everything + test BugReportDialog
+        composeRule.onNodeWithTag("nav_tab_SETTINGS").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("rollback_list").performScrollToNode(hasTestTag("btn_rollback_com.xiaomi.joyose"))
-        composeRule.onNodeWithTag("btn_rollback_com.xiaomi.joyose").performClick()
-        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("btn_rollback_all").assertIsDisplayed().performClick()
+        awaitCondition { cnVm.uiState.value.snapshots.isEmpty() }
         composeRule.onNodeWithTag("rollback_empty").assertIsDisplayed()
 
-        composeRule.onNodeWithTag("rollback_list").performScrollToNode(hasTestTag("btn_report_github"))
+        // Expand Advanced Diagnostics -> open BugReportDialog
+        composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("btn_toggle_advanced_diag"))
+        composeRule.onNodeWithTag("btn_toggle_advanced_diag").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("btn_report_github"))
         composeRule.onNodeWithTag("btn_report_github").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("bug_report_dialog").assertIsDisplayed()
@@ -297,7 +497,6 @@ class DroidTuneUiTest {
         assert(startedCount == 1)
         composeRule.onNodeWithTag("notif_pair_active_badge").performScrollTo().assertIsDisplayed()
 
-        // Toggle manual pairing input -> invalid input shows error banner
         composeRule.onNodeWithTag("btn_toggle_manual_pair").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("pair_port_input").performScrollTo().performTextInput("0")
@@ -311,21 +510,21 @@ class DroidTuneUiTest {
     }
 
     @Test
-    fun `update banner shows available release and transitions to ready-to-install after download`() {
+    fun `update banner shows available release and Settings download card shows progress bar`() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val apkFile = File(app.cacheDir, "ready.apk").apply { writeText("apk") }
         val release = AppReleaseInfo(
             versionTag = "v1.5.0",
             versionName = "1.5.0",
             title = "v1.5.0",
-            releaseNotes = "Bug fixes",
+            releaseNotes = "UX improvements",
             htmlUrl = "https://github.com/Tiendat99/XachAndGo/releases/tag/v1.5.0",
             apkDownloadUrl = "https://github.com/Tiendat99/XachAndGo/releases/download/v1.5.0/XachAndGo.apk",
             apkFileName = "XachAndGo.apk",
             apkSizeBytes = 5_000_000L
         )
         val updater = FakeUpdateRepository(
-            checkResult = UpdateCheckResult.UpdateAvailable("1.1.0", release),
+            checkResult = UpdateCheckResult.UpdateAvailable("1.4.0", release),
             downloadResult = ApkDownloadResult.Success(apkFile, sha256Verified = true, sha256Hex = "abc")
         )
         val vm = createVm(isConnected = false, updateRepo = updater, autoCheckUpdates = true)
@@ -337,70 +536,7 @@ class DroidTuneUiTest {
 
         composeRule.onNodeWithTag("update_banner").assertIsDisplayed()
         composeRule.onNodeWithTag("btn_update_download").performClick()
-        composeRule.waitForIdle()
+        awaitCondition { vm.uiState.value.updateState is UpdateUiState.ReadyToInstall }
         composeRule.onNodeWithTag("btn_update_install").assertIsDisplayed()
-    }
-
-    @Test
-    @Config(qualifiers = "w320dp-h560dp-night", fontScale = 1.3f)
-    fun `compact narrow screen in dark theme and 1_3x font scale renders cleanly without clipping`() {
-        val vm = createVm(isConnected = false, supportsLocaleForce = true)
-        composeRule.setContent {
-            XachAndGoTheme(darkTheme = true) { DroidTuneApp(vm = vm) }
-        }
-        composeRule.waitForIdle()
-
-        composeRule.onNodeWithTag("topbar_title").assertIsDisplayed()
-        composeRule.onNodeWithTag("adb_status_pill").assertIsDisplayed()
-        composeRule.onNodeWithTag("btn_settings").assertIsDisplayed()
-        composeRule.onNodeWithTag("optimize_summary_card").assertIsDisplayed()
-        composeRule.onNodeWithTag("btn_quick_pair_notification").performScrollTo().assertIsDisplayed()
-
-        composeRule.onNodeWithTag("btn_settings").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_tab_2").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("driver_url_input").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("btn_theme_toggle").performScrollTo().performClick()
-        composeRule.waitForIdle()
-        assert(vm.uiState.value.themeMode == ThemeMode.LIGHT)
-    }
-
-    @Test
-    fun `loading progress banner shows clear percent during batch optimize`() {
-        val gate = java.util.concurrent.CountDownLatch(1)
-        val adb = object : FakeAdbShellGateway(isSessionConnected = true) {
-            override suspend fun execBatch(commands: List<String>): ShellResult {
-                if (commands.any { it.contains("private_dns_specifier") }) {
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        gate.await(5, java.util.concurrent.TimeUnit.SECONDS)
-                    }
-                }
-                return super.execBatch(commands)
-            }
-        }
-
-        val vm = createVm(isConnected = true, supportsLocaleForce = false, adbGateway = adb)
-        composeRule.setContent {
-            XachAndGoTheme { DroidTuneApp(vm = vm) }
-        }
-        composeRule.waitForIdle()
-
-        composeRule.onNodeWithTag("btn_apply_all").performScrollTo().performClick()
-
-        val deadline = System.currentTimeMillis() + 2000L
-        while (System.currentTimeMillis() < deadline && vm.uiState.value.operationProgress == null) {
-            Thread.sleep(10)
-        }
-        composeRule.onNodeWithTag("loading_progress_banner").assertIsDisplayed()
-        composeRule.onNodeWithTag("loading_progress_percent").assertIsDisplayed()
-
-        gate.countDown()
-        val endDeadline = System.currentTimeMillis() + 3000L
-        while (System.currentTimeMillis() < endDeadline && vm.uiState.value.operationProgress != null) {
-            Thread.sleep(10)
-        }
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("loading_progress_banner").assertDoesNotExist()
     }
 }

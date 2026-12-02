@@ -24,8 +24,16 @@
       "descEn": "Disables system ad personalization and diagnostic log uploads.",
       "minSdk": 29,
       "settings": [
-        {"namespace": "global", "key": "personalized_ad_enabled", "value": "0"},
-        {"namespace": "secure", "key": "upload_log_pref", "value": "0"}
+        {
+          "namespace": "global",
+          "key": "personalized_ad_enabled",
+          "value": "0"
+        },
+        {
+          "namespace": "secure",
+          "key": "upload_log_pref",
+          "value": "0"
+        }
       ]
     },
     {
@@ -37,7 +45,11 @@
       "descEn": "Enables Xiaomi's hidden Speed Mode profile for snappier UI responsiveness.",
       "minSdk": 29,
       "settings": [
-        {"namespace": "secure", "key": "speed_mode_enable", "value": "1"}
+        {
+          "namespace": "secure",
+          "key": "speed_mode_enable",
+          "value": "1"
+        }
       ]
     },
     {
@@ -49,7 +61,11 @@
       "descEn": "Disables aggressive Android 12+ phantom child-process termination.",
       "minSdk": 31,
       "settings": [
-        {"namespace": "global", "key": "settings_enable_monitor_phantom_procs", "value": "false"}
+        {
+          "namespace": "global",
+          "key": "settings_enable_monitor_phantom_procs",
+          "value": "false"
+        }
       ]
     },
     {
@@ -61,7 +77,11 @@
       "descEn": "Stops background BLE beacon scanning when Bluetooth is off.",
       "minSdk": 29,
       "settings": [
-        {"namespace": "global", "key": "ble_scan_always_enabled", "value": "0"}
+        {
+          "namespace": "global",
+          "key": "ble_scan_always_enabled",
+          "value": "0"
+        }
       ]
     },
     {
@@ -73,8 +93,16 @@
       "descEn": "Disables always-on Wi-Fi scanning and enforces background scan throttling.",
       "minSdk": 29,
       "settings": [
-        {"namespace": "global", "key": "wifi_scan_always_enabled", "value": "0"},
-        {"namespace": "global", "key": "wifi_scan_throttle_enabled", "value": "1"}
+        {
+          "namespace": "global",
+          "key": "wifi_scan_always_enabled",
+          "value": "0"
+        },
+        {
+          "namespace": "global",
+          "key": "wifi_scan_throttle_enabled",
+          "value": "1"
+        }
       ]
     },
     {
@@ -86,25 +114,199 @@
       "descEn": "Reduces background disk and telemetry overhead on app launches.",
       "minSdk": 29,
       "settings": [
-        {"namespace": "global", "key": "activity_starts_logging_enabled", "value": "0"}
+        {
+          "namespace": "global",
+          "key": "activity_starts_logging_enabled",
+          "value": "0"
+        }
+      ]
+    },
+    {
+      "id": "disable_window_blurs",
+      "category": "display",
+      "titleVi": "Tắt làm mờ cửa sổ GPU (Android 12+)",
+      "titleEn": "Disable GPU Window Blurs (Android 12+)",
+      "descVi": "Giảm tải GPU khi kéo thanh thông báo và đa nhiệm giúp máy mượt và mát hơn.",
+      "descEn": "Replaces heavy real-time Gaussian window blurs to boost UI fluidity and battery.",
+      "minSdk": 31,
+      "recommendedDefault": true,
+      "settings": [
+        {
+          "namespace": "global",
+          "key": "disable_window_blurs",
+          "value": "1"
+        }
+      ]
+    },
+    {
+      "id": "cached_apps_freezer",
+      "category": "battery",
+      "titleVi": "Đóng băng ứng dụng nền (Cgroup Freezer)",
+      "titleEn": "Enable Cached Apps Freezer",
+      "descVi": "Đưa ứng dụng tạm nghỉ vào trạng thái 0% CPU để kéo dài pin chờ.",
+      "descEn": "Freezes cached background apps in Linux cgroup v2 to cut idle CPU drain.",
+      "minSdk": 30,
+      "recommendedDefault": true,
+      "settings": [
+        {
+          "namespace": "global",
+          "key": "cached_apps_freezer",
+          "value": "enabled"
+        }
+      ]
+    },
+    {
+      "id": "adaptive_battery_on",
+      "category": "battery",
+      "titleVi": "Bật Pin thích ứng & App Standby",
+      "titleEn": "Enable Adaptive Battery & App Standby",
+      "descVi": "Đảm bảo cơ chế quản lý pin thông minh của Android hoạt động tối ưu.",
+      "descEn": "Ensures Android Adaptive Battery and App Standby buckets are active.",
+      "minSdk": 29,
+      "recommendedDefault": true,
+      "settings": [
+        {
+          "namespace": "global",
+          "key": "adaptive_battery_management_enabled",
+          "value": "1"
+        },
+        {
+          "namespace": "global",
+          "key": "app_standby_enabled",
+          "value": "1"
+        }
+      ]
+    },
+    {
+      "id": "touch_responsive",
+      "category": "performance",
+      "titleVi": "Giảm độ trễ nhấn giữ & chạm liên tiếp",
+      "titleEn": "Faster Touch Hold & Multi-Tap Response",
+      "descVi": "Rút ngắn ngưỡng nhận diện nhấn giữ xuống 250ms cho thao tác phản hồi nhanh hơn.",
+      "descEn": "Tightens long-press and multi-press recognition delay to 250ms.",
+      "minSdk": 29,
+      "recommendedDefault": true,
+      "settings": [
+        {
+          "namespace": "secure",
+          "key": "long_press_timeout",
+          "value": "250"
+        },
+        {
+          "namespace": "secure",
+          "key": "multi_press_timeout",
+          "value": "250"
+        }
+      ]
+    },
+    {
+      "id": "captive_portal_off",
+      "category": "system",
+      "titleVi": "Tắt kiểm tra cổng Wi-Fi (tránh báo mất mạng giả)",
+      "titleEn": "Disable Wi-Fi Captive Portal Probe",
+      "descVi": "Tránh lỗi Wi-Fi hiện dấu chấm than (!) trên một số ROM nội địa.",
+      "descEn": "Stops background connectivity probes that cause false 'No internet' Wi-Fi warnings.",
+      "minSdk": 29,
+      "recommendedDefault": false,
+      "settings": [
+        {
+          "namespace": "global",
+          "key": "captive_portal_mode",
+          "value": "0"
+        }
       ]
     }
   ],
   "bloatware": [
-    {"pkg": "com.miui.analytics", "label": "MIUI Analytics", "removal": "Recommended", "desc": "Thu thập dữ liệu và quảng cáo hệ thống"},
-    {"pkg": "com.miui.msa.global", "label": "MSA Ad Service", "removal": "Recommended", "desc": "Dịch vụ hiển thị quảng cáo hệ thống"},
-    {"pkg": "com.miui.daemon", "label": "MIUI Daemon", "removal": "Recommended", "desc": "Tiến trình thu thập dữ liệu chẩn đoán nền"},
-    {"pkg": "com.miui.systemAdSolution", "label": "System Ad Solution", "removal": "Recommended", "desc": "Dịch vụ quảng cáo nội địa Trung Quốc"},
-    {"pkg": "com.xiaomi.ab", "label": "Xiaomi A/B Testing", "removal": "Recommended", "desc": "Thử nghiệm tính năng và thu thập dữ liệu"},
-    {"pkg": "com.miui.bugreport", "label": "MIUI Feedback", "removal": "Recommended", "desc": "Ứng dụng gửi báo lỗi nội địa"},
-    {"pkg": "com.miui.hybrid", "label": "Quick Apps Service", "removal": "Recommended", "desc": "Nền tảng ứng dụng nhanh hay đẩy quảng cáo"},
-    {"pkg": "com.xiaomi.mipicks", "label": "GetApps (Nội địa)", "removal": "Recommended", "desc": "Kho ứng dụng phụ nội địa Trung Quốc"},
-    {"pkg": "com.xiaomi.glgm", "label": "Xiaomi Games", "removal": "Recommended", "desc": "Trung tâm trò chơi nội địa"},
-    {"pkg": "com.android.browser", "label": "Mi Browser (Nội địa)", "removal": "Recommended", "desc": "Trình duyệt nội địa hay đẩy tin tức tiếng Trung"},
-    {"pkg": "com.miui.player", "label": "Mi Music (Nội địa)", "removal": "Recommended", "desc": "Ứng dụng nghe nhạc nội địa Trung Quốc"},
-    {"pkg": "com.miui.video", "label": "Mi Video (Nội địa)", "removal": "Recommended", "desc": "Ứng dụng xem video nội địa Trung Quốc"},
-    {"pkg": "com.xiaomi.shop", "label": "Mi Store (Nội địa)", "removal": "Recommended", "desc": "Cửa hàng mua sắm nội địa Trung Quốc"},
-    {"pkg": "com.mipay.wallet", "label": "Mi Wallet (Nội địa)", "removal": "Recommended", "desc": "Ví điện tử nội địa Trung Quốc"},
-    {"pkg": "com.xiaomi.joyose", "label": "Joyose", "removal": "Advanced", "desc": "Lưu ý: Có thể ảnh hưởng giới hạn hiệu năng trò chơi trên một số máy"}
+    {
+      "pkg": "com.miui.analytics",
+      "label": "MIUI Analytics",
+      "removal": "Recommended",
+      "desc": "Thu thập dữ liệu và quảng cáo hệ thống"
+    },
+    {
+      "pkg": "com.miui.msa.global",
+      "label": "MSA Ad Service",
+      "removal": "Recommended",
+      "desc": "Dịch vụ hiển thị quảng cáo hệ thống"
+    },
+    {
+      "pkg": "com.miui.daemon",
+      "label": "MIUI Daemon",
+      "removal": "Recommended",
+      "desc": "Tiến trình thu thập dữ liệu chẩn đoán nền"
+    },
+    {
+      "pkg": "com.miui.systemAdSolution",
+      "label": "System Ad Solution",
+      "removal": "Recommended",
+      "desc": "Dịch vụ quảng cáo nội địa Trung Quốc"
+    },
+    {
+      "pkg": "com.xiaomi.ab",
+      "label": "Xiaomi A/B Testing",
+      "removal": "Recommended",
+      "desc": "Thử nghiệm tính năng và thu thập dữ liệu"
+    },
+    {
+      "pkg": "com.miui.bugreport",
+      "label": "MIUI Feedback",
+      "removal": "Recommended",
+      "desc": "Ứng dụng gửi báo lỗi nội địa"
+    },
+    {
+      "pkg": "com.miui.hybrid",
+      "label": "Quick Apps Service",
+      "removal": "Recommended",
+      "desc": "Nền tảng ứng dụng nhanh hay đẩy quảng cáo"
+    },
+    {
+      "pkg": "com.xiaomi.mipicks",
+      "label": "GetApps (Nội địa)",
+      "removal": "Recommended",
+      "desc": "Kho ứng dụng phụ nội địa Trung Quốc"
+    },
+    {
+      "pkg": "com.xiaomi.glgm",
+      "label": "Xiaomi Games",
+      "removal": "Recommended",
+      "desc": "Trung tâm trò chơi nội địa"
+    },
+    {
+      "pkg": "com.android.browser",
+      "label": "Mi Browser (Nội địa)",
+      "removal": "Recommended",
+      "desc": "Trình duyệt nội địa hay đẩy tin tức tiếng Trung"
+    },
+    {
+      "pkg": "com.miui.player",
+      "label": "Mi Music (Nội địa)",
+      "removal": "Recommended",
+      "desc": "Ứng dụng nghe nhạc nội địa Trung Quốc"
+    },
+    {
+      "pkg": "com.miui.video",
+      "label": "Mi Video (Nội địa)",
+      "removal": "Recommended",
+      "desc": "Ứng dụng xem video nội địa Trung Quốc"
+    },
+    {
+      "pkg": "com.xiaomi.shop",
+      "label": "Mi Store (Nội địa)",
+      "removal": "Recommended",
+      "desc": "Cửa hàng mua sắm nội địa Trung Quốc"
+    },
+    {
+      "pkg": "com.mipay.wallet",
+      "label": "Mi Wallet (Nội địa)",
+      "removal": "Recommended",
+      "desc": "Ví điện tử nội địa Trung Quốc"
+    },
+    {
+      "pkg": "com.xiaomi.joyose",
+      "label": "Joyose",
+      "removal": "Advanced",
+      "desc": "Lưu ý: Có thể ảnh hưởng giới hạn hiệu năng trò chơi trên một số máy"
+    }
   ]
 }

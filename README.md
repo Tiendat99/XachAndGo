@@ -105,22 +105,25 @@ All 15 driver profiles live in [`drivers/manifest.json`](drivers/manifest.json) 
 
 ## Core Modules
 
-1. **Notification Fixer (`NotificationFixer`)**
-   - Whitelists GMS (`com.google.android.gms`, when present) and user-selected apps (default: Zalo `com.zing.zalo`, Messenger `com.facebook.orca`) against Doze via `dumpsys deviceidle whitelist +<pkg>`.
-   - Grants `RUN_ANY_IN_BACKGROUND` and `WAKE_LOCK` via `cmd appops set`.
+1. **Home Dashboard, Wireless Pairing & 1-Tap Presets**
+   - **Live Device Telemetry (`DeviceInspector` + `DeviceDiagnostics`)**: displays battery level/temperature, available storage, free RAM, active Private DNS, and detected OEM driver profile.
+   - **Quick Notification Pairing & mDNS Discovery**: `WirelessPairingNotificationService` + `WirelessAdbDiscovery` let you reply with the 6-digit pairing code directly from the notification shade while auto-detecting local Wireless ADB ports over a persistent shell (`PersistentAdbShellSession`).
+   - **3 One-Tap Presets**: **Recommended** (*Khuyên dùng*), **Battery & Cool** (*Tiết kiệm pin*), and **Gaming Smooth** (*Mượt & Game*) batch safe tweaks with live step-by-step progress.
+2. **Notification Fixer & Popular Apps Catalog (`PopularAppsCatalog`)**
+   - Whitelists GMS (`com.google.android.gms`, when present) and user-selected apps via curated friendly chips (Zalo, Messenger, Telegram, WhatsApp, Gmail, MoMo, VNeID, Shopee, TikTok, Grab, etc.) against Doze (`dumpsys deviceidle whitelist +<pkg>`), granting `RUN_ANY_IN_BACKGROUND` and `WAKE_LOCK` (`cmd appops set`).
    - Provides a direct shortcut to each OEM's Autostart management activity (`autostartComponent`) when available.
-2. **Safe Debloater & App Freezer**
+3. **Apps Manager (Safe Debloater, App Freezer, Standby & Restricted Settings)**
    - **Safe Disable** (`pm disable-user --user 0`): strictly locked to `Recommended`-tier packages; `CORE_SYSTEM`, driver `protectedPackages`, and `Advanced`/`Expert`/`Unsafe` tiers are hard-blocked.
    - **App Freezer** (`pm suspend --user 0`): suspends non-protected packages without removing app data.
-   - Reads live package status (`pm list packages`, `-e`, `-d`) to show **Enabled / Disabled / Not installed / Frozen** accurately.
-3. **System Tweaks & Banking Mode**
+   - **Background Restriction & Android 13+ Restricted Settings**: applies `am set-standby-bucket` (`restricted`/`active`) + `RUN_ANY_IN_BACKGROUND` to third-party apps, and grants `ACCESS_RESTRICTED_SETTINGS` (`appops set`) on Android 13+ (API 33+) when needed.
+   - Reads live package status (`pm list packages`, `-e`, `-d`, `-3`) to show **Enabled / Disabled / Not installed / Frozen** accurately.
+4. **System & Display Tweaks, OEM Driver Tweaks & Banking Mode**
    - **Private DNS**: 1-tap AdGuard DNS (`dns.adguard-dns.com`) or Cloudflare Security (`security.cloudflare-dns.com`) with zero local VPN battery overhead.
-   - **Animation Scale `0.5x`**: Adjusts `window_animation_scale`, `transition_animation_scale`, and `animator_duration_scale`.
-   - **Force Locale `vi-VN`**: Writes `settings put system system_locales vi-VN` (enabled only when `driver.supportsLocaleForce == true`).
-   - **ART Optimization**: Triggers `cmd package bg-dexopt-job`.
-   - **Banking / VNeID ADB Toggle**: Sets `adb_enabled=0` and `development_settings_enabled=0`, then cleanly closes the local ADB session.
-4. **1-Tap Snapshot Rollback**
-   - Displays all recorded snapshots (`package_disable`, `package_suspend`, `setting_global`, `setting_system`) alongside execution logs for one-tap restoration.
+   - **Display & Motion**: **Animation Scale `0.5x`**, **Refresh Rate** (`60/90/120Hz` via `min_refresh_rate` / `peak_refresh_rate`), **Disable GPU Window Blurs** (`disable_window_blurs`), and **Display DPI** (`wm density` validated within `120..640`).
+   - **Performance, Battery & Network**: **Trim App Caches** (`pm trim-caches`), **Fast Doze** (`device_config put device_idle`), **Fixed Performance Mode** (Android 11+ / SDK 30+), **Virtual RAM / RAM Plus Off** (`ram_expand_size`), **Captive Portal** mode, **ART Optimization** (`cmd package bg-dexopt-job`), and **OEM-specific `tweaks[]`** from the matched driver JSON.
+   - **Force Locale `vi-VN` & Banking Mode**: Writes `settings put system system_locales vi-VN` (enabled only when `driver.supportsLocaleForce == true`), and toggles `adb_enabled=0` + `development_settings_enabled=0` before cleanly closing the local ADB session for Banking / VNeID apps.
+5. **1-Tap Snapshot Rollback & Settings**
+   - Persists snapshots across 10 reversible types (`package_disable`, `package_suspend`, `setting_global`, `setting_system`, `tweak_settings`, `setting_refresh_rate`, `wm_density`, `power_fixed_perf`, `app_standby`, `device_config_doze`) with 1-tap **Restore All**, EN/VI language switch, Light/Dark/System theme toggle, GitHub release update check (`GitHubUpdateChecker`), and diagnostic report / GitHub issue export (`DiagnosticReportBuilder`).
 
 ---
 
@@ -128,12 +131,13 @@ All 15 driver profiles live in [`drivers/manifest.json`](drivers/manifest.json) 
 
 1. Download the ready-to-install APK directly using the **[Download Latest APK](https://github.com/Tiendat99/XachAndGo/releases/latest/download/XachAndGo.apk)** button above (or pick a version + SHA-256 checksum from [GitHub Releases](https://github.com/Tiendat99/XachAndGo/releases/latest)).
 2. Install the APK on an Android 10+ device launched in 2020 or newer (`first_api_level >= 29`).
-3. On the **Connect** (`Kết nối`) tab:
-   - Verify your detected device info and loaded OEM driver.
+3. On the **Home** (`Tổng quan`) tab:
+   - Verify your detected device info, health telemetry (battery, storage, RAM, DNS), and loaded OEM driver.
    - Tap **Open Developer Options** (`Mở Tùy chọn nhà phát triển`) -> enable **Wireless Debugging** (*Gỡ lỗi không dây*).
-   - Select **Pair device with pairing code** (*Ghép đôi thiết bị bằng mã*), enter the **Pairing Port** and **6-digit code** into Xach & Go, and tap **Pair & Connect** (`Ghép đôi & Kết nối`).
-   - Next time, just tap **Auto Reconnect** (`Tự kết nối lại`) while Wireless Debugging is enabled.
-4. Switch to **Optimize** (`Tối ưu`), **Debloat** (`Dọn rác`), or **Rollback** (`Hoàn tác`).
+   - Use **Quick Notification Pairing** (`Ghép đôi qua thông báo`) or expand **Manual Port & Code** (`Nhập cổng & mã thủ công`) to enter the **Pairing Port** and **6-digit code**, then tap **Pair & Connect** (`Ghép đôi & Kết nối`).
+   - Next time, just tap **Connect ADB Now** (`Kết nối ADB ngay`) while Wireless Debugging is enabled.
+   - Choose a 1-tap preset (**Recommended**, **Battery & Cool**, or **Gaming Smooth**) and tap **Optimize** (`Tối ưu`), then tap **Close ADB & Finish** (`Tự đóng ADB & Kết thúc`) when done for Banking / VNeID apps.
+4. Switch to **Tweaks** (`Tinh chỉnh`) for granular ADB controls (Notification Delay Fix with Zalo/Messenger chips, Refresh Rate 60/90/120Hz, Disable GPU Blurs, Display DPI, Trim Caches, Fast Doze, Fixed Performance, Virtual RAM Off, Captive Portal, Private DNS), **Apps** (`Ứng dụng`) to debloat/freeze/restrict background or grant restricted settings, or **Settings** (`Cài đặt`) for 1-tap **Restore All**, diagnostics & GitHub issue reports.
 
 ---
 
@@ -167,7 +171,7 @@ chmod +x gradlew
 ```
 
 > [!NOTE]
-> The automated test suite covers `LocalAdbCertificateTest`, `DeviceInspectorTest`, `GitHubDriverLoaderTest`, `SafetyGateTest`, `SnapshotManagerTest`, `DriverCatalogValidationTest`, `OptimizationEngineTest`, `MainViewModelTest`, `DroidTuneUiTest`, and instrumented `DeviceAndAppSmokeTest`.
+> The automated test suite covers 17 JVM/Robolectric/Compose test suites (`LocalAdbCertificateTest`, `LocalAdbProtocolAndStreamTest`, `WirelessAdbDiscoveryTest`, `FloatingPairingTest`, `DeviceInspectorTest`, `GitHubDriverLoaderTest`, `SafetyGateTest`, `SnapshotManagerTest`, `DriverCatalogValidationTest`, `PopularAppsCatalogTest`, `AppUpdateCheckerTest`, `DiagnosticReportBuilderTest`, `OptimizationEngineTest`, `AppStringsTest`, `MainViewModelTest`, `DroidTuneUiTest`, `LauncherIconAndResourcesTest`) plus instrumented `DeviceAndAppSmokeTest`.
 
 ---
 
@@ -197,6 +201,7 @@ chmod +x gradlew
 
 ## Documentation & Security
 
+- [Changelog & Release History](CHANGELOG.md)
 - [Architecture & Technical Reference](docs/ARCHITECTURE.md)
 - [OEM Driver Authoring Guide](docs/DRIVER_GUIDE.md)
 - [Project Plan & Reference Ecosystem](PLAN.md)

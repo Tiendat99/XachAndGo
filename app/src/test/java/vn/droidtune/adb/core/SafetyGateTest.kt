@@ -266,4 +266,52 @@ class SafetyGateTest {
             ) is SafetyDecision.Blocked
         )
     }
+
+    @Test
+    fun `validates new ADB actions including refresh rate, DPI, standby bucket, fixed perf, doze, and restricted settings`() {
+        val sdk33Device = TestFixtures.device(sdkInt = 33)
+        val sdk29Device = TestFixtures.device(sdkInt = 29)
+        val driver = TestFixtures.xiaomiCnDriver()
+
+        // Trim caches allowed on 2020+ connected
+        assertTrue(SafetyGate.evaluate(SafeActionType.TRIM_CACHES, sdk33Device, driver, true) is SafetyDecision.Allowed)
+
+        // Refresh rate validation
+        assertTrue(SafetyGate.evaluate(SafeActionType.REFRESH_RATE, sdk33Device, driver, true, targetValue = "120.0|120.0") is SafetyDecision.Allowed)
+        assertTrue(SafetyGate.evaluate(SafeActionType.REFRESH_RATE, sdk33Device, driver, true, targetValue = "default|default") is SafetyDecision.Allowed)
+        assertTrue(SafetyGate.evaluate(SafeActionType.REFRESH_RATE, sdk33Device, driver, true, targetValue = "999|999") is SafetyDecision.Blocked)
+        assertTrue(SafetyGate.evaluate(SafeActionType.REFRESH_RATE, sdk33Device, driver, true, targetValue = "60;reboot|60") is SafetyDecision.Blocked)
+
+        // Display density safe range 120..640 or reset
+        assertTrue(SafetyGate.evaluate(SafeActionType.DISPLAY_DENSITY, sdk33Device, driver, true, targetValue = "400") is SafetyDecision.Allowed)
+        assertTrue(SafetyGate.evaluate(SafeActionType.DISPLAY_DENSITY, sdk33Device, driver, true, targetValue = "reset") is SafetyDecision.Allowed)
+        assertTrue(SafetyGate.evaluate(SafeActionType.DISPLAY_DENSITY, sdk33Device, driver, true, targetValue = "80") is SafetyDecision.Blocked)
+        assertTrue(SafetyGate.evaluate(SafeActionType.DISPLAY_DENSITY, sdk33Device, driver, true, targetValue = "900") is SafetyDecision.Blocked)
+
+        // Fixed performance & Doze require SDK 30+
+        assertTrue(SafetyGate.evaluate(SafeActionType.FIXED_PERFORMANCE_MODE, sdk29Device, driver, true, targetValue = "true") is SafetyDecision.Blocked)
+        assertTrue(SafetyGate.evaluate(SafeActionType.FIXED_PERFORMANCE_MODE, sdk33Device, driver, true, targetValue = "true") is SafetyDecision.Allowed)
+        assertTrue(SafetyGate.evaluate(SafeActionType.FIXED_PERFORMANCE_MODE, sdk33Device, driver, true, targetValue = "invalid") is SafetyDecision.Blocked)
+        assertTrue(SafetyGate.evaluate(SafeActionType.DEVICE_CONFIG_DOZE, sdk29Device, driver, true, targetValue = "aggressive") is SafetyDecision.Blocked)
+        assertTrue(SafetyGate.evaluate(SafeActionType.DEVICE_CONFIG_DOZE, sdk33Device, driver, true, targetValue = "aggressive") is SafetyDecision.Allowed)
+        assertTrue(SafetyGate.evaluate(SafeActionType.DEVICE_CONFIG_DOZE, sdk33Device, driver, true, targetValue = "bad") is SafetyDecision.Blocked)
+
+        // Standby bucket restricts user apps, hard-blocks core/protected packages
+        assertTrue(SafetyGate.evaluate(SafeActionType.APP_STANDBY_BUCKET, sdk33Device, driver, true, targetPackage = "com.shopee.vn", targetValue = "restricted") is SafetyDecision.Allowed)
+        assertTrue(SafetyGate.evaluate(SafeActionType.APP_STANDBY_BUCKET, sdk33Device, driver, true, targetPackage = "com.android.systemui", targetValue = "restricted") is SafetyDecision.Blocked)
+        assertTrue(SafetyGate.evaluate(SafeActionType.APP_STANDBY_BUCKET, sdk33Device, driver, true, targetPackage = "com.miui.securitycenter", targetValue = "restricted") is SafetyDecision.Blocked)
+        assertTrue(SafetyGate.evaluate(SafeActionType.APP_STANDBY_BUCKET, sdk33Device, null, true, targetPackage = "com.shopee.vn", targetValue = "restricted") is SafetyDecision.Blocked)
+
+        // Grant restricted settings requires SDK 33+ and blocks system/protected packages
+        assertTrue(SafetyGate.evaluate(SafeActionType.GRANT_RESTRICTED_SETTINGS, sdk29Device, driver, true, targetPackage = "com.example.helper") is SafetyDecision.Blocked)
+        assertTrue(SafetyGate.evaluate(SafeActionType.GRANT_RESTRICTED_SETTINGS, sdk33Device, driver, true, targetPackage = "com.example.helper") is SafetyDecision.Allowed)
+        assertTrue(SafetyGate.evaluate(SafeActionType.GRANT_RESTRICTED_SETTINGS, sdk33Device, driver, true, targetPackage = "com.android.settings") is SafetyDecision.Blocked)
+
+        // System setting tweak works even when driver is null if allowlisted, blocks unallowlisted keys
+        val blurTweak = DriverTweak("disable_window_blurs", "display", "Tắt mờ", "Blur", "", "", 31, true, listOf(DriverTweakSetting("global", "disable_window_blurs", "1")))
+        assertTrue(SafetyGate.evaluate(SafeActionType.SYSTEM_SETTING_TWEAK, sdk33Device, null, true, tweak = blurTweak) is SafetyDecision.Allowed)
+        assertTrue(SafetyGate.evaluate(SafeActionType.SYSTEM_SETTING_TWEAK, sdk29Device, null, true, tweak = blurTweak) is SafetyDecision.Blocked)
+        val evilTweak = blurTweak.copy(settings = listOf(DriverTweakSetting("global", "adb_enabled", "0")))
+        assertTrue(SafetyGate.evaluate(SafeActionType.SYSTEM_SETTING_TWEAK, sdk33Device, null, true, tweak = evilTweak) is SafetyDecision.Blocked)
+    }
 }

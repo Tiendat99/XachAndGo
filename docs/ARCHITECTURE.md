@@ -17,14 +17,20 @@ This document maps out the internal modules, safety invariants, test architectur
 
 Source root: `app/src/main/java/vn/droidtune/adb/`
 
-### `adb/` — Standalone Wireless ADB Transport
+### `adb/` — Standalone Wireless ADB Transport, Discovery & Pairing
 - **`LocalAdbManager.kt`** (`AbsAdbConnectionManager` + `AdbShellGateway`):
   - Generates and stores a 2048-bit RSA keypair (`adb_private.pk8`) and a 10-year self-signed X.509 v3 certificate (`adb_cert.der` via `MinimalX509`) in app-private `filesDir`.
   - Pairs locally on `127.0.0.1` (`pairLocal(port, pairingCode)`) and connects directly or via mDNS auto-discovery (`autoConnect(context, 6000)`).
   - Wraps shell execution as `sh -c <posix-quoted-command> 2>&1; echo "__EXIT__:$?"` and parses exit codes via `parseWrappedOutput`.
   - `AdbShellGateway` decouples `OptimizationEngine` and `MainViewModel` from real sockets so unit and Compose tests can run deterministically.
+- **`PersistentAdbShellSession.kt`**:
+  - Maintains a reusable `shell:` stream (`AdbShellStream`) across consecutive commands to eliminate per-command stream handshake latency, automatically resetting cleanly on stream close or error.
+- **`WirelessAdbDiscovery.kt`**:
+  - Passive NSD/mDNS discovery (`_adb-tls-pairing._tcp` and `_adb-tls-connect._tcp`) filtering to local device addresses (`DiscoveredAdbState`) and probing reachable connect ports.
+- **`WirelessPairingBridge.kt` & `WirelessPairingNotificationService.kt`**:
+  - Foreground notification service (`RemoteInput`) and validation bridge (`parseHostAndPort`, `parsePort`, `parseCode`, `parseNotificationReply`) allowing users to submit the 6-digit Wireless Debugging pairing code directly from the notification shade while viewing Developer Options.
 
-### `core/` — Inspection, Driver Loading, Safety & Snapshots
+### `core/` — Inspection, Driver Loading, Safety, Snapshots & Utilities
 - **`DeviceInspector.kt`**:
   - Reads `Build.MANUFACTURER`, `Build.BRAND`, `Build.MODEL`, `Build.VERSION.SDK_INT`, `ro.product.first_api_level`, GMS package state (`com.google.android.gms`), and layout size (`smallestScreenWidthDp >= 600` for Tablet vs. Phone).
   - Enforces `isYear2020OrNewer` (`firstApiLevel >= 29 && sdkInt >= 29`).
@@ -32,26 +38,38 @@ Source root: `app/src/main/java/vn/droidtune/adb/`
 - **`GitHubDriverLoader.kt`** (`OemDriverRepository`):
   - Downloads `manifest.json` from `BuildConfig.DRIVER_BASE_URL` (configurable via UI or `-PDROIDTUNE_DRIVER_BASE_URL=...`), matches a single OEM driver entry, fetches only that JSON file, verifies its SHA-256 digest (`verifySha256`), and caches both files in `filesDir/drivers/` for offline fallback.
   - Rejects unconfigured placeholder URLs and mismatched SHA-256 checksums fail-closed.
+- **`PopularAppsCatalog.kt`**:
+  - Curated catalog of common Vietnam & global apps (`MESSAGING_NOTIFY` and `BACKGROUND_BATTERY_HOG` categories) powering friendly chip selectors for notification priority and background restriction without raw package ID input.
 - **`SafetyGate.kt`** (`ProtectedPackages`, `SafeActionType`, `SafetyDecision`):
-  - Central validation gate invoked before every action in `OptimizationEngine`.
-  - Checks: ADB connected, `device.isYear2020OrNewer`, valid driver loaded (for debloat/freeze/locale force), GMS availability (for `FIX_GMS_NOTIFICATION`), `CORE_SYSTEM` and `driver.protectedPackages` exclusion, `Recommended`-only debloat tier, and strict regex allowlists for package names, Private DNS hostnames, and animation scales (`0.0..10.0`).
+  - Central validation gate invoked before every action in `OptimizationEngine` across all 17 `SafeActionType`s (`DEBLOAT_PACKAGE`, `FREEZE_SUSPEND`, `FIX_GMS_NOTIFICATION`, `FORCE_LOCALE_VI`, `PRIVATE_DNS`, `ANIMATION_SCALE`, `APPLY_DRIVER_TWEAK`, `ART_DEXOPT`, `BANKING_HIDE_ADB`, `TRIM_CACHES`, `REFRESH_RATE`, `DISPLAY_DENSITY`, `FIXED_PERFORMANCE_MODE`, `APP_STANDBY_BUCKET`, `DEVICE_CONFIG_DOZE`, `GRANT_RESTRICTED_SETTINGS`, `SYSTEM_SETTING_TWEAK`).
+  - Enforces: ADB connected, `device.isYear2020OrNewer`, valid driver loaded (for debloat/freeze/locale force/driver tweaks/restrictive standby), GMS availability (for `FIX_GMS_NOTIFICATION`), `CORE_SYSTEM` and `driver.protectedPackages` exclusion, `Recommended`-only debloat tier, SDK floor checks (`SDK 30+` for fixed performance & Doze config; `SDK 33+` for restricted settings), and strict allowlists for package names, DNS hostnames, animation scales (`0.0..10.0`), refresh rates (`0`/`default` or `24.0..240.0`), font scales (`0.85..1.30`), display DPI (`reset` or `120..640`), standby buckets, Doze config keys (`0..3_600_000`), `ALLOWED_TWEAK_SETTINGS`, and rollback values (`SAFE_ROLLBACK_VAL_REGEX`).
 - **`SnapshotManager.kt`**:
   - Thread-safe (`@Synchronized`) JSON persistence (`rollback_snapshots.json`) deduplicating by `(type, target)` and ordering newest-first.
   - Returns `false` if saving fails so callers abort the ADB mutation.
+- **`AppUpdateChecker.kt` & `DiagnosticReportBuilder.kt`**:
+  - Checks GitHub Releases API (`Tiendat99/XachAndGo`) for newer APK versions, downloads & verifies SHA-256 checksums when provided (`GitHubUpdateChecker`), and builds sanitized device/log diagnostic reports plus pre-filled GitHub issue URLs.
 
 ### `features/` — Optimization Actions
 - **`OptimizationEngine.kt`**:
-  - `queryPackageInventory()`: aggregates `pm list packages`, `-e` (enabled), and `-d` (disabled).
+  - `queryPackageInventory()`: aggregates `pm list packages`, `-e` (enabled), `-d` (disabled), and `-3` (third-party).
+  - `readDeviceDiagnostics()` & `inspectAppliedFeatures()`: reads live battery, storage, RAM, Private DNS, refresh rates, GPU blurs, RAM Plus, captive portal, DPI, Doze config, and OEM driver tweak states.
   - `fixGmsNotifications()`: executes `dumpsys deviceidle whitelist +<pkg>` and `cmd appops set` (`RUN_ANY_IN_BACKGROUND`, `WAKE_LOCK`) in a single batch.
   - `disableBloatwareSafe()` / `suspendPackageSafe()`: saves snapshot -> executes `pm disable-user --user 0` or `pm suspend --user 0` -> cleans up snapshot on shell or `SecurityException` failure.
-  - `setPrivateDns()`, `setAnimationScale()`, `forceLocaleVi()`: reads current setting values (`settings get ...`) into a snapshot before writing (`settings put ...`).
-  - `runArtDexopt()`: executes `cmd package bg-dexopt-job`.
+  - `setPrivateDns()`, `setAnimationScale()`, `forceLocaleVi()`, `applyDriverTweak()`, `setRefreshRate()`, `setWindowBlursDisabled()`, `setRamExpandSize()`, `setCaptivePortalMode()`, `setDisplayDensity()`, `setFixedPerformanceMode()`, `setAppStandbyRestriction()`, `setAggressiveDoze()`: records pre-mutation values into snapshots before executing ADB changes.
+  - `runArtDexopt()`, `trimAllAppCaches()`, `grantRestrictedSettings()`: executes `cmd package bg-dexopt-job`, `pm trim-caches`, and Android 13+ `ACCESS_RESTRICTED_SETTINGS`.
   - `hideAdbForBanking()`: sets `adb_enabled=0` and `development_settings_enabled=0`, then disconnects the local ADB session.
-  - `rollback()`: reverses recorded snapshots (`pm enable`, `pm unsuspend --user 0`, restoring previous Private DNS/animation scales, or `settings delete system` when previous locale was unset).
+  - `rollback()`: reverses all 10 snapshot types (`package_disable`, `package_suspend`, `setting_global`, `setting_system`, `tweak_settings`, `setting_refresh_rate`, `wm_density`, `power_fixed_perf`, `app_standby`, `device_config_doze`).
 
 ### `ui/` & Root Activity
-- **`MainViewModel.kt`**: Holds `StateFlow<MainUiState>`, coordinates `DeviceInspector`, `OemDriverRepository`, `AdbShellGateway`, `SnapshotManager`, and `OptimizationEngine`, refreshes package inventory after debloat/freeze/rollback, and keeps the last 40 log entries.
-- **`MainActivity.kt`**: Single-activity Jetpack Compose Material 3 UI (`DroidTuneApp`) with adaptive navigation (`NavigationBar` on Phone, `NavigationRail` on Tablet) across four tabs: **Kết nối** (Connect), **Tối ưu** (Optimize), **Dọn rác** (Debloat), and **Hoàn tác** (Rollback).
+- **`MainViewModel.kt` & `MainUiState.kt`**: Holds `StateFlow<MainUiState>`, coordinates `DeviceInspector`, `OemDriverRepository`, `AdbShellGateway`, `SnapshotManager`, `OptimizationEngine`, `WirelessAdbDiscovery`, `WirelessPairingController`, and `AppUpdateRepository`, manages 1-tap presets (`RECOMMENDED`, `BATTERY`, `SMOOTH`), live `OperationProgress`, and keeps the last 40 log entries.
+- **`AppStrings.kt`**: Full bilingual Vietnamese (`VI`) and English (`EN`) string catalog (`LocalizedStrings`).
+- **`ui/screens/`**: Modular Compose Material 3 screens across 4 destinations:
+  - `HomeScreen.kt` (**Home** / *Tổng quan*)
+  - `TweaksScreen.kt` (**Tweaks** / *Tinh chỉnh*)
+  - `AppsScreen.kt` (**Apps** / *Ứng dụng*)
+  - `SettingsRestoreScreen.kt` (**Settings** / *Cài đặt*)
+- **`ui/components/` & `ui/theme/`**: Shared KitKat-inspired Material 3 components (`KitKatComponents.kt`), vector icons (`KitKatIcons.kt`), and Light/Dark/System theme (`KitKatTheme.kt`).
+- **`MainActivity.kt`**: Single-activity entry point (`DroidTuneApp`) with adaptive navigation (`NavigationBar` on Phone, `NavigationRail` on Tablet), notification permission handling, and APK update/report sharing helpers.
 
 ---
 
@@ -76,13 +94,21 @@ Unit, Robolectric, and Compose UI tests live under `app/src/test/java/vn/droidtu
 | Test Class | Coverage |
 |---|---|
 | `LocalAdbCertificateTest` | RSA-2048 X.509 v3 self-signed cert validity and `parseWrappedOutput` exit code parsing |
+| `LocalAdbProtocolAndStreamTest` | `PersistentAdbShellSession` stream reuse, reset on close, and command echo filtering |
+| `WirelessAdbDiscoveryTest` | mDNS `_adb-tls-*` endpoint filtering, local IPv6 zone stripping, and reachability probing |
+| `FloatingPairingTest` | `WirelessPairingBridge` host/port/code parsing, notification reply validation, and flow |
 | `DeviceInspectorTest` | Phone/Tablet dp detection, OEM `detectRegion` props, `firstApiLevel` 2020 boundary |
 | `GitHubDriverLoaderTest` | Single-driver fetch, SHA-256 verification, tamper rejection, offline cache fallback |
-| `SafetyGateTest` | Disconnected/pre-2020 locks, `CORE_SYSTEM`/protected blocks, tier locks, injection payloads |
+| `SafetyGateTest` | Disconnected/pre-2020 locks, `CORE_SYSTEM`/protected blocks, tier locks, tweak & injection allowlists |
 | `SnapshotManagerTest` | Deduplication, newest-first ordering, fail-closed write failure behavior |
 | `DriverCatalogValidationTest` | Live validation of all `drivers/*.json` against `manifest.json`, SHA-256 & `SafetyGate` rules |
-| `OptimizationEngineTest` | Snapshot-before-mutate, failure cleanup, `SecurityException` normalization, all 1-tap rollbacks |
-| `MainViewModelTest` | State updates across pairing, connecting, debloating, freezing, banking toggle, and rollback |
-| `DroidTuneUiTest` | Compose UI tests (`NavigationBar` vs `NavigationRail`, pre-2020 button locks, CN vs Global locale lock) |
+| `PopularAppsCatalogTest` | Curated app catalog lookup, display names, and installed messaging app filtering |
+| `AppUpdateCheckerTest` | GitHub Releases version comparison, APK download, and SHA-256 verification |
+| `DiagnosticReportBuilderTest` | Report sanitization, device/log formatting, and GitHub issue URL generation |
+| `OptimizationEngineTest` | Snapshot-before-mutate, failure cleanup, `SecurityException` normalization, tweaks, and all 10 rollback types |
+| `AppStringsTest` | Bilingual VI/EN string parity and non-empty localized resource validation |
+| `MainViewModelTest` | State updates across pairing, presets, tweaks, apps management, banking toggle, and rollback |
+| `DroidTuneUiTest` | Compose UI tests (`NavigationBar` vs `NavigationRail`, pre-2020 locks, presets, CN vs Global locale lock) |
+| `LauncherIconAndResourcesTest` | Adaptive launcher icon, XML backup/extraction rules, and manifest resource integrity |
 
 On-device instrumented smoke checks live in `app/src/androidTest/java/vn/droidtune/adb/DeviceAndAppSmokeTest.kt`.

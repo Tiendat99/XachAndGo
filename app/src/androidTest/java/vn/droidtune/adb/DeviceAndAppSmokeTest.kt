@@ -59,13 +59,18 @@ class DeviceAndAppSmokeTest {
     }
 
     @Test
-    fun mainActivityLaunchesAndOpensSettings() {
+    fun mainActivityLaunchesAndNavigatesAllTabs() {
         composeRule.onNodeWithTag("topbar_title").assertIsDisplayed()
         composeRule.onNodeWithTag("adb_status_pill").assertIsDisplayed()
         composeRule.onNodeWithTag("optimize_summary_card").assertIsDisplayed()
         composeRule.onNodeWithTag("btn_apply_all").assertIsDisplayed()
-        composeRule.onNodeWithTag("btn_settings").performClick()
+        composeRule.onNodeWithTag("nav_tab_TWEAKS").performClick()
+        composeRule.onNodeWithTag("tweaks_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_tab_APPS").performClick()
+        composeRule.onNodeWithTag("apps_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_tab_SETTINGS").performClick()
         composeRule.onNodeWithTag("settings_screen").assertIsDisplayed()
-        composeRule.onNodeWithTag("btn_close_settings").performClick()
+        composeRule.onNodeWithTag("nav_tab_HOME").performClick()
+        composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
     }
 }

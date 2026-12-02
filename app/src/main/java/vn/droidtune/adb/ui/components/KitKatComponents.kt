@@ -20,11 +20,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -59,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import vn.droidtune.adb.R
 import vn.droidtune.adb.core.DiagnosticReportBuilder
 import vn.droidtune.adb.core.GitHubUpdateChecker
@@ -66,6 +71,7 @@ import vn.droidtune.adb.ui.AdbConnectionPhase
 import vn.droidtune.adb.ui.AppErrorInfo
 import vn.droidtune.adb.ui.AppStrings
 import vn.droidtune.adb.ui.ApplyPhase
+import vn.droidtune.adb.ui.ErrorSuggestedAction
 import vn.droidtune.adb.ui.FeatureStatus
 import vn.droidtune.adb.ui.MainUiState
 import vn.droidtune.adb.ui.OperationProgress
@@ -186,9 +192,9 @@ fun KitKatBrandStateBadge(
         else -> ext.warningContent
     }
 
-    val spinAngle = if (isBusy) {
+    val spinAngleState = if (isBusy) {
         val transition = rememberInfiniteTransition(label = "kitkat_brand_spin")
-        val angle by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(
@@ -197,9 +203,8 @@ fun KitKatBrandStateBadge(
             ),
             label = "kitkat_spin_angle"
         )
-        angle
     } else {
-        0f
+        null
     }
 
     Box(
@@ -212,7 +217,7 @@ fun KitKatBrandStateBadge(
                 color = Color(0xFF17202B),
                 radius = (this.size.minDimension / 2f) - strokePx
             )
-            if (isBusy) {
+            if (spinAngleState != null) {
                 drawArc(
                     color = ringColor.copy(alpha = 0.25f),
                     startAngle = 0f,
@@ -222,7 +227,7 @@ fun KitKatBrandStateBadge(
                 )
                 drawArc(
                     color = ringColor,
-                    startAngle = spinAngle,
+                    startAngle = spinAngleState.value,
                     sweepAngle = 115f,
                     useCenter = false,
                     style = Stroke(width = strokePx, cap = StrokeCap.Round)
@@ -313,8 +318,8 @@ fun OperationProgressBanner(
         border = BorderStroke(1.dp, ext.holoCyan)
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -327,8 +332,8 @@ fun OperationProgressBanner(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.2.dp,
+                        modifier = Modifier.size(15.dp),
+                        strokeWidth = 2.dp,
                         color = ext.holoCyan
                     )
                     Text(
@@ -353,7 +358,7 @@ fun OperationProgressBanner(
                     text = progress.currentStepLabel,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -457,9 +462,24 @@ fun ErrorAlertBanner(
     strings: AppStrings,
     onReportGithub: () -> Unit,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onQuickFix: ((ErrorSuggestedAction) -> Unit)? = null
 ) {
     val ext = LocalKitKatColors.current
+    var showDetailsDialog by remember(error.timestampMs, error.title) { mutableStateOf(false) }
+
+    if (showDetailsDialog) {
+        ErrorDetailsDialog(
+            error = error,
+            strings = strings,
+            onDismiss = { showDetailsDialog = false },
+            onReportGithub = {
+                showDetailsDialog = false
+                onReportGithub()
+            }
+        )
+    }
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -469,10 +489,11 @@ fun ErrorAlertBanner(
         border = BorderStroke(1.dp, ext.errorContent.copy(alpha = 0.45f))
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -480,49 +501,132 @@ fun ErrorAlertBanner(
                     imageVector = KitKatIcons.ErrorTriangle,
                     contentDescription = null,
                     tint = ext.errorContent,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = "${strings.errorCardTitle}: ${error.title}",
+                    text = error.title,
                     style = MaterialTheme.typography.titleSmall,
                     color = ext.errorContent,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
+                TextButton(
+                    onClick = onDismiss,
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                    modifier = Modifier.testTag("btn_error_dismiss")
+                ) {
+                    Text(strings.errorDismiss, color = ext.errorContent, style = MaterialTheme.typography.labelLarge)
+                }
             }
             Text(
                 text = error.message,
                 style = MaterialTheme.typography.bodySmall,
-                color = ext.errorContent
+                color = ext.errorContent,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Button(
-                    onClick = onReportGithub,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = ext.errorContent,
-                        contentColor = Color.White
-                    ),
-                    modifier = Modifier.testTag("btn_error_send_github")
-                ) {
-                    Icon(
-                        imageVector = KitKatIcons.BugReport,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(strings.errorSendGithub)
+                if (error.suggestedAction != ErrorSuggestedAction.NONE && onQuickFix != null) {
+                    val fixLabel = when (error.suggestedAction) {
+                        ErrorSuggestedAction.OPEN_DEV_OPTIONS -> strings.errorFixOpenDevOptions
+                        ErrorSuggestedAction.OPEN_PAIRING -> strings.errorFixPairAdb
+                        ErrorSuggestedAction.RELOAD_DRIVER -> strings.errorFixReloadDriver
+                        ErrorSuggestedAction.NONE -> ""
+                    }
+                    Button(
+                        onClick = { onQuickFix(error.suggestedAction) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ext.errorContent,
+                            contentColor = Color.White
+                        ),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.testTag("btn_error_quick_fix")
+                    ) {
+                        Text(fixLabel, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (error.technicalDetails.isNotBlank() && error.technicalDetails != error.message) {
+                    OutlinedButton(
+                        onClick = { showDetailsDialog = true },
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.testTag("btn_error_details")
+                    ) {
+                        Text(strings.errorViewDetails, color = ext.errorContent, style = MaterialTheme.typography.labelSmall)
+                    }
                 }
                 OutlinedButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.testTag("btn_error_dismiss")
+                    onClick = onReportGithub,
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.testTag("btn_error_send_github")
                 ) {
-                    Text(strings.errorDismiss, color = ext.errorContent)
+                    Text(strings.errorSendGithub, color = ext.errorContent, style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
     }
+}
+
+@Composable
+fun ErrorDetailsDialog(
+    error: AppErrorInfo,
+    strings: AppStrings,
+    onDismiss: () -> Unit,
+    onReportGithub: () -> Unit
+) {
+    val ext = LocalKitKatColors.current
+    AlertDialog(
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .widthIn(max = 440.dp)
+            .testTag("error_details_dialog"),
+        onDismissRequest = onDismiss,
+        title = {
+            Text(error.title, style = MaterialTheme.typography.titleMedium, color = ext.errorContent)
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 300.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(error.message, style = MaterialTheme.typography.bodySmall)
+                if (error.technicalDetails.isNotBlank()) {
+                    Text(strings.errorDetailsDialogTitle, style = MaterialTheme.typography.labelLarge)
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = ext.terminalContainer,
+                        border = BorderStroke(1.dp, ext.cardBorder)
+                    ) {
+                        Text(
+                            text = error.technicalDetails,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                            color = ext.terminalText,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onReportGithub) {
+                Text(strings.errorSendGithub)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(strings.errorDismiss)
+            }
+        }
+    )
 }
 
 @Composable
@@ -536,12 +640,13 @@ fun SuccessToastBanner(
         modifier = modifier
             .fillMaxWidth()
             .testTag("success_banner"),
-        shape = MaterialTheme.shapes.small,
+        shape = MaterialTheme.shapes.medium,
         color = ext.successContainer,
-        border = BorderStroke(1.dp, ext.successContent.copy(alpha = 0.4f))
+        shadowElevation = 4.dp,
+        border = BorderStroke(1.dp, ext.successContent.copy(alpha = 0.45f))
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -554,16 +659,21 @@ fun SuccessToastBanner(
                     imageVector = KitKatIcons.CheckCircle,
                     contentDescription = null,
                     tint = ext.successContent,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(16.dp)
                 )
                 Text(
                     text = message,
                     style = MaterialTheme.typography.bodySmall,
                     color = ext.successContent,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+            ) {
                 Text("OK", color = ext.successContent)
             }
         }
@@ -577,7 +687,6 @@ fun AppUpdateBanner(
     strings: AppStrings,
     onDownload: (vn.droidtune.adb.core.AppReleaseInfo) -> Unit,
     onInstall: (java.io.File) -> Unit,
-    onOpenBrowser: (String) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -594,59 +703,40 @@ fun AppUpdateBanner(
                 color = MaterialTheme.colorScheme.primaryContainer,
                 border = BorderStroke(1.dp, ext.holoCyan)
             ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Icon(
+                        imageVector = KitKatIcons.UpdateDownload,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = buildString {
+                            append(strings.updateAvailableTitle(rel.versionTag))
+                            if (sizeText.isNotBlank()) append(" ($sizeText)")
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = { onDownload(rel) },
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.testTag("btn_update_download")
                     ) {
-                        Icon(
-                            imageVector = KitKatIcons.UpdateDownload,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = buildString {
-                                append(strings.updateAvailableTitle(rel.versionTag))
-                                if (sizeText.isNotBlank()) append(" ($sizeText)")
-                            },
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
+                        Text(strings.updateDownloadInstall, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                     }
-                    if (rel.releaseNotes.isNotBlank()) {
-                        Text(
-                            text = rel.releaseNotes,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    TextButton(
+                        onClick = onDismiss,
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                     ) {
-                        Button(
-                            onClick = { onDownload(rel) },
-                            modifier = Modifier.testTag("btn_update_download")
-                        ) {
-                            Text(strings.updateDownloadInstall)
-                        }
-                        if (rel.htmlUrl.isNotBlank()) {
-                            OutlinedButton(
-                                onClick = { onOpenBrowser(rel.htmlUrl) },
-                                modifier = Modifier.testTag("btn_update_browser")
-                            ) {
-                                Text(strings.updateOpenBrowser)
-                            }
-                        }
-                        TextButton(onClick = onDismiss) {
-                            Text(strings.updateDismiss)
-                        }
+                        Text(strings.updateDismiss, style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
@@ -760,13 +850,24 @@ fun BugReportDialog(
         DiagnosticReportBuilder.buildFullReport(state, userNote)
     }
     AlertDialog(
-        modifier = Modifier.testTag("bug_report_dialog"),
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .widthIn(max = 440.dp)
+            .testTag("bug_report_dialog"),
         onDismissRequest = onDismiss,
         title = {
             Text(strings.dialogBugTitle, style = MaterialTheme.typography.titleMedium)
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 320.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(
                     text = strings.dialogBugSubtitle,
                     style = MaterialTheme.typography.bodySmall,

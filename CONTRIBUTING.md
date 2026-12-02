@@ -9,7 +9,7 @@ All pull requests are reviewed by the project maintainer ([@Tiendat99](https://g
 ## Ways to Contribute
 
 - **App & Engine Optimizations**: Improve ADB connection stability, shell batching, `OptimizationEngine` actions, `DeviceInspector` ROM detection, or `SnapshotManager` rollback coverage.
-- **UI & Accessibility**: Enhance Material 3 screens (`MainActivity.kt`), Phone/Tablet responsiveness, or Vietnamese/English localization.
+- **UI & Accessibility**: Enhance Material 3 screens (`ui/screens/`, `ui/components/`), Phone/Tablet responsiveness, or Vietnamese/English localization (`AppStrings.kt`).
 - **OEM Driver Profiles (`drivers/*.json`)**: Add verified bloatware lists, `protectedPackages`, or `autostartComponent` mappings for Android 10+ (`first_api_level >= 29`) devices.
 - **Tests & Documentation**: Add JVM/Robolectric/Compose UI tests or clarify setup and device troubleshooting guides.
 
@@ -87,7 +87,7 @@ chmod +x gradlew
 
 ## Adding or Updating OEM Drivers
 
-See [docs/DRIVER_GUIDE.md](docs/DRIVER_GUIDE.md) for the complete `manifest.json` and driver JSON specification. Every driver PR **must** run:
+See [docs/DRIVER_GUIDE.md](docs/DRIVER_GUIDE.md) for the complete `manifest.json` and driver JSON specification. If your driver adds a new `(namespace, key)` tweak setting, you must allowlist it in both `SafetyGate.ALLOWED_TWEAK_SETTINGS` (`SafetyGate.kt`) and `ALLOWED_TWEAK_SETTINGS` (`scripts/validate_drivers.py`). Every driver PR **must** run:
 
 ```bash
 python3 scripts/validate_drivers.py --sync

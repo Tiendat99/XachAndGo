@@ -157,7 +157,98 @@ data class AppStrings(
     val dialogBugDescPlaceholder: String,
     val dialogBugPreviewLabel: String,
     val dialogBugSubmitGithub: String,
-    val dialogCancel: String
+    val dialogCancel: String,
+    // --- v1.4 Friendly UX, Presets & Full ADB Capabilities ---
+    val navHome: String,
+    val navTweaks: String,
+    val navApps: String,
+    val navSettings: String,
+    val errorViewDetails: String,
+    val errorDetailsDialogTitle: String,
+    val errorFixOpenDevOptions: String,
+    val errorFixPairAdb: String,
+    val errorFixReloadDriver: String,
+    val healthBatteryLabel: (Int, Double?) -> String,
+    val healthStorageLabel: (Double) -> String,
+    val healthRamLabel: (Long) -> String,
+    val healthDnsDefault: String,
+    val presetSectionTitle: String,
+    val presetRecommendedTitle: String,
+    val presetRecommendedDesc: String,
+    val presetBatteryTitle: String,
+    val presetBatteryDesc: String,
+    val presetSmoothTitle: String,
+    val presetSmoothDesc: String,
+    val btnPreviewPresetItems: (Int) -> String,
+    val btnHidePresetItems: String,
+    val homeConnectGuideTitle: String,
+    val homeConnectStep1: String,
+    val homeConnectStep2: String,
+    val homeConnectStep3: String,
+    val tweaksSearchHint: String,
+    val catAll: String,
+    val catNotif: String,
+    val catDisplaySmooth: String,
+    val catBatteryBg: String,
+    val catPrivacyNet: String,
+    val catCnBanking: String,
+    val notifPickerHint: String,
+    val notifCustomToggle: String,
+    val featAnimInstant: String,
+    val featRefreshTitle: String,
+    val featRefreshDesc: String,
+    val btnRefreshDefault: String,
+    val btnRefresh60: String,
+    val btnRefresh90: String,
+    val btnRefresh120: String,
+    val featBlurTitle: String,
+    val featBlurDesc: String,
+    val btnBlurDisable: String,
+    val btnBlurEnable: String,
+    val featTrimCacheTitle: String,
+    val featTrimCacheDesc: String,
+    val btnTrimCacheNow: String,
+    val featDozeTitle: String,
+    val featDozeDesc: String,
+    val btnDozeAggressive: String,
+    val btnDozeDefault: String,
+    val featFixedPerfTitle: String,
+    val featFixedPerfDesc: String,
+    val btnFixedPerfOn: String,
+    val btnFixedPerfOff: String,
+    val featDensityTitle: String,
+    val featDensityDesc: String,
+    val btnDensityCompact: String,
+    val btnDensityLarge: String,
+    val btnDensityReset: String,
+    val featRamPlusTitle: String,
+    val featRamPlusDesc: String,
+    val btnRamPlusOff: String,
+    val btnRamPlusDefault: String,
+    val featCaptiveTitle: String,
+    val featCaptiveDesc: String,
+    val btnCaptiveOff: String,
+    val btnCaptiveDefault: String,
+    val btnDnsQuad9: String,
+    val dnsCustomHint: String,
+    val btnDnsApplyCustom: String,
+    val appsFilterAllInstalled: String,
+    val appsSearchAllHint: String,
+    val btnRestrictBg: String,
+    val btnRestrictedBg: String,
+    val btnUnrestrictBg: String,
+    val btnPrioritizeNotif: String,
+    val btnPrioritizedNotif: String,
+    val btnGrantRestricted: String,
+    val btnEnableBack: String,
+    val btnUnfreezeApp: String,
+    val badgeThirdPartyApp: String,
+    val badgeSystemApp: String,
+    val btnRollbackAll: (Int) -> String,
+    val sectionAdvancedDiagTitle: String,
+    val sectionAdvancedDiagDesc: String,
+    val btnShowAdvanced: String,
+    val btnHideAdvanced: String
 ) {
     fun romRegionLabel(region: RomRegion): String = when (language) {
         AppLanguage.VI -> when (region) {
@@ -198,6 +289,11 @@ data class AppStrings(
             "setting_global" -> "Cài đặt hệ thống"
             "setting_system" -> "Ngôn ngữ hệ thống"
             "tweak_settings" -> "Tinh chỉnh hệ thống"
+            "setting_refresh_rate" -> "Tần số quét màn hình"
+            "wm_density" -> "Tỉ lệ hiển thị (DPI)"
+            "power_fixed_perf" -> "Chế độ hiệu năng game"
+            "app_standby" -> "Hạn chế chạy nền"
+            "device_config_doze" -> "Ngủ sâu Doze"
             else -> type
         }
         AppLanguage.EN -> when (type) {
@@ -206,7 +302,47 @@ data class AppStrings(
             "setting_global" -> "Global Setting"
             "setting_system" -> "System Setting"
             "tweak_settings" -> "System Tweak"
+            "setting_refresh_rate" -> "Display Refresh Rate"
+            "wm_density" -> "Display Density (DPI)"
+            "power_fixed_perf" -> "Fixed Performance Mode"
+            "app_standby" -> "Background Standby Limit"
+            "device_config_doze" -> "Fast Doze Tuning"
             else -> type
+        }
+    }
+
+    fun friendlySnapshotTitle(type: String, target: String): String = when (language) {
+        AppLanguage.VI -> when (type) {
+            "package_disable", "package_suspend", "app_standby" ->
+                vn.droidtune.adb.core.PopularAppsCatalog.displayNameFor(target)
+            "setting_global" -> when (target) {
+                "private_dns" -> "DNS riêng tư chặn quảng cáo"
+                "animation_scale" -> "Tốc độ hiệu ứng chuyển cảnh"
+                else -> target
+            }
+            "setting_system" -> if (target == "system_locales") "Ngôn ngữ hệ thống (vi-VN)" else target
+            "setting_refresh_rate" -> "Tần số quét màn hình"
+            "wm_density" -> "Tỉ lệ hiển thị màn hình (DPI)"
+            "power_fixed_perf" -> "Chế độ hiệu năng cố định"
+            "device_config_doze" -> "Ngủ sâu Doze nhanh"
+            else -> target.replace('_', ' ')
+                .replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+        }
+        AppLanguage.EN -> when (type) {
+            "package_disable", "package_suspend", "app_standby" ->
+                vn.droidtune.adb.core.PopularAppsCatalog.displayNameFor(target)
+            "setting_global" -> when (target) {
+                "private_dns" -> "Private DNS"
+                "animation_scale" -> "Window Animation Scale"
+                else -> target
+            }
+            "setting_system" -> if (target == "system_locales") "System Locale (vi-VN)" else target
+            "setting_refresh_rate" -> "Display Refresh Rate"
+            "wm_density" -> "Display Density (DPI)"
+            "power_fixed_perf" -> "Fixed Performance Mode"
+            "device_config_doze" -> "Fast Doze Tuning"
+            else -> target.replace('_', ' ')
+                .replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
         }
     }
 
@@ -389,7 +525,99 @@ data class AppStrings(
             dialogBugDescPlaceholder = "Ví dụ: Ghép đôi báo lỗi hoặc không tắt được ứng dụng...",
             dialogBugPreviewLabel = "Xem trước dữ liệu chẩn đoán",
             dialogBugSubmitGithub = "Sao chép & Mở trang báo lỗi GitHub",
-            dialogCancel = "Hủy"
+            dialogCancel = "Hủy",
+            navHome = "Trang chủ",
+            navTweaks = "Tinh chỉnh",
+            navApps = "Ứng dụng",
+            navSettings = "Cài đặt",
+            errorViewDetails = "Xem chi tiết",
+            errorDetailsDialogTitle = "Chi tiết lỗi kỹ thuật",
+            errorFixOpenDevOptions = "Mở Tùy chọn nhà phát triển",
+            errorFixPairAdb = "Mở ghép đôi ADB",
+            errorFixReloadDriver = "Thử tải lại hồ sơ",
+            healthBatteryLabel = { pct, temp ->
+                if (temp != null) "Pin $pct% (${"%.1f".format(temp)}°C)" else "Pin $pct%"
+            },
+            healthStorageLabel = { freeGb -> "Trống ${"%.1f".format(freeGb)} GB" },
+            healthRamLabel = { freeMb -> "RAM trống ${freeMb} MB" },
+            healthDnsDefault = "DNS mặc định",
+            presetSectionTitle = "Chọn chế độ tối ưu",
+            presetRecommendedTitle = "Chuẩn (Khuyên dùng)",
+            presetRecommendedDesc = "Mượt, chặn quảng cáo DNS, chống trễ thông báo, dọn rác an toàn.",
+            presetBatteryTitle = "Pin tối đa",
+            presetBatteryDesc = "Thêm đóng băng nền sâu, ngủ sâu Doze nhanh, dọn bộ nhớ đệm.",
+            presetSmoothTitle = "Mượt & Game",
+            presetSmoothDesc = "Hiệu ứng 0.5x, tắt làm mờ nặng, chạm nhạy 250ms, làm mới mượt.",
+            btnPreviewPresetItems = { count -> "Xem danh sách mục tối ưu ($count)" },
+            btnHidePresetItems = "Thu gọn danh sách",
+            homeConnectGuideTitle = "Cách kết nối nhanh không cần máy tính:",
+            homeConnectStep1 = "1. Bấm nút bên dưới để bật Thông báo ghép đôi và mở Tùy chọn nhà phát triển.",
+            homeConnectStep2 = "2. Bật 'Gỡ lỗi không dây' -> chọn 'Ghép đôi thiết bị bằng mã'.",
+            homeConnectStep3 = "3. Kéo thanh thông báo xuống và gõ đúng 6 chữ số là xong.",
+            tweaksSearchHint = "Tìm tinh chỉnh (ví dụ: DNS, 120Hz, Pin, Mờ)...",
+            catAll = "Tất cả",
+            catNotif = "Thông báo",
+            catDisplaySmooth = "Mượt & Màn hình",
+            catBatteryBg = "Pin & Nền",
+            catPrivacyNet = "Riêng tư & Mạng",
+            catCnBanking = "Xách tay & Ngân hàng",
+            notifPickerHint = "Chạm để chọn ứng dụng cần nhận thông báo tức thì:",
+            notifCustomToggle = "Nhập mã gói ứng dụng khác",
+            featAnimInstant = "Tắt (0.0x)",
+            featRefreshTitle = "Tần số quét màn hình",
+            featRefreshDesc = "Khóa 120Hz/90Hz siêu mượt hoặc 60Hz tiết kiệm pin (có thể khôi phục mặc định).",
+            btnRefreshDefault = "Mặc định",
+            btnRefresh60 = "60Hz Pin",
+            btnRefresh90 = "90Hz",
+            btnRefresh120 = "120Hz Mượt",
+            featBlurTitle = "Tắt làm mờ cửa sổ (Giảm giật lag GPU)",
+            featBlurDesc = "Thay hiệu ứng mờ nền nặng bằng nền phẳng giúp cuộn và đa nhiệm mượt hơn (Android 12+).",
+            btnBlurDisable = "Tắt làm mờ",
+            btnBlurEnable = "Bật mặc định",
+            featTrimCacheTitle = "Dọn bộ nhớ đệm (Cache) toàn máy",
+            featTrimCacheDesc = "Giải phóng dung lượng rác tạm thời của các ứng dụng mà không mất dữ liệu cá nhân.",
+            btnTrimCacheNow = "Dọn Cache ngay",
+            featDozeTitle = "Ngủ sâu Doze nhanh khi tắt màn",
+            featDozeDesc = "Đưa máy vào trạng thái tiết kiệm pin chờ sớm hơn sau khi tắt màn hình (Android 11+).",
+            btnDozeAggressive = "Bật ngủ sâu nhanh",
+            btnDozeDefault = "Mặc định",
+            featFixedPerfTitle = "Chế độ hiệu năng cố định (Chơi game)",
+            featFixedPerfDesc = "Giữ xung nhịp ổn định khi chơi game. Lưu ý: dễ nóng và hao pin hơn, nên tắt sau khi chơi.",
+            btnFixedPerfOn = "Bật hiệu năng",
+            btnFixedPerfOff = "Tắt",
+            featDensityTitle = "Tỉ lệ hiển thị màn hình (DPI)",
+            featDensityDesc = "Thu gọn để xem nhiều nội dung hơn hoặc phóng to chữ dễ đọc hơn.",
+            btnDensityCompact = "Gọn hơn (-10%)",
+            btnDensityLarge = "Chữ lớn (+10%)",
+            btnDensityReset = "Mặc định",
+            featRamPlusTitle = "Tắt RAM Ảo (RAM Plus)",
+            featRamPlusDesc = "Giảm ghi bộ nhớ flash trên máy Samsung / tương thích (khởi động lại sau khi đổi).",
+            btnRamPlusOff = "Tắt (0 MB)",
+            btnRamPlusDefault = "Mặc định (4 GB)",
+            featCaptiveTitle = "Tắt kiểm tra cổng Wi-Fi (Captive Portal)",
+            featCaptiveDesc = "Khắc phục tình trạng Wi-Fi báo dấu chấm than (!) dù vẫn có mạng trên ROM nội địa.",
+            btnCaptiveOff = "Tắt kiểm tra",
+            btnCaptiveDefault = "Mặc định",
+            btnDnsQuad9 = "Quad9",
+            dnsCustomHint = "Tên miền DNS riêng tư (vd: dns.nextdns.io)",
+            btnDnsApplyCustom = "Đặt DNS",
+            appsFilterAllInstalled = "Tất cả app máy",
+            appsSearchAllHint = "Tìm tên ứng dụng để đóng băng hoặc hạn chế chạy nền...",
+            btnRestrictBg = "Hạn chế nền",
+            btnRestrictedBg = "Đã hạn chế",
+            btnUnrestrictBg = "Mở lại nền",
+            btnPrioritizeNotif = "Ưu tiên tin",
+            btnPrioritizedNotif = "Đã ưu tiên",
+            btnGrantRestricted = "Mở quyền hạn chế",
+            btnEnableBack = "Bật lại",
+            btnUnfreezeApp = "Gỡ đóng băng",
+            badgeThirdPartyApp = "Cài thêm",
+            badgeSystemApp = "Hệ thống",
+            btnRollbackAll = { count -> "Khôi phục tất cả ($count mục)" },
+            sectionAdvancedDiagTitle = "Chẩn đoán, Nhật ký & Nguồn nâng cao",
+            sectionAdvancedDiagDesc = "Dành cho kiểm tra kỹ thuật, tùy chỉnh nguồn hồ sơ và gửi báo lỗi GitHub.",
+            btnShowAdvanced = "Mở nâng cao",
+            btnHideAdvanced = "Thu gọn"
         )
 
         val English = AppStrings(
@@ -557,7 +785,99 @@ data class AppStrings(
             dialogBugDescPlaceholder = "Example: Pairing failed or debloat returned SecurityException...",
             dialogBugPreviewLabel = "Diagnostic Payload Preview",
             dialogBugSubmitGithub = "Copy Logs & Open GitHub Issue",
-            dialogCancel = "Cancel"
+            dialogCancel = "Cancel",
+            navHome = "Home",
+            navTweaks = "Tweaks",
+            navApps = "Apps",
+            navSettings = "Settings",
+            errorViewDetails = "View Details",
+            errorDetailsDialogTitle = "Technical Error Details",
+            errorFixOpenDevOptions = "Open Developer Options",
+            errorFixPairAdb = "Open ADB Pairing",
+            errorFixReloadDriver = "Retry Profile Load",
+            healthBatteryLabel = { pct, temp ->
+                if (temp != null) "Battery $pct% (${"%.1f".format(temp)}°C)" else "Battery $pct%"
+            },
+            healthStorageLabel = { freeGb -> "${"%.1f".format(freeGb)} GB free" },
+            healthRamLabel = { freeMb -> "${freeMb} MB RAM free" },
+            healthDnsDefault = "Default DNS",
+            presetSectionTitle = "Choose Optimization Profile",
+            presetRecommendedTitle = "Balanced (Recommended)",
+            presetRecommendedDesc = "Smooth UI, ad-blocking DNS, instant alerts, safe bloat cleanup.",
+            presetBatteryTitle = "Max Battery",
+            presetBatteryDesc = "Adds deep background freeze, faster Doze sleep, and cache trim.",
+            presetSmoothTitle = "Smooth & Gaming",
+            presetSmoothDesc = "0.5x animations, no window blur, 250ms touch, high refresh rate.",
+            btnPreviewPresetItems = { count -> "Preview items to apply ($count)" },
+            btnHidePresetItems = "Hide item preview",
+            homeConnectGuideTitle = "Quick wireless setup (no PC needed):",
+            homeConnectStep1 = "1. Tap below to start the Pairing Notification & open Developer Options.",
+            homeConnectStep2 = "2. Enable Wireless Debugging -> tap 'Pair device with pairing code'.",
+            homeConnectStep3 = "3. Pull down the notification shade and enter the 6-digit code.",
+            tweaksSearchHint = "Search tweaks (e.g. DNS, 120Hz, Battery, Blur)...",
+            catAll = "All",
+            catNotif = "Notifications",
+            catDisplaySmooth = "Smooth & Display",
+            catBatteryBg = "Battery & Background",
+            catPrivacyNet = "Privacy & Network",
+            catCnBanking = "Imported & Banking",
+            notifPickerHint = "Tap apps to keep instant notifications alive:",
+            notifCustomToggle = "Add custom package ID",
+            featAnimInstant = "Instant (0.0x)",
+            featRefreshTitle = "Display Refresh Rate",
+            featRefreshDesc = "Lock 120Hz/90Hz smoothness or 60Hz battery saver (reversible to default).",
+            btnRefreshDefault = "Default",
+            btnRefresh60 = "60Hz Saver",
+            btnRefresh90 = "90Hz",
+            btnRefresh120 = "120Hz Smooth",
+            featBlurTitle = "Disable Window Blurs (Boost GPU Fluidity)",
+            featBlurDesc = "Replaces heavy GPU blur layers with crisp surfaces on Android 12+.",
+            btnBlurDisable = "Disable Blurs",
+            btnBlurEnable = "Default",
+            featTrimCacheTitle = "Trim System App Caches",
+            featTrimCacheDesc = "Reclaims temporary cache storage across all apps without deleting personal data.",
+            btnTrimCacheNow = "Clean Cache Now",
+            featDozeTitle = "Faster Deep Doze Sleep",
+            featDozeDesc = "Triggers Android idle power saving sooner after screen-off (Android 11+).",
+            btnDozeAggressive = "Enable Fast Doze",
+            btnDozeDefault = "Default",
+            featFixedPerfTitle = "Fixed Performance Mode (Gaming)",
+            featFixedPerfDesc = "Locks CPU/GPU clocks for gaming. Note: increases heat & battery drain.",
+            btnFixedPerfOn = "Enable Boost",
+            btnFixedPerfOff = "Turn Off",
+            featDensityTitle = "Display Density Scaling (DPI)",
+            featDensityDesc = "Show more content (-10%) or larger readable UI (+10%).",
+            btnDensityCompact = "Compact (-10%)",
+            btnDensityLarge = "Larger (+10%)",
+            btnDensityReset = "Default",
+            featRamPlusTitle = "Disable Virtual RAM (RAM Plus)",
+            featRamPlusDesc = "Reduces swap overhead on Samsung & compatible OEMs (reboot applies).",
+            btnRamPlusOff = "Off (0 MB)",
+            btnRamPlusDefault = "Default (4 GB)",
+            featCaptiveTitle = "Disable Wi-Fi Captive Portal Probe",
+            featCaptiveDesc = "Fixes false 'No Internet (!)' Wi-Fi warnings on China ROMs or restricted networks.",
+            btnCaptiveOff = "Disable Probe",
+            btnCaptiveDefault = "Default",
+            btnDnsQuad9 = "Quad9",
+            dnsCustomHint = "Custom DoT hostname (e.g. dns.nextdns.io)",
+            btnDnsApplyCustom = "Set DNS",
+            appsFilterAllInstalled = "All Installed",
+            appsSearchAllHint = "Search any installed app to freeze or restrict background...",
+            btnRestrictBg = "Restrict BG",
+            btnRestrictedBg = "Restricted",
+            btnUnrestrictBg = "Allow BG",
+            btnPrioritizeNotif = "Keep Alive",
+            btnPrioritizedNotif = "Prioritized",
+            btnGrantRestricted = "Allow Restricted",
+            btnEnableBack = "Enable",
+            btnUnfreezeApp = "Unfreeze",
+            badgeThirdPartyApp = "User App",
+            badgeSystemApp = "System",
+            btnRollbackAll = { count -> "Restore All ($count items)" },
+            sectionAdvancedDiagTitle = "Diagnostics, Logs & Driver Source",
+            sectionAdvancedDiagDesc = "Technical logs, custom driver repo URL, and GitHub bug reporting.",
+            btnShowAdvanced = "Show Advanced",
+            btnHideAdvanced = "Hide"
         )
     }
 }

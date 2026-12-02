@@ -21,8 +21,16 @@
       "descEn": "Disables personalized ad ID tracking and activity-start telemetry.",
       "minSdk": 29,
       "settings": [
-        {"namespace": "global", "key": "personalized_ad_enabled", "value": "0"},
-        {"namespace": "global", "key": "activity_starts_logging_enabled", "value": "0"}
+        {
+          "namespace": "global",
+          "key": "personalized_ad_enabled",
+          "value": "0"
+        },
+        {
+          "namespace": "global",
+          "key": "activity_starts_logging_enabled",
+          "value": "0"
+        }
       ]
     },
     {
@@ -34,8 +42,16 @@
       "descEn": "Tightens long-press and multi-press recognition delay to 250ms.",
       "minSdk": 29,
       "settings": [
-        {"namespace": "secure", "key": "long_press_timeout", "value": "250"},
-        {"namespace": "secure", "key": "multi_press_timeout", "value": "250"}
+        {
+          "namespace": "secure",
+          "key": "long_press_timeout",
+          "value": "250"
+        },
+        {
+          "namespace": "secure",
+          "key": "multi_press_timeout",
+          "value": "250"
+        }
       ]
     },
     {
@@ -47,7 +63,11 @@
       "descEn": "Disables Android 12+ phantom process restrictions.",
       "minSdk": 31,
       "settings": [
-        {"namespace": "global", "key": "settings_enable_monitor_phantom_procs", "value": "false"}
+        {
+          "namespace": "global",
+          "key": "settings_enable_monitor_phantom_procs",
+          "value": "false"
+        }
       ]
     },
     {
@@ -59,7 +79,11 @@
       "descEn": "Stops background BLE beacon scanning when Bluetooth is off.",
       "minSdk": 29,
       "settings": [
-        {"namespace": "global", "key": "ble_scan_always_enabled", "value": "0"}
+        {
+          "namespace": "global",
+          "key": "ble_scan_always_enabled",
+          "value": "0"
+        }
       ]
     },
     {
@@ -71,19 +95,140 @@
       "descEn": "Disables always-on Wi-Fi scanning and enforces background scan throttling.",
       "minSdk": 29,
       "settings": [
-        {"namespace": "global", "key": "wifi_scan_always_enabled", "value": "0"},
-        {"namespace": "global", "key": "wifi_scan_throttle_enabled", "value": "1"}
+        {
+          "namespace": "global",
+          "key": "wifi_scan_always_enabled",
+          "value": "0"
+        },
+        {
+          "namespace": "global",
+          "key": "wifi_scan_throttle_enabled",
+          "value": "1"
+        }
+      ]
+    },
+    {
+      "id": "disable_window_blurs",
+      "category": "display",
+      "titleVi": "Tắt làm mờ cửa sổ GPU (Android 12+)",
+      "titleEn": "Disable GPU Window Blurs (Android 12+)",
+      "descVi": "Giảm tải GPU khi kéo thanh thông báo và đa nhiệm giúp máy mượt và mát hơn.",
+      "descEn": "Replaces heavy real-time Gaussian window blurs to boost UI fluidity and battery.",
+      "minSdk": 31,
+      "recommendedDefault": true,
+      "settings": [
+        {
+          "namespace": "global",
+          "key": "disable_window_blurs",
+          "value": "1"
+        }
+      ]
+    },
+    {
+      "id": "cached_apps_freezer",
+      "category": "battery",
+      "titleVi": "Đóng băng ứng dụng nền (Cgroup Freezer)",
+      "titleEn": "Enable Cached Apps Freezer",
+      "descVi": "Đưa ứng dụng tạm nghỉ vào trạng thái 0% CPU để kéo dài pin chờ.",
+      "descEn": "Freezes cached background apps in Linux cgroup v2 to cut idle CPU drain.",
+      "minSdk": 30,
+      "recommendedDefault": true,
+      "settings": [
+        {
+          "namespace": "global",
+          "key": "cached_apps_freezer",
+          "value": "enabled"
+        }
+      ]
+    },
+    {
+      "id": "adaptive_battery_on",
+      "category": "battery",
+      "titleVi": "Bật Pin thích ứng & App Standby",
+      "titleEn": "Enable Adaptive Battery & App Standby",
+      "descVi": "Đảm bảo cơ chế quản lý pin thông minh của Android hoạt động tối ưu.",
+      "descEn": "Ensures Android Adaptive Battery and App Standby buckets are active.",
+      "minSdk": 29,
+      "recommendedDefault": true,
+      "settings": [
+        {
+          "namespace": "global",
+          "key": "adaptive_battery_management_enabled",
+          "value": "1"
+        },
+        {
+          "namespace": "global",
+          "key": "app_standby_enabled",
+          "value": "1"
+        }
+      ]
+    },
+    {
+      "id": "captive_portal_off",
+      "category": "system",
+      "titleVi": "Tắt kiểm tra cổng Wi-Fi (tránh báo mất mạng giả)",
+      "titleEn": "Disable Wi-Fi Captive Portal Probe",
+      "descVi": "Tránh lỗi Wi-Fi hiện dấu chấm than (!) trên một số ROM nội địa.",
+      "descEn": "Stops background connectivity probes that cause false 'No internet' Wi-Fi warnings.",
+      "minSdk": 29,
+      "recommendedDefault": false,
+      "settings": [
+        {
+          "namespace": "global",
+          "key": "captive_portal_mode",
+          "value": "0"
+        }
       ]
     }
   ],
   "bloatware": [
-    {"pkg": "com.meizu.mstore", "label": "Meizu App Store (Nội địa)", "removal": "Recommended", "desc": "Kho ứng dụng nội địa Trung Quốc"},
-    {"pkg": "com.android.browser", "label": "Meizu Browser (Nội địa)", "removal": "Recommended", "desc": "Trình duyệt nội địa Trung Quốc"},
-    {"pkg": "com.meizu.flyme.gamecenter", "label": "Flyme Game Center", "removal": "Recommended", "desc": "Trung tâm trò chơi nội địa"},
-    {"pkg": "com.meizu.media.music", "label": "Meizu Music (Nội địa)", "removal": "Recommended", "desc": "Trình nghe nhạc nội địa Trung Quốc"},
-    {"pkg": "com.meizu.media.video", "label": "Meizu Video (Nội địa)", "removal": "Recommended", "desc": "Ứng dụng xem video nội địa"},
-    {"pkg": "com.meizu.mread", "label": "Meizu Reader (Nội địa)", "removal": "Recommended", "desc": "Ứng dụng đọc sách nội địa"},
-    {"pkg": "com.meizu.net.bbs", "label": "Meizu Community", "removal": "Recommended", "desc": "Ứng dụng cộng đồng Meizu nội địa"},
-    {"pkg": "com.meizu.cloud", "label": "Flyme Cloud", "removal": "Advanced", "desc": "Lưu ý: Cần thiết nếu bạn đồng bộ tài khoản Flyme"}
+    {
+      "pkg": "com.meizu.mstore",
+      "label": "Meizu App Store (Nội địa)",
+      "removal": "Recommended",
+      "desc": "Kho ứng dụng nội địa Trung Quốc"
+    },
+    {
+      "pkg": "com.android.browser",
+      "label": "Meizu Browser (Nội địa)",
+      "removal": "Recommended",
+      "desc": "Trình duyệt nội địa Trung Quốc"
+    },
+    {
+      "pkg": "com.meizu.flyme.gamecenter",
+      "label": "Flyme Game Center",
+      "removal": "Recommended",
+      "desc": "Trung tâm trò chơi nội địa"
+    },
+    {
+      "pkg": "com.meizu.media.music",
+      "label": "Meizu Music (Nội địa)",
+      "removal": "Recommended",
+      "desc": "Trình nghe nhạc nội địa Trung Quốc"
+    },
+    {
+      "pkg": "com.meizu.media.video",
+      "label": "Meizu Video (Nội địa)",
+      "removal": "Recommended",
+      "desc": "Ứng dụng xem video nội địa"
+    },
+    {
+      "pkg": "com.meizu.mread",
+      "label": "Meizu Reader (Nội địa)",
+      "removal": "Recommended",
+      "desc": "Ứng dụng đọc sách nội địa"
+    },
+    {
+      "pkg": "com.meizu.net.bbs",
+      "label": "Meizu Community",
+      "removal": "Recommended",
+      "desc": "Ứng dụng cộng đồng Meizu nội địa"
+    },
+    {
+      "pkg": "com.meizu.cloud",
+      "label": "Flyme Cloud",
+      "removal": "Advanced",
+      "desc": "Lưu ý: Cần thiết nếu bạn đồng bộ tài khoản Flyme"
+    }
   ]
 }

@@ -69,13 +69,16 @@ class DriverCatalogValidationTest {
             assertEquals(entry.getBoolean("needsNotificationFix"), drv.getBoolean("needsNotificationFix"))
 
             val tweaksArr = drv.getJSONArray("tweaks")
-            assertTrue("Expected at least 5 tweaks in $fileName", tweaksArr.length() >= 5)
+            assertTrue("Expected at least 8 tweaks in $fileName", tweaksArr.length() >= 8)
             val seenTweakIds = mutableSetOf<String>()
             for (t in 0 until tweaksArr.length()) {
                 val tw = tweaksArr.getJSONObject(t)
                 val tid = tw.getString("id")
                 assertTrue("Duplicate tweak $tid in $fileName", seenTweakIds.add(tid))
                 assertTrue("Missing titles for tweak $tid in $fileName", tw.getString("titleVi").isNotBlank() && tw.getString("titleEn").isNotBlank())
+                if (tid == "ram_plus_off" || tid == "captive_portal_off") {
+                    assertFalse("Situational tweak $tid must have recommendedDefault=false", tw.optBoolean("recommendedDefault", true))
+                }
                 val settingsArr = tw.getJSONArray("settings")
                 assertTrue("Empty settings for tweak $tid in $fileName", settingsArr.length() > 0)
                 for (s in 0 until settingsArr.length()) {

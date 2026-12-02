@@ -6,11 +6,41 @@ import vn.droidtune.adb.core.DeviceInfo
 import vn.droidtune.adb.core.DriverTweak
 import vn.droidtune.adb.core.OemDriver
 import vn.droidtune.adb.core.SnapshotEntry
+import vn.droidtune.adb.features.DeviceDiagnostics
 import java.io.File
 
 enum class AppLanguage(val code: String) {
     VI("vi"),
     EN("en")
+}
+
+enum class MainTab {
+    HOME,
+    TWEAKS,
+    APPS,
+    SETTINGS
+}
+
+enum class OptimizationPreset {
+    RECOMMENDED,
+    BATTERY,
+    SMOOTH
+}
+
+enum class TweakCategoryFilter {
+    ALL,
+    NOTIFICATIONS,
+    DISPLAY_SMOOTH,
+    BATTERY_BACKGROUND,
+    PRIVACY_NETWORK,
+    CN_BANKING
+}
+
+enum class ErrorSuggestedAction {
+    NONE,
+    OPEN_DEV_OPTIONS,
+    OPEN_PAIRING,
+    RELOAD_DRIVER
 }
 
 enum class ThemeMode(val code: String) {
@@ -44,7 +74,15 @@ enum class FeatureId {
     ANIMATION_SCALE,
     FORCE_LOCALE_VI,
     ART_DEXOPT,
-    BANKING_HIDE_ADB
+    BANKING_HIDE_ADB,
+    REFRESH_RATE,
+    DISABLE_WINDOW_BLURS,
+    TRIM_CACHES,
+    AGGRESSIVE_DOZE,
+    FIXED_PERFORMANCE,
+    DISPLAY_DENSITY,
+    RAM_PLUS_OFF,
+    CAPTIVE_PORTAL_OFF
 }
 
 enum class ApplyPhase {
@@ -79,6 +117,8 @@ data class OperationProgress(
 data class AppErrorInfo(
     val title: String,
     val message: String,
+    val technicalDetails: String = "",
+    val suggestedAction: ErrorSuggestedAction = ErrorSuggestedAction.NONE,
     val source: String = "",
     val timestampMs: Long = System.currentTimeMillis()
 )
@@ -121,7 +161,9 @@ data class MainUiState(
     val hasPairedPreviously: Boolean = false,
     val bankingApplied: Boolean = false,
     val isBusy: Boolean = false,
+    val isDriverLoading: Boolean = false,
     val operationProgress: OperationProgress? = null,
+    val selectedPreset: OptimizationPreset = OptimizationPreset.RECOMMENDED,
     val isNotificationPairingActive: Boolean = false,
     val discoveredPairingPort: Int? = null,
     val discoveredConnectPort: Int? = null,
@@ -130,14 +172,20 @@ data class MainUiState(
     val driverStatus: String = "",
     val driverError: Boolean = false,
     val driver: OemDriver? = null,
+    val diagnostics: DeviceDiagnostics? = null,
     val installedPackages: Set<String> = emptySet(),
     val enabledPackages: Set<String> = emptySet(),
     val disabledPackages: Set<String> = emptySet(),
+    val thirdPartyPackages: Set<String> = emptySet(),
     val frozenPackages: Set<String> = emptySet(),
+    val restrictedPackages: Set<String> = emptySet(),
+    val prioritizedPackages: Set<String> = emptySet(),
     val featureStatuses: Map<FeatureId, FeatureStatus> = emptyMap(),
     val tweakStatuses: Map<String, FeatureStatus> = emptyMap(),
     val activeDnsHost: String = "",
     val activeAnimationScale: String = "",
+    val activeRefreshRateLabel: String = "",
+    val activeDensityLabel: String = "",
     val activeError: AppErrorInfo? = null,
     val lastSuccessBanner: String? = null,
     val updateState: UpdateUiState = UpdateUiState.Idle,
@@ -160,6 +208,9 @@ data class MainUiState(
     val applicableTweaks: List<DriverTweak>
         get() = (driver?.tweaks ?: emptyList()).filter { device.sdkInt >= it.minSdk }
 
+    val recommendedTweaks: List<DriverTweak>
+        get() = applicableTweaks.filter { it.recommendedDefault }
+
     val coreAppliedCount: Int
         get() = coreOptimizeFeatures.count { featureStatuses[it]?.phase == ApplyPhase.APPLIED }
 
@@ -167,10 +218,10 @@ data class MainUiState(
         get() = coreOptimizeFeatures.size
 
     val tweaksAppliedCount: Int
-        get() = applicableTweaks.count { tweakStatuses[it.id]?.phase == ApplyPhase.APPLIED }
+        get() = recommendedTweaks.count { tweakStatuses[it.id]?.phase == ApplyPhase.APPLIED }
 
     val tweaksTotalCount: Int
-        get() = applicableTweaks.size
+        get() = recommendedTweaks.size
 
     val recommendedDebloatCandidatesCount: Int
         get() = driver?.bloatware?.count { entry ->

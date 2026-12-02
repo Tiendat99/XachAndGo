@@ -509,4 +509,40 @@ object KitKatIcons {
             }
         }.build()
     }
+
+    val HomeTab: ImageVector by lazy {
+        ImageVector.Builder("HomeTab", 24.dp, 24.dp, 24f, 24f).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(10f, 20f)
+                verticalLineTo(14f)
+                horizontalLineTo(14f)
+                verticalLineTo(20f)
+                horizontalLineTo(19f)
+                verticalLineTo(12f)
+                horizontalLineTo(22f)
+                lineTo(12f, 3f)
+                lineTo(2f, 12f)
+                horizontalLineTo(5f)
+                verticalLineTo(20f)
+                close()
+            }
+        }.build()
+    }
+
+    val TuneSliders: ImageVector by lazy {
+        ImageVector.Builder("TuneSliders", 24.dp, 24.dp, 24f, 24f).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2.0f,
+                strokeLineCap = StrokeCap.Round
+            ) {
+                moveTo(4f, 7f); lineTo(20f, 7f)
+                moveTo(4f, 12f); lineTo(20f, 12f)
+                moveTo(4f, 17f); lineTo(20f, 17f)
+                moveTo(9f, 4.5f); lineTo(9f, 9.5f)
+                moveTo(15f, 9.5f); lineTo(15f, 14.5f)
+                moveTo(10f, 14.5f); lineTo(10f, 19.5f)
+            }
+        }.build()
+    }
 }

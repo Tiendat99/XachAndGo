@@ -96,9 +96,16 @@ If your device needs new ROM region system properties, inspect `DeviceInspector.
 ### Field Rules & Safety Invariants
 
 - **`protectedPackages`**: OEM-critical packages (security center, launcher, push framework, system services). Every entry must pass `^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+$`.
+- **`tweaks[]`**: Optional/recommended OEM system tweaks displayed on the **Tweaks** tab and included in presets. Each tweak requires:
+  - `id`: unique within the driver, matching `^[a-z][a-z0-9_]{1,47}$`.
+  - `category`: one of `"battery"`, `"performance"`, `"privacy"`, `"system"`, or `"display"`.
+  - `titleVi`, `titleEn`, `descVi`, `descEn`: bilingual UI strings.
+  - `minSdk`: integer between `29` and `40`.
+  - `settings[]`: non-empty list of `{ "namespace": "global"|"secure"|"system", "key": "...", "value": "..." }`. Every `(namespace, key, value)` **must** be allowlisted in both `SafetyGate.ALLOWED_TWEAK_SETTINGS` (`SafetyGate.kt`) and `ALLOWED_TWEAK_SETTINGS` (`scripts/validate_drivers.py`), including numeric bounds such as `system/min_refresh_rate` & `system/peak_refresh_rate` (`0.0..240.0`), `system/font_scale` (`0.85..1.30`), and `secure/long_press_timeout` & `secure/multi_press_timeout` (`150..1000`).
+- **`limitations[]`**: Optional user-facing OEM caveats shown in Settings / Driver diagnostics.
 - **`bloatware[].pkg`**: Must be a valid package name and **must NEVER overlap** with `ProtectedPackages.CORE_SYSTEM` or this driver's `protectedPackages`.
 - **`bloatware[].removal`**: Must be one of:
-  - `"Recommended"` — Safe to disable (`pm disable-user --user 0`) on the Debloat tab.
+  - `"Recommended"` — Safe to disable (`pm disable-user --user 0`) on the **Apps** tab.
   - `"Advanced"` — Locked from disabling in the UI; only eligible for freeze (`pm suspend --user 0`) or informational listing when risk depends on user features (e.g., `com.xiaomi.joyose`).
   - `"Expert"` / `"Unsafe"` — Hard-blocked from disabling by `SafetyGate`.
 - **`autostartComponent`**: Optional `package/activity` string launched via `ComponentName.unflattenFromString` for the OEM's Autostart settings page. Verify the exported activity exists on real devices before submitting.

@@ -105,22 +105,25 @@ Toàn bộ 15 driver profile được khai báo tại [`drivers/manifest.json`](
 
 ## Các module tối ưu
 
-1. **Sửa trễ thông báo (`NotificationFixer`)**
-   - Đưa GMS (`com.google.android.gms`, nếu máy có GMS) và các app do bạn chọn (mặc định: Zalo `com.zing.zalo`, Messenger `com.facebook.orca`) vào whitelist Doze (`dumpsys deviceidle whitelist +<pkg>`).
-   - Cấp `RUN_ANY_IN_BACKGROUND` và `WAKE_LOCK` qua `cmd appops set`.
+1. **Bảng điều khiển Tổng quan, Ghép đôi thông minh & Preset 1 chạm**
+   - **Thông số sức khỏe máy (`DeviceInspector` + `DeviceDiagnostics`)**: hiển thị % pin, nhiệt độ, dung lượng trống, RAM trống, Private DNS hiện tại và driver OEM đã nạp.
+   - **Ghép đôi qua thông báo & Tự tìm cổng mDNS**: `WirelessPairingNotificationService` + `WirelessAdbDiscovery` cho phép nhập mã ghép đôi 6 số ngay trên thanh thông báo và duy trì phiên shell bền bỉ (`PersistentAdbShellSession`).
+   - **3 Chế độ tối ưu 1 chạm**: **Khuyên dùng** (*Recommended*), **Tiết kiệm pin** (*Battery & Cool*), và **Mượt & Game** (*Gaming Smooth*) gộp sẵn các tinh chỉnh an toàn kèm thanh tiến trình theo từng bước.
+2. **Sửa trễ thông báo & Danh mục App phổ biến (`PopularAppsCatalog`)**
+   - Đưa GMS (`com.google.android.gms`, nếu máy có GMS) và các ứng dụng phổ biến qua danh sách chip thân thiện (Zalo, Messenger, Telegram, WhatsApp, Gmail, MoMo, VNeID, Shopee, TikTok, Grab...) vào whitelist Doze (`dumpsys deviceidle whitelist +<pkg>`), cấp `RUN_ANY_IN_BACKGROUND` và `WAKE_LOCK` (`cmd appops set`).
    - Có nút mở nhanh trang **Autostart của hãng** (`autostartComponent`) khi driver hỗ trợ.
-2. **Dọn rác an toàn & Đóng băng app (`SafeDebloater` + `AppFreezer`)**
+3. **Quản lý Ứng dụng (Dọn rác an toàn, Đóng băng, Hạn chế chạy nền & Quyền hạn chế)**
    - **Tắt an toàn** (`pm disable-user --user 0`): chỉ mở cho gói mức `Recommended`; khóa cứng `CORE_SYSTEM`, `protectedPackages` từng hãng và các gói mức `Advanced`/`Expert`/`Unsafe`.
    - **Đóng băng** (`pm suspend --user 0`): tạm ngưng chạy nền mà vẫn giữ nguyên app và dữ liệu.
-   - Đọc trực tiếp danh sách gói từ `pm list packages` (`-e`, `-d`) để hiển thị đúng trạng thái **Tắt / Đã tắt / Chưa cài / Đã đóng băng**.
-3. **Tinh chỉnh hệ thống & Chế độ Ngân hàng (`SystemTweaks` + `ArtOptimizer`)**
+   - **Hạn chế chạy nền & Cài đặt bị hạn chế Android 13+**: áp dụng `am set-standby-bucket` (`restricted`/`active`) + `RUN_ANY_IN_BACKGROUND` cho app cài thêm, và cấp quyền `ACCESS_RESTRICTED_SETTINGS` (`appops set`) trên Android 13+ (API 33+).
+   - Đọc trực tiếp danh sách gói từ `pm list packages` (`-e`, `-d`, `-3`) để hiển thị đúng trạng thái **Tắt / Đã tắt / Chưa cài / Đã đóng băng**.
+4. **Tinh chỉnh hệ thống, Màn hình, Tinh chỉnh OEM & Chế độ Ngân hàng**
    - **Private DNS**: Chọn nhanh AdGuard DNS (`dns.adguard-dns.com`) hoặc Cloudflare (`security.cloudflare-dns.com`) chặn quảng cáo không tốn pin.
-   - **Hoạt ảnh 0.5x**: Chỉnh đồng bộ `window_animation_scale`, `transition_animation_scale`, `animator_duration_scale`.
-   - **Ép Tiếng Việt (`vi-VN`)**: Chỉ mở nút khi `driver.supportsLocaleForce == true` (các máy ROM CN).
-   - **ART Dexopt**: Chạy tối ưu biên dịch nền `cmd package bg-dexopt-job`.
-   - **Tắt ADB (Ngân hàng / VNeID)**: Tắt `adb_enabled=0`, `development_settings_enabled=0` và ngắt phiên ADB cục bộ.
-4. **Hoàn tác 1 chạm (`Rollback`)**
-   - Lưu danh sách snapshot (`package_disable`, `package_suspend`, `setting_global`, `setting_system`) kèm nhật ký thực thi để khôi phục nguyên trạng.
+   - **Màn hình & Chuyển động**: **Hoạt ảnh `0.5x`**, **Tần số quét** (`60/90/120Hz` qua `min_refresh_rate` / `peak_refresh_rate`), **Tắt làm mờ GPU** (`disable_window_blurs`), và **DPI màn hình** (`wm density` giới hạn an toàn `120..640`).
+   - **Hiệu năng, Pin & Mạng**: **Dọn Cache toàn máy** (`pm trim-caches`), **Ngủ sâu Doze nhanh** (`device_config put device_idle`), **Hiệu năng cố định** (Android 11+ / SDK 30+), **Tắt RAM ảo / RAM Plus** (`ram_expand_size`), **Captive Portal**, **ART Dexopt** (`cmd package bg-dexopt-job`), và **các `tweaks[]` riêng của từng hãng** trong driver JSON.
+   - **Ép Tiếng Việt (`vi-VN`) & Chế độ Ngân hàng / VNeID**: Chỉ mở nút ép `vi-VN` khi `driver.supportsLocaleForce == true` (ROM CN); nút **Tự đóng ADB & Kết thúc** tắt `adb_enabled=0`, `development_settings_enabled=0` rồi ngắt phiên ADB cục bộ.
+5. **Hoàn tác 1 chạm & Cài đặt (`Rollback` & `Settings`)**
+   - Lưu snapshot đầy đủ cho 10 loại thao tác (`package_disable`, `package_suspend`, `setting_global`, `setting_system`, `tweak_settings`, `setting_refresh_rate`, `wm_density`, `power_fixed_perf`, `app_standby`, `device_config_doze`) với nút **Khôi phục tất cả** 1 chạm, đổi ngôn ngữ VI/EN, giao diện Sáng/Tối/Hệ thống, kiểm tra cập nhật từ GitHub (`GitHubUpdateChecker`), và xuất báo cáo chẩn đoán / tạo Issue GitHub (`DiagnosticReportBuilder`).
 
 ---
 
@@ -128,12 +131,13 @@ Toàn bộ 15 driver profile được khai báo tại [`drivers/manifest.json`](
 
 1. Tải trực tiếp file APK hoàn chỉnh bằng nút **[Tải APK mới nhất](https://github.com/Tiendat99/XachAndGo/releases/latest/download/XachAndGo.apk)** ở đầu trang (hoặc xem mã kiểm tra SHA-256 tại [GitHub Releases](https://github.com/Tiendat99/XachAndGo/releases/latest)).
 2. Cài đặt lên điện thoại / máy tính bảng Android 10+ ra mắt từ 2020 trở lên (`first_api_level >= 29`).
-3. Ở tab **Kết nối**:
-   - Kiểm tra thông tin máy và driver OEM đã nạp.
+3. Ở tab **Tổng quan**:
+   - Kiểm tra thông số sức khỏe máy (pin, bộ nhớ, RAM trống, DNS) và driver OEM đã nạp.
    - Bấm **Mở Tùy chọn nhà phát triển** -> bật **Gỡ lỗi không dây** (*Wireless Debugging*).
-   - Chọn **Ghép đôi thiết bị bằng mã ghép đôi**, nhập **Port ghép đôi** + **Mã 6 số** vào app và bấm **Ghép đôi & Kết nối**.
-   - Những lần sau chỉ cần bật Gỡ lỗi không dây và bấm **Tự kết nối lại**.
-4. Chuyển sang các tab **Tối ưu**, **Dọn rác**, hoặc **Hoàn tác** để thao tác.
+   - Dùng **Ghép đôi qua thông báo** hoặc mở **Nhập cổng & mã thủ công** để nhập **Cổng ghép đôi** + **Mã 6 số**, sau đó bấm **Ghép đôi & Kết nối**.
+   - Những lần sau chỉ cần bật Gỡ lỗi không dây và bấm **Kết nối ADB ngay**.
+   - Chọn chế độ tối ưu 1 chạm (**Khuyên dùng**, **Tiết kiệm pin**, hoặc **Mượt & Game**), bấm **Tối ưu**, rồi bấm **Tự đóng ADB & Kết thúc** để dùng Ngân hàng / VNeID.
+4. Chuyển sang tab **Tinh chỉnh** (chống trễ Zalo/Messenger, tần số quét 60/90/120Hz, tắt làm mờ GPU, DPI màn hình, dọn Cache, ngủ sâu Doze, hiệu năng game, tắt RAM ảo, DNS riêng tư...), tab **Ứng dụng** (tắt bloatware, đóng băng, hạn chế chạy nền app cài thêm, mở quyền Cài đặt bị hạn chế Android 13+), hoặc tab **Cài đặt** để **Khôi phục tất cả** chỉ 1 chạm và xem chẩn đoán / báo lỗi GitHub.
 
 ---
 
@@ -167,7 +171,7 @@ chmod +x gradlew
 ```
 
 > [!NOTE]
-> Bộ test tự động hiện có: `LocalAdbCertificateTest`, `DeviceInspectorTest`, `GitHubDriverLoaderTest`, `SafetyGateTest`, `SnapshotManagerTest`, `DriverCatalogValidationTest`, `OptimizationEngineTest`, `MainViewModelTest`, `DroidTuneUiTest` và `DeviceAndAppSmokeTest`.
+> Bộ test tự động hiện có 17 bộ kiểm thử JVM/Robolectric/Compose (`LocalAdbCertificateTest`, `LocalAdbProtocolAndStreamTest`, `WirelessAdbDiscoveryTest`, `FloatingPairingTest`, `DeviceInspectorTest`, `GitHubDriverLoaderTest`, `SafetyGateTest`, `SnapshotManagerTest`, `DriverCatalogValidationTest`, `PopularAppsCatalogTest`, `AppUpdateCheckerTest`, `DiagnosticReportBuilderTest`, `OptimizationEngineTest`, `AppStringsTest`, `MainViewModelTest`, `DroidTuneUiTest`, `LauncherIconAndResourcesTest`) cùng kiểm thử trên thiết bị/emulator `DeviceAndAppSmokeTest`.
 
 ---
 
@@ -195,6 +199,7 @@ chmod +x gradlew
 
 ## Tài liệu & Bảo mật
 
+- [Nhật ký phiên bản (`CHANGELOG.md`)](CHANGELOG.md)
 - [Kiến trúc & Tài liệu kỹ thuật (`docs/ARCHITECTURE.md`)](docs/ARCHITECTURE.md)
 - [Hướng dẫn viết Driver OEM (`docs/DRIVER_GUIDE.md`)](docs/DRIVER_GUIDE.md)
 - [Kế hoạch & Hệ sinh thái tham khảo (`PLAN.md`)](PLAN.md)

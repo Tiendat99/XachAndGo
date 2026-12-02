@@ -20,7 +20,7 @@ Because **Xach & Go** executes local shell commands over Wireless ADB (UID 2000)
    - All mutations are blocked when ADB is disconnected or when `first_api_level < 29` (pre-2020 devices).
    - `CORE_SYSTEM` and OEM-specific `protectedPackages` are hard-blocked from disabling or freezing.
    - Only `Recommended`-tier packages can be disabled via `pm disable-user --user 0`.
-   - Package names, DNS hostnames, and animation scales are validated against strict allowlist patterns before command construction, and arguments sent to `sh -c` are POSIX-quoted.
+   - Package names, DNS hostnames, animation scales, refresh rates (`24.0..240.0` or `0`/`default`), font scales (`0.85..1.30`), display DPI (`reset` or `120..640`), standby buckets, Doze `device_config` keys, OEM driver `tweaks[]` settings (`ALLOWED_TWEAK_SETTINGS`), and rollback values (`SAFE_ROLLBACK_VAL_REGEX`) are validated against strict allowlist patterns before command construction, and arguments sent to `sh -c` are POSIX-quoted.
 4. **Mandatory Pre-Mutation Snapshots (`SnapshotManager`)**: Every reversible optimization writes its previous state to `rollback_snapshots.json` before executing ADB changes and cleans up the snapshot if the command fails.
 
 ## Reporting a Vulnerability

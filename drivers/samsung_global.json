@@ -23,7 +23,11 @@
       "descEn": "Stops continuous background Nearby Device Scanning on One UI.",
       "minSdk": 29,
       "settings": [
-        {"namespace": "system", "key": "nearby_scanning_enabled", "value": "0"}
+        {
+          "namespace": "system",
+          "key": "nearby_scanning_enabled",
+          "value": "0"
+        }
       ]
     },
     {
@@ -35,8 +39,16 @@
       "descEn": "Stops automatic Samsung crash log and security report uploads.",
       "minSdk": 29,
       "settings": [
-        {"namespace": "system", "key": "samsung_errorlog_agree", "value": "0"},
-        {"namespace": "system", "key": "send_security_reports", "value": "0"}
+        {
+          "namespace": "system",
+          "key": "samsung_errorlog_agree",
+          "value": "0"
+        },
+        {
+          "namespace": "system",
+          "key": "send_security_reports",
+          "value": "0"
+        }
       ]
     },
     {
@@ -48,7 +60,11 @@
       "descEn": "Enables Samsung Enhanced Processing for faster app launches.",
       "minSdk": 29,
       "settings": [
-        {"namespace": "global", "key": "sem_enhanced_cpu_responsiveness", "value": "1"}
+        {
+          "namespace": "global",
+          "key": "sem_enhanced_cpu_responsiveness",
+          "value": "1"
+        }
       ]
     },
     {
@@ -60,7 +76,11 @@
       "descEn": "Freezes cached background apps in Linux cgroup v2 to cut idle CPU drain.",
       "minSdk": 30,
       "settings": [
-        {"namespace": "global", "key": "cached_apps_freezer", "value": "enabled"}
+        {
+          "namespace": "global",
+          "key": "cached_apps_freezer",
+          "value": "enabled"
+        }
       ]
     },
     {
@@ -72,8 +92,16 @@
       "descEn": "Ensures Android Adaptive Battery and App Standby buckets are active.",
       "minSdk": 29,
       "settings": [
-        {"namespace": "global", "key": "adaptive_battery_management_enabled", "value": "1"},
-        {"namespace": "global", "key": "app_standby_enabled", "value": "1"}
+        {
+          "namespace": "global",
+          "key": "adaptive_battery_management_enabled",
+          "value": "1"
+        },
+        {
+          "namespace": "global",
+          "key": "app_standby_enabled",
+          "value": "1"
+        }
       ]
     },
     {
@@ -85,7 +113,11 @@
       "descEn": "Stops background BLE beacon scanning when Bluetooth is off.",
       "minSdk": 29,
       "settings": [
-        {"namespace": "global", "key": "ble_scan_always_enabled", "value": "0"}
+        {
+          "namespace": "global",
+          "key": "ble_scan_always_enabled",
+          "value": "0"
+        }
       ]
     },
     {
@@ -97,22 +129,158 @@
       "descEn": "Disables always-on Wi-Fi scanning and enforces background scan throttling.",
       "minSdk": 29,
       "settings": [
-        {"namespace": "global", "key": "wifi_scan_always_enabled", "value": "0"},
-        {"namespace": "global", "key": "wifi_scan_throttle_enabled", "value": "1"}
+        {
+          "namespace": "global",
+          "key": "wifi_scan_always_enabled",
+          "value": "0"
+        },
+        {
+          "namespace": "global",
+          "key": "wifi_scan_throttle_enabled",
+          "value": "1"
+        }
+      ]
+    },
+    {
+      "id": "disable_window_blurs",
+      "category": "display",
+      "titleVi": "Tắt làm mờ cửa sổ GPU (Android 12+)",
+      "titleEn": "Disable GPU Window Blurs (Android 12+)",
+      "descVi": "Giảm tải GPU khi kéo thanh thông báo và đa nhiệm giúp máy mượt và mát hơn.",
+      "descEn": "Replaces heavy real-time Gaussian window blurs to boost UI fluidity and battery.",
+      "minSdk": 31,
+      "recommendedDefault": true,
+      "settings": [
+        {
+          "namespace": "global",
+          "key": "disable_window_blurs",
+          "value": "1"
+        }
+      ]
+    },
+    {
+      "id": "touch_responsive",
+      "category": "performance",
+      "titleVi": "Giảm độ trễ nhấn giữ & chạm liên tiếp",
+      "titleEn": "Faster Touch Hold & Multi-Tap Response",
+      "descVi": "Rút ngắn ngưỡng nhận diện nhấn giữ xuống 250ms cho thao tác phản hồi nhanh hơn.",
+      "descEn": "Tightens long-press and multi-press recognition delay to 250ms.",
+      "minSdk": 29,
+      "recommendedDefault": true,
+      "settings": [
+        {
+          "namespace": "secure",
+          "key": "long_press_timeout",
+          "value": "250"
+        },
+        {
+          "namespace": "secure",
+          "key": "multi_press_timeout",
+          "value": "250"
+        }
+      ]
+    },
+    {
+      "id": "phantom_procs_unlimit",
+      "category": "system",
+      "titleVi": "Chống hệ thống giết tiến trình nền (Android 12+)",
+      "titleEn": "Relax Phantom Process Killer (Android 12+)",
+      "descVi": "Giảm tình trạng Android 12+ tự đóng tiến trình con khi chạy đa nhiệm nặng.",
+      "descEn": "Disables aggressive Android 12+ phantom child-process termination.",
+      "minSdk": 31,
+      "recommendedDefault": true,
+      "settings": [
+        {
+          "namespace": "global",
+          "key": "settings_enable_monitor_phantom_procs",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "id": "ram_plus_off",
+      "category": "battery",
+      "titleVi": "Tắt RAM Ảo (RAM Plus) giảm hao mòn bộ nhớ",
+      "titleEn": "Disable Virtual RAM (RAM Plus)",
+      "descVi": "Tắt hoán đổi RAM ảo giúp giảm ghi UFS và giật khựng nhẹ (khởi động lại sau khi đổi).",
+      "descEn": "Sets ram_expand_size to 0 MB to reduce flash swap overhead (reboot applies).",
+      "minSdk": 31,
+      "recommendedDefault": false,
+      "settings": [
+        {
+          "namespace": "global",
+          "key": "ram_expand_size",
+          "value": "0"
+        }
       ]
     }
   ],
   "bloatware": [
-    {"pkg": "com.samsung.android.app.tips", "label": "Samsung Tips", "removal": "Recommended", "desc": "Ứng dụng mẹo sử dụng"},
-    {"pkg": "com.samsung.android.bixby.wakeup", "label": "Bixby Voice Wakeup", "removal": "Recommended", "desc": "Đánh thức Bixby bằng giọng nói"},
-    {"pkg": "com.samsung.android.bixby.agent", "label": "Bixby Voice", "removal": "Recommended", "desc": "Trợ lý giọng nói Bixby"},
-    {"pkg": "com.samsung.android.bixbyvision.framework", "label": "Bixby Vision", "removal": "Recommended", "desc": "Khung nhận diện hình ảnh Bixby"},
-    {"pkg": "com.samsung.android.arzone", "label": "AR Zone", "removal": "Recommended", "desc": "Bộ công cụ thực tế ảo tăng cường"},
-    {"pkg": "com.sec.android.mimage.avatarstickers", "label": "AR Emoji Stickers", "removal": "Recommended", "desc": "Nhãn dán AR Emoji cài sẵn"},
-    {"pkg": "com.samsung.android.app.spage", "label": "Samsung Free", "removal": "Recommended", "desc": "Trang tin tức bên trái màn hình chính"},
-    {"pkg": "com.samsung.android.kidsinstaller", "label": "Samsung Kids", "removal": "Recommended", "desc": "Trình cài đặt chế độ trẻ em"},
-    {"pkg": "com.facebook.services", "label": "Meta Services", "removal": "Recommended", "desc": "Dịch vụ chạy nền của Facebook"},
-    {"pkg": "com.facebook.system", "label": "Meta App Installer", "removal": "Recommended", "desc": "Trình cài đặt nền của Meta"},
-    {"pkg": "com.facebook.appmanager", "label": "Meta App Manager", "removal": "Recommended", "desc": "Trình cập nhật nền của Meta"}
+    {
+      "pkg": "com.samsung.android.app.tips",
+      "label": "Samsung Tips",
+      "removal": "Recommended",
+      "desc": "Ứng dụng mẹo sử dụng"
+    },
+    {
+      "pkg": "com.samsung.android.bixby.wakeup",
+      "label": "Bixby Voice Wakeup",
+      "removal": "Recommended",
+      "desc": "Đánh thức Bixby bằng giọng nói"
+    },
+    {
+      "pkg": "com.samsung.android.bixby.agent",
+      "label": "Bixby Voice",
+      "removal": "Recommended",
+      "desc": "Trợ lý giọng nói Bixby"
+    },
+    {
+      "pkg": "com.samsung.android.bixbyvision.framework",
+      "label": "Bixby Vision",
+      "removal": "Recommended",
+      "desc": "Khung nhận diện hình ảnh Bixby"
+    },
+    {
+      "pkg": "com.samsung.android.arzone",
+      "label": "AR Zone",
+      "removal": "Recommended",
+      "desc": "Bộ công cụ thực tế ảo tăng cường"
+    },
+    {
+      "pkg": "com.sec.android.mimage.avatarstickers",
+      "label": "AR Emoji Stickers",
+      "removal": "Recommended",
+      "desc": "Nhãn dán AR Emoji cài sẵn"
+    },
+    {
+      "pkg": "com.samsung.android.app.spage",
+      "label": "Samsung Free",
+      "removal": "Recommended",
+      "desc": "Trang tin tức bên trái màn hình chính"
+    },
+    {
+      "pkg": "com.samsung.android.kidsinstaller",
+      "label": "Samsung Kids",
+      "removal": "Recommended",
+      "desc": "Trình cài đặt chế độ trẻ em"
+    },
+    {
+      "pkg": "com.facebook.services",
+      "label": "Meta Services",
+      "removal": "Recommended",
+      "desc": "Dịch vụ chạy nền của Facebook"
+    },
+    {
+      "pkg": "com.facebook.system",
+      "label": "Meta App Installer",
+      "removal": "Recommended",
+      "desc": "Trình cài đặt nền của Meta"
+    },
+    {
+      "pkg": "com.facebook.appmanager",
+      "label": "Meta App Manager",
+      "removal": "Recommended",
+      "desc": "Trình cập nhật nền của Meta"
+    }
   ]
 }

@@ -23,7 +23,12 @@ class AppStringsTest {
             vi.quickPairNotifDesc, vi.btnApplyAllOneTap, vi.btnApplyAllDone,
             vi.stepConnectTitle, vi.stepOptimizeTitle, vi.stepFinishTitle, vi.btnAutoCloseAdb,
             vi.finishDoneTitle, vi.finishDoneDesc, vi.sectionApplicableChecklist,
-            vi.sectionCoreTweaks, vi.sectionDriverTweaks, vi.sectionDebloatList, vi.toggleThemeDesc
+            vi.sectionCoreTweaks, vi.sectionDriverTweaks, vi.sectionDebloatList, vi.toggleThemeDesc,
+            vi.navHome, vi.navTweaks, vi.navApps, vi.navSettings,
+            vi.presetRecommendedTitle, vi.presetBatteryTitle, vi.presetSmoothTitle,
+            vi.featRefreshTitle, vi.featBlurTitle, vi.featTrimCacheTitle, vi.featDozeTitle,
+            vi.featFixedPerfTitle, vi.featDensityTitle, vi.featRamPlusTitle, vi.featCaptiveTitle,
+            vi.btnRollbackAll(3), vi.sectionAdvancedDiagTitle
         )
         val forbiddenMixedFragments = listOf(
             "ADB Online", "Whitelist Doze", "AppOps", "Port ghép", "Phone", "Tablet",
@@ -40,6 +45,9 @@ class AppStringsTest {
         assertTrue(vi.snapshotTypeLabel("package_disable") == "Tắt ứng dụng")
         assertTrue(vi.snapshotTypeLabel("package_suspend") == "Đóng băng ứng dụng")
         assertTrue(vi.snapshotTypeLabel("tweak_settings") == "Tinh chỉnh hệ thống")
+        assertTrue(vi.snapshotTypeLabel("setting_refresh_rate") == "Tần số quét màn hình")
+        assertTrue(vi.friendlySnapshotTitle("setting_global", "private_dns").contains("DNS"))
+        assertTrue(vi.friendlySnapshotTitle("package_disable", "com.zing.zalo") == "Zalo")
         assertTrue(vi.romRegionLabel(RomRegion.CN).contains("Trung Quốc"))
         assertTrue(vi.gmsLabel(TestFixtures.device(hasGms = false)).contains("Không có"))
     }
@@ -57,7 +65,12 @@ class AppStringsTest {
             en.quickPairNotifDesc, en.btnApplyAllOneTap, en.btnApplyAllDone,
             en.stepConnectTitle, en.stepOptimizeTitle, en.stepFinishTitle, en.btnAutoCloseAdb,
             en.finishDoneTitle, en.finishDoneDesc, en.sectionApplicableChecklist,
-            en.sectionCoreTweaks, en.sectionDriverTweaks, en.sectionDebloatList, en.toggleThemeDesc
+            en.sectionCoreTweaks, en.sectionDriverTweaks, en.sectionDebloatList, en.toggleThemeDesc,
+            en.navHome, en.navTweaks, en.navApps, en.navSettings,
+            en.presetRecommendedTitle, en.presetBatteryTitle, en.presetSmoothTitle,
+            en.featRefreshTitle, en.featBlurTitle, en.featTrimCacheTitle, en.featDozeTitle,
+            en.featFixedPerfTitle, en.featDensityTitle, en.featRamPlusTitle, en.featCaptiveTitle,
+            en.btnRollbackAll(3), en.sectionAdvancedDiagTitle
         )
         val viChars = Regex("[ăâđêôơưàáạảãằắặẳẵầấậẩẫèéẹẻẽềếệểễìíịỉĩòóọỏõồốộổỗờớợởỡùúụủũừứựửữỳýỵỷỹ]", RegexOption.IGNORE_CASE)
         uiValues.forEach { text ->

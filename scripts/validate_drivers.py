@@ -36,8 +36,8 @@ CORE_SYSTEM_PACKAGES = {
     "com.android.vending",
 }
 TWEAK_ID_RE = re.compile(r"^[a-z][a-z0-9_]{1,47}$")
-VALID_TWEAK_CATEGORIES = {"battery", "performance", "privacy", "system"}
-ALLOWED_TWEAK_SETTINGS: dict[tuple[str, str], set[str] | tuple[int, int]] = {
+VALID_TWEAK_CATEGORIES = {"battery", "performance", "privacy", "system", "display"}
+ALLOWED_TWEAK_SETTINGS: dict[tuple[str, str], set[str] | tuple[int, int] | tuple[float, float]] = {
     ("global", "ble_scan_always_enabled"): {"0", "1"},
     ("global", "wifi_scan_always_enabled"): {"0", "1"},
     ("global", "wifi_scan_throttle_enabled"): {"0", "1"},
@@ -49,14 +49,24 @@ ALLOWED_TWEAK_SETTINGS: dict[tuple[str, str], set[str] | tuple[int, int]] = {
     ("global", "app_auto_restriction_enabled"): {"0", "1"},
     ("global", "personalized_ad_enabled"): {"0", "1"},
     ("global", "sem_enhanced_cpu_responsiveness"): {"0", "1"},
+    ("global", "enhanced_processing"): {"0", "1", "2"},
+    ("global", "disable_window_blurs"): {"0", "1"},
+    ("global", "ram_expand_size"): {"0", "1024", "2048", "4096", "6144", "8192"},
+    ("global", "captive_portal_mode"): {"0", "1", "2"},
+    ("global", "stay_on_while_plugged_in"): {"0", "1", "2", "3", "7"},
     ("secure", "upload_log_pref"): {"0", "1"},
+    ("secure", "upload_deferred_log_files_allowed"): {"0", "1"},
     ("secure", "speed_mode_enable"): {"0", "1"},
     ("secure", "send_action_app_error"): {"0", "1"},
+    ("secure", "tap_duration_threshold"): {"0", "0.0", "0.1"},
     ("secure", "long_press_timeout"): (150, 1000),
     ("secure", "multi_press_timeout"): (150, 1000),
     ("system", "nearby_scanning_enabled"): {"0", "1"},
     ("system", "samsung_errorlog_agree"): {"0", "1"},
     ("system", "send_security_reports"): {"0", "1"},
+    ("system", "min_refresh_rate"): (0.0, 240.0),
+    ("system", "peak_refresh_rate"): (0.0, 240.0),
+    ("system", "font_scale"): (0.85, 1.30),
 }
 
 
@@ -164,7 +174,15 @@ def validate(sync: bool) -> int:
                         errors.append(f"{fname} tweak '{tid}' uses non-allowlisted setting {ns}/{key}")
                     elif isinstance(rule, tuple):
                         lo, hi = rule
-                        if not val.isdigit() or not (lo <= int(val) <= hi):
+                        if isinstance(lo, float) or isinstance(hi, float):
+                            try:
+                                fval = float(val)
+                            except ValueError:
+                                errors.append(f"{fname} tweak '{tid}' invalid float value '{val}' for {ns}/{key}")
+                            else:
+                                if not (lo <= fval <= hi):
+                                    errors.append(f"{fname} tweak '{tid}' out-of-range float '{val}' for {ns}/{key}")
+                        elif not val.isdigit() or not (lo <= int(val) <= hi):
                             errors.append(f"{fname} tweak '{tid}' invalid int value '{val}' for {ns}/{key}")
                     elif val not in rule:
                         errors.append(f"{fname} tweak '{tid}' invalid value '{val}' for {ns}/{key}")

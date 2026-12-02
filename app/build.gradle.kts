@@ -44,8 +44,8 @@ android {
         applicationId = "vn.droidtune.adb"
         minSdk = 29
         targetSdk = 35
-        versionCode = 4
-        versionName = "1.3.0"
+        versionCode = 5
+        versionName = "1.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Configure your GitHub raw driver repository URL via -PDROIDTUNE_DRIVER_BASE_URL=... or here
@@ -116,6 +116,7 @@ android {
         unitTests.isIncludeAndroidResources = true
         unitTests.isReturnDefaultValues = true
         unitTests.all {
+            it.maxHeapSize = "1536m"
             it.testLogging {
                 events("passed", "skipped", "failed")
             }

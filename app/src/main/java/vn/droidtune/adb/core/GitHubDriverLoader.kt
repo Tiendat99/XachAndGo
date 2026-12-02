@@ -31,6 +31,7 @@ data class DriverTweak(
     val descVi: String,
     val descEn: String,
     val minSdk: Int = 29,
+    val recommendedDefault: Boolean = true,
     val settings: List<DriverTweakSetting>
 )
 
@@ -235,6 +236,7 @@ class GitHubDriverLoader(
                     descVi = t.optString("descVi", ""),
                     descEn = t.optString("descEn", ""),
                     minSdk = t.optInt("minSdk", 29),
+                    recommendedDefault = t.optBoolean("recommendedDefault", true),
                     settings = settingsList
                 )
             }

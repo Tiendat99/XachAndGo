@@ -23,8 +23,16 @@
       "descEn": "Stops background app crash and security diagnostic report uploads.",
       "minSdk": 29,
       "settings": [
-        {"namespace": "system", "key": "send_security_reports", "value": "0"},
-        {"namespace": "secure", "key": "send_action_app_error", "value": "0"}
+        {
+          "namespace": "system",
+          "key": "send_security_reports",
+          "value": "0"
+        },
+        {
+          "namespace": "secure",
+          "key": "send_action_app_error",
+          "value": "0"
+        }
       ]
     },
     {
@@ -36,7 +44,11 @@
       "descEn": "Freezes cached background apps in Linux cgroup v2 to cut idle CPU drain.",
       "minSdk": 30,
       "settings": [
-        {"namespace": "global", "key": "cached_apps_freezer", "value": "enabled"}
+        {
+          "namespace": "global",
+          "key": "cached_apps_freezer",
+          "value": "enabled"
+        }
       ]
     },
     {
@@ -48,8 +60,16 @@
       "descEn": "Ensures Android Adaptive Battery and App Standby buckets are active.",
       "minSdk": 29,
       "settings": [
-        {"namespace": "global", "key": "adaptive_battery_management_enabled", "value": "1"},
-        {"namespace": "global", "key": "app_standby_enabled", "value": "1"}
+        {
+          "namespace": "global",
+          "key": "adaptive_battery_management_enabled",
+          "value": "1"
+        },
+        {
+          "namespace": "global",
+          "key": "app_standby_enabled",
+          "value": "1"
+        }
       ]
     },
     {
@@ -61,7 +81,11 @@
       "descEn": "Stops background BLE beacon scanning when Bluetooth is off.",
       "minSdk": 29,
       "settings": [
-        {"namespace": "global", "key": "ble_scan_always_enabled", "value": "0"}
+        {
+          "namespace": "global",
+          "key": "ble_scan_always_enabled",
+          "value": "0"
+        }
       ]
     },
     {
@@ -73,8 +97,16 @@
       "descEn": "Disables always-on Wi-Fi scanning and enforces background scan throttling.",
       "minSdk": 29,
       "settings": [
-        {"namespace": "global", "key": "wifi_scan_always_enabled", "value": "0"},
-        {"namespace": "global", "key": "wifi_scan_throttle_enabled", "value": "1"}
+        {
+          "namespace": "global",
+          "key": "wifi_scan_always_enabled",
+          "value": "0"
+        },
+        {
+          "namespace": "global",
+          "key": "wifi_scan_throttle_enabled",
+          "value": "1"
+        }
       ]
     },
     {
@@ -86,19 +118,141 @@
       "descEn": "Reduces background disk and telemetry overhead on app launches.",
       "minSdk": 29,
       "settings": [
-        {"namespace": "global", "key": "activity_starts_logging_enabled", "value": "0"}
+        {
+          "namespace": "global",
+          "key": "activity_starts_logging_enabled",
+          "value": "0"
+        }
+      ]
+    },
+    {
+      "id": "disable_window_blurs",
+      "category": "display",
+      "titleVi": "Tắt làm mờ cửa sổ GPU (Android 12+)",
+      "titleEn": "Disable GPU Window Blurs (Android 12+)",
+      "descVi": "Giảm tải GPU khi kéo thanh thông báo và đa nhiệm giúp máy mượt và mát hơn.",
+      "descEn": "Replaces heavy real-time Gaussian window blurs to boost UI fluidity and battery.",
+      "minSdk": 31,
+      "recommendedDefault": true,
+      "settings": [
+        {
+          "namespace": "global",
+          "key": "disable_window_blurs",
+          "value": "1"
+        }
+      ]
+    },
+    {
+      "id": "touch_responsive",
+      "category": "performance",
+      "titleVi": "Giảm độ trễ nhấn giữ & chạm liên tiếp",
+      "titleEn": "Faster Touch Hold & Multi-Tap Response",
+      "descVi": "Rút ngắn ngưỡng nhận diện nhấn giữ xuống 250ms cho thao tác phản hồi nhanh hơn.",
+      "descEn": "Tightens long-press and multi-press recognition delay to 250ms.",
+      "minSdk": 29,
+      "recommendedDefault": true,
+      "settings": [
+        {
+          "namespace": "secure",
+          "key": "long_press_timeout",
+          "value": "250"
+        },
+        {
+          "namespace": "secure",
+          "key": "multi_press_timeout",
+          "value": "250"
+        }
+      ]
+    },
+    {
+      "id": "phantom_procs_unlimit",
+      "category": "system",
+      "titleVi": "Chống hệ thống giết tiến trình nền (Android 12+)",
+      "titleEn": "Relax Phantom Process Killer (Android 12+)",
+      "descVi": "Giảm tình trạng Android 12+ tự đóng tiến trình con khi chạy đa nhiệm nặng.",
+      "descEn": "Disables aggressive Android 12+ phantom child-process termination.",
+      "minSdk": 31,
+      "recommendedDefault": true,
+      "settings": [
+        {
+          "namespace": "global",
+          "key": "settings_enable_monitor_phantom_procs",
+          "value": "false"
+        }
+      ]
+    },
+    {
+      "id": "captive_portal_off",
+      "category": "system",
+      "titleVi": "Tắt kiểm tra cổng Wi-Fi (tránh báo mất mạng giả)",
+      "titleEn": "Disable Wi-Fi Captive Portal Probe",
+      "descVi": "Tránh lỗi Wi-Fi hiện dấu chấm than (!) trên một số ROM nội địa.",
+      "descEn": "Stops background connectivity probes that cause false 'No internet' Wi-Fi warnings.",
+      "minSdk": 29,
+      "recommendedDefault": false,
+      "settings": [
+        {
+          "namespace": "global",
+          "key": "captive_portal_mode",
+          "value": "0"
+        }
       ]
     }
   ],
   "bloatware": [
-    {"pkg": "com.huawei.browser", "label": "Huawei Browser", "removal": "Recommended", "desc": "Trình duyệt mặc định của Huawei"},
-    {"pkg": "com.huawei.himovie", "label": "Huawei Video", "removal": "Recommended", "desc": "Ứng dụng xem phim của Huawei"},
-    {"pkg": "com.huawei.music", "label": "Huawei Music", "removal": "Recommended", "desc": "Ứng dụng nghe nhạc của Huawei"},
-    {"pkg": "com.huawei.wallet", "label": "Huawei Wallet", "removal": "Recommended", "desc": "Ví điện tử Huawei"},
-    {"pkg": "com.huawei.gamebox", "label": "Huawei GameCenter", "removal": "Recommended", "desc": "Trung tâm trò chơi nội địa"},
-    {"pkg": "com.huawei.vassistant", "label": "Celia Voice (Nội địa)", "removal": "Recommended", "desc": "Trợ lý giọng nói Huawei nội địa"},
-    {"pkg": "com.huawei.fans", "label": "My Huawei / Pollen Club", "removal": "Recommended", "desc": "Ứng dụng cộng đồng người dùng Huawei"},
-    {"pkg": "com.huawei.tips", "label": "Huawei Tips", "removal": "Recommended", "desc": "Ứng dụng mẹo sử dụng"},
-    {"pkg": "com.huawei.appmarket", "label": "Huawei AppGallery", "removal": "Advanced", "desc": "Lưu ý: Nên giữ lại để tải app khi máy không có CH Play"}
+    {
+      "pkg": "com.huawei.browser",
+      "label": "Huawei Browser",
+      "removal": "Recommended",
+      "desc": "Trình duyệt mặc định của Huawei"
+    },
+    {
+      "pkg": "com.huawei.himovie",
+      "label": "Huawei Video",
+      "removal": "Recommended",
+      "desc": "Ứng dụng xem phim của Huawei"
+    },
+    {
+      "pkg": "com.huawei.music",
+      "label": "Huawei Music",
+      "removal": "Recommended",
+      "desc": "Ứng dụng nghe nhạc của Huawei"
+    },
+    {
+      "pkg": "com.huawei.wallet",
+      "label": "Huawei Wallet",
+      "removal": "Recommended",
+      "desc": "Ví điện tử Huawei"
+    },
+    {
+      "pkg": "com.huawei.gamebox",
+      "label": "Huawei GameCenter",
+      "removal": "Recommended",
+      "desc": "Trung tâm trò chơi nội địa"
+    },
+    {
+      "pkg": "com.huawei.vassistant",
+      "label": "Celia Voice (Nội địa)",
+      "removal": "Recommended",
+      "desc": "Trợ lý giọng nói Huawei nội địa"
+    },
+    {
+      "pkg": "com.huawei.fans",
+      "label": "My Huawei / Pollen Club",
+      "removal": "Recommended",
+      "desc": "Ứng dụng cộng đồng người dùng Huawei"
+    },
+    {
+      "pkg": "com.huawei.tips",
+      "label": "Huawei Tips",
+      "removal": "Recommended",
+      "desc": "Ứng dụng mẹo sử dụng"
+    },
+    {
+      "pkg": "com.huawei.appmarket",
+      "label": "Huawei AppGallery",
+      "removal": "Advanced",
+      "desc": "Lưu ý: Nên giữ lại để tải app khi máy không có CH Play"
+    }
   ]
 }

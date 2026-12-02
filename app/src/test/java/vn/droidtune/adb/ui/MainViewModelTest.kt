@@ -543,4 +543,113 @@ class MainViewModelTest {
         assertEquals(ApplyPhase.APPLIED, vm.uiState.value.tweakStatuses["ble_scan_off"]?.phase)
         assertTrue("com.samsung.android.app.tips" in vm.uiState.value.disabledPackages)
     }
+
+    @Test
+    fun `loadDriver emits determinate progress, presets apply cleanly, and rollbackAll restores everything`() {
+        var dnsMode = "opportunistic"
+        var dnsHost = ""
+        var animScale = "1.0"
+        var blur = "0"
+        var minHz = ""
+        var peakHz = ""
+        var dozeInactive = ""
+        val disabled = mutableSetOf<String>()
+
+        adb.isSessionConnected = true
+        adb.handler = { cmd ->
+            when {
+                cmd == "pm list packages" -> ShellResult(0, "package:com.samsung.android.app.tips\npackage:com.shopee.vn")
+                cmd == "pm list packages -e" -> ShellResult(0, "package:com.shopee.vn")
+                cmd == "pm list packages -d" -> ShellResult(0, disabled.joinToString("\n") { "package:$it" })
+                cmd == "pm list packages -3" -> ShellResult(0, "package:com.shopee.vn")
+                cmd.startsWith("pm disable-user --user 0 ") -> { disabled += cmd.removePrefix("pm disable-user --user 0 ").trim(); ShellResult(0, "Success") }
+                cmd.startsWith("pm enable ") -> { disabled -= cmd.removePrefix("pm enable ").trim(); ShellResult(0, "Success") }
+                cmd.contains("private_dns_specifier dns.adguard-dns.com") -> { dnsMode = "hostname"; dnsHost = "dns.adguard-dns.com"; ShellResult(0, "") }
+                cmd.contains("private_dns_mode opportunistic") -> { dnsMode = "opportunistic"; dnsHost = ""; ShellResult(0, "") }
+                cmd == "settings get global private_dns_mode" -> ShellResult(0, dnsMode)
+                cmd == "settings get global private_dns_specifier" -> ShellResult(0, dnsHost)
+                cmd.contains("window_animation_scale 0.5") -> { animScale = "0.5"; ShellResult(0, "") }
+                cmd.contains("window_animation_scale 1.0") -> { animScale = "1.0"; ShellResult(0, "") }
+                cmd.startsWith("settings get global window_animation_scale") -> ShellResult(0, animScale)
+                cmd.startsWith("settings get global transition_animation_scale") -> ShellResult(0, animScale)
+                cmd.startsWith("settings get global animator_duration_scale") -> ShellResult(0, animScale)
+                cmd == "settings get global disable_window_blurs" -> ShellResult(0, blur)
+                cmd.contains("disable_window_blurs 1") -> { blur = "1"; ShellResult(0, "") }
+                cmd.contains("disable_window_blurs 0") -> { blur = "0"; ShellResult(0, "") }
+                cmd == "settings get system min_refresh_rate" -> ShellResult(0, minHz)
+                cmd == "settings get system peak_refresh_rate" -> ShellResult(0, peakHz)
+                cmd.contains("peak_refresh_rate 120.0") -> { minHz = "120.0"; peakHz = "120.0"; ShellResult(0, "") }
+                cmd.contains("delete system peak_refresh_rate") -> { minHz = ""; peakHz = ""; ShellResult(0, "") }
+                cmd == "cmd device_config get device_idle inactive_to" -> ShellResult(0, dozeInactive)
+                cmd.contains("inactive_to 300000") -> { dozeInactive = "300000"; ShellResult(0, "") }
+                cmd.contains("delete device_idle inactive_to") -> { dozeInactive = ""; ShellResult(0, "") }
+                cmd == "dumpsys battery" -> ShellResult(0, "level: 90\ntemperature: 320")
+                else -> ShellResult(0, "")
+            }
+        }
+
+        val vm = MainViewModel(
+            application = app,
+            adb = adb,
+            driverLoader = FakeDriverRepository(DriverLoadResult.Success(TestFixtures.samsungGlobalDriver(tweaks = emptyList()))),
+            snapshotManager = snapshots,
+            initialDevice = TestFixtures.device(manufacturer = "samsung", romRegion = RomRegion.GLOBAL, sdkInt = 34),
+            autoLoadDriver = false
+        )
+        val observedProgress = mutableListOf<OperationProgress>()
+        vm.loadDriver()
+        awaitCondition {
+            vm.uiState.value.operationProgress?.let { observedProgress += it }
+            vm.uiState.value.driver != null && !vm.uiState.value.isDriverLoading
+        }
+        assertTrue(vm.uiState.value.diagnostics?.batteryLevel == 90)
+
+        // Run BATTERY preset -> applies core + aggressive doze + cache trim
+        vm.setPreset(OptimizationPreset.BATTERY)
+        vm.applyPreset(OptimizationPreset.BATTERY, emptyList())
+        awaitCondition { !vm.uiState.value.isBusy && vm.uiState.value.appliedPercent == 100 }
+        assertEquals(ApplyPhase.APPLIED, vm.uiState.value.featureStatuses[FeatureId.AGGRESSIVE_DOZE]?.phase)
+        assertEquals(ApplyPhase.APPLIED, vm.uiState.value.featureStatuses[FeatureId.TRIM_CACHES]?.phase)
+
+        // Apply individual new features: blurs, refresh rate, standby restriction
+        vm.applyWindowBlurs(true)
+        awaitCondition { !vm.uiState.value.isBusy && vm.uiState.value.featureStatuses[FeatureId.DISABLE_WINDOW_BLURS]?.phase == ApplyPhase.APPLIED }
+
+        vm.applyRefreshRate("120.0", "120.0")
+        awaitCondition { !vm.uiState.value.isBusy && vm.uiState.value.featureStatuses[FeatureId.REFRESH_RATE]?.phase == ApplyPhase.APPLIED }
+
+        vm.restrictAppBackground("com.shopee.vn", true)
+        awaitCondition { !vm.uiState.value.isBusy && "com.shopee.vn" in vm.uiState.value.restrictedPackages }
+        assertTrue(vm.uiState.value.snapshots.size >= 4)
+
+        // 1-Tap Rollback All clears every snapshot cleanly
+        vm.rollbackAll()
+        awaitCondition { !vm.uiState.value.isBusy && vm.uiState.value.snapshots.isEmpty() }
+        assertTrue(vm.uiState.value.restrictedPackages.isEmpty())
+        assertEquals("0", blur)
+        assertEquals("", dozeInactive)
+    }
+
+    @Test
+    fun `buildFriendlyError keeps error message concise on multi-line failures while preserving technicalDetails`() {
+        adb.isSessionConnected = true
+        adb.handler = { ShellResult(-1, "", "Line 1 failure detail\nLine 2 failure detail\nLine 3 failure detail") }
+        val vm = MainViewModel(
+            application = app,
+            adb = adb,
+            driverLoader = FakeDriverRepository(DriverLoadResult.Success(TestFixtures.xiaomiCnDriver())),
+            snapshotManager = snapshots,
+            initialDevice = TestFixtures.device(),
+            autoLoadDriver = true
+        )
+        awaitCondition { vm.uiState.value.driver != null }
+
+        vm.applyAllRecommended(listOf("com.zing.zalo"))
+        awaitCondition { !vm.uiState.value.isBusy && vm.uiState.value.activeError != null }
+
+        val err = vm.uiState.value.activeError!!
+        assertTrue("Concise error summary too long: ${err.message}", err.message.length <= 150)
+        assertFalse(err.message.contains("\n"))
+        assertTrue(err.technicalDetails.contains("Line 3 failure detail"))
+    }
 }

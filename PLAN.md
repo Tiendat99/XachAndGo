@@ -1,6 +1,6 @@
 # Architecture & Implementation Plan — Xach & Go (`vn.droidtune.adb`)
 
-> **Status:** Core standalone Wireless ADB client, 15 OEM driver profiles, Fail-Closed `SafetyGate`, 1-tap `SnapshotManager`, Compose Material 3 Phone/Tablet UI, unit/Robolectric/Compose test suite, and GitHub Actions CI/CD pipelines are implemented. Open-source optimization PRs are welcome via [`CONTRIBUTING.md`](CONTRIBUTING.md).
+> **Status (v1.4.0):** Standalone Wireless ADB client with persistent shell & notification pairing, 15 OEM driver profiles with safe `tweaks[]`, Fail-Closed `SafetyGate`, 10-type 1-tap `SnapshotManager`, modular 4-tab Jetpack Compose Material 3 Phone/Tablet UI (bilingual VI/EN, Light/Dark/System theme), 1-tap optimization presets, popular apps catalog, 17 JVM/Robolectric/Compose test suites, and GitHub Actions CI/CD pipelines are implemented. Open-source optimization PRs are welcome via [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 **Goal:** Deliver a lean Android application (`< 50 MB` hard cap; ~5–12 MB release target with R8 Full Mode) that runs **without Shizuku** and **without a PC after initial Wireless Debugging pairing**, prioritizing **Fail-Closed Safety** and **1-tap Snapshot Rollback** for Android phones and tablets launched from 2020 onward (`first_api_level >= 29`, Android 10+).
 
@@ -35,23 +35,28 @@ Instead of depending on Shizuku as an external middleware service, **Xach & Go**
 
 ## 3. Repository Layout
 
-- `drivers/`: `manifest.json` + 15 OEM driver JSON files covering Top 10 official Global/VN brands and Top 10 imported CN/Carrier devices.
+- `drivers/`: `manifest.json` + 15 OEM driver JSON files covering Top 10 official Global/VN brands and Top 10 imported CN/Carrier devices (including allowlisted OEM `tweaks[]`).
 - `app/`: Kotlin + Jetpack Compose (Material 3) application (`vn.droidtune.adb`):
-  - `adb/`: `LocalAdbManager`, `AdbShellGateway`, `MinimalX509`.
-  - `core/`: `DeviceInspector`, `GitHubDriverLoader`, `SafetyGate`, `ProtectedPackages`, `SnapshotManager`.
-  - `features/`: `OptimizationEngine` (GMS/App notification fix, Safe Debloat + App Freezer, Private DNS, Animation Scale `0.5x`, `vi-VN` Locale Force, ART `bg-dexopt-job`, Banking ADB Hide, and Rollback).
-  - `ui/`: `MainActivity`, `MainViewModel`, adaptive `NavigationBar` (Phone) / `NavigationRail` (Tablet).
+  - `adb/`: `LocalAdbManager`, `PersistentAdbShellSession`, `WirelessAdbDiscovery`, `WirelessPairingBridge`, `WirelessPairingNotificationService`, `AdbShellGateway`, `MinimalX509`.
+  - `core/`: `DeviceInspector`, `GitHubDriverLoader`, `PopularAppsCatalog`, `SafetyGate`, `ProtectedPackages`, `SnapshotManager`, `AppUpdateChecker`, `DiagnosticReportBuilder`.
+  - `features/`: `OptimizationEngine` (Live `DeviceDiagnostics`, GMS/App notification fix, Safe Debloat + App Freezer + Standby restriction + Restricted Settings, Private DNS, Animation Scale `0.5x`, Refresh Rate `60/90/120Hz`, GPU Blurs, Display DPI, Trim Caches, Fast Doze, Fixed Performance, RAM Plus Off, Captive Portal, OEM Driver Tweaks, `vi-VN` Locale Force, ART `bg-dexopt-job`, Banking ADB Hide, and 10-type Rollback).
+  - `ui/`: `MainActivity`, `MainViewModel`, `MainUiState`, `AppStrings` (VI/EN), `ui/screens/` (`HomeScreen`, `TweaksScreen`, `AppsScreen`, `SettingsRestoreScreen`), `ui/components/` (`KitKatComponents`, `KitKatIcons`), `ui/theme/` (`KitKatTheme`), adaptive `NavigationBar` (Phone) / `NavigationRail` (Tablet).
 - `scripts/`: `setup-android-env.ps1` (Windows toolchain bootstrap), `verify-apk.ps1` (end-to-end validation + APK verification), `validate_drivers.py` (driver schema + LF + SHA-256 validator).
 - `docs/`: Deep-dive contributor guides (`ARCHITECTURE.md`, `DRIVER_GUIDE.md`).
 
 ---
 
-## 4. Roadmap & Community Optimization Opportunities
+## 4. Milestones & Community Optimization Opportunities
 
-Contributions via Pull Request are welcome in these areas:
+Delivered across `v1.0.0` – `v1.4.0`:
+- Standalone Wireless ADB pairing & persistent shell session (`PersistentAdbShellSession`).
+- Passive mDNS discovery (`WirelessAdbDiscovery`) + notification shade pairing (`WirelessPairingNotificationService`).
+- Modular 4-tab UI (`Home`, `Tweaks`, `Apps`, `Settings`) with 1-tap presets (**Recommended**, **Battery & Cool**, **Gaming Smooth**), bilingual VI/EN strings, Light/Dark/System themes, `PopularAppsCatalog` chips, and GitHub self-updater + diagnostic issue reporter.
 
-1. **Driver Catalog Expansion**: Verify additional OEM models, regional props, `autostartComponent` activities, and safe `Recommended` bloatware packages.
-2. **Wireless ADB & UX Ergonomics**: Faster mDNS port discovery hints, pairing notification helper, per-app package search/filter on the Debloat tab, and English/Vietnamese in-app UI string resources.
+Contributions via Pull Request remain welcome in these areas:
+
+1. **Driver Catalog Expansion**: Verify additional OEM models, regional props, `autostartComponent` activities, allowlisted `tweaks[]`, and safe `Recommended` bloatware packages.
+2. **ADB & Feature Ergonomics**: Per-OEM battery/thermal presets, Shizuku-free permission helpers, and deeper diagnostics for newer Android releases.
 3. **Reliability & Test Coverage**: Additional `DeviceInspector` OEM property fixtures, `OptimizationEngine` edge-case tests, and Android Emulator instrumented smoke checks.
 
 ---

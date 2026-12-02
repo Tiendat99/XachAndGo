@@ -319,4 +319,148 @@ class OptimizationEngineTest {
         assertEquals("1", bleValue)
         assertTrue(snapshots.loadAll().isEmpty())
     }
+
+    @Test
+    fun `setWindowBlursDisabled, setRamExpandSize, and setCaptivePortalMode work offline-driver and roll back`() = runBlocking {
+        var blur = "0"
+        var ramExpand = "4096"
+        var captive = "1"
+        adb.handler = { cmd ->
+            when {
+                cmd == "settings get global disable_window_blurs" -> ShellResult(0, blur)
+                cmd.contains("settings put global disable_window_blurs 1") -> { blur = "1"; ShellResult(0, "") }
+                cmd.contains("settings put global disable_window_blurs 0") -> { blur = "0"; ShellResult(0, "") }
+                cmd == "settings get global ram_expand_size" -> ShellResult(0, ramExpand)
+                cmd.contains("settings put global ram_expand_size 0") -> { ramExpand = "0"; ShellResult(0, "") }
+                cmd.contains("settings put global ram_expand_size 4096") -> { ramExpand = "4096"; ShellResult(0, "") }
+                cmd == "settings get global captive_portal_mode" -> ShellResult(0, captive)
+                cmd.contains("settings put global captive_portal_mode 0") -> { captive = "0"; ShellResult(0, "") }
+                cmd.contains("settings put global captive_portal_mode 1") -> { captive = "1"; ShellResult(0, "") }
+                else -> ShellResult(0, "")
+            }
+        }
+        val dev = TestFixtures.device(sdkInt = 34)
+        assertTrue(engine.setWindowBlursDisabled(dev, null, true).isSuccess)
+        assertEquals("1", blur)
+        assertTrue(engine.setRamExpandSize(dev, null, "0").isSuccess)
+        assertEquals("0", ramExpand)
+        assertTrue(engine.setCaptivePortalMode(dev, null, "0").isSuccess)
+        assertEquals("0", captive)
+
+        val snaps = snapshots.loadAll()
+        assertEquals(3, snaps.size)
+        snaps.forEach { assertTrue(engine.rollback(it).isSuccess) }
+        assertEquals("0", blur)
+        assertEquals("4096", ramExpand)
+        assertEquals("1", captive)
+        assertTrue(snapshots.loadAll().isEmpty())
+    }
+
+    @Test
+    fun `setRefreshRate, setDisplayDensity, setFixedPerformanceMode, trimAllAppCaches, and setAggressiveDoze execute and rollback`() = runBlocking {
+        var minHz = "null"
+        var peakHz = "null"
+        var ovrDpi: String? = null
+        var inactiveTo = "null"
+        adb.handler = { cmd ->
+            when {
+                cmd == "settings get system min_refresh_rate" -> ShellResult(0, minHz)
+                cmd == "settings get system peak_refresh_rate" -> ShellResult(0, peakHz)
+                cmd.contains("min_refresh_rate 120.0") -> { minHz = "120.0"; peakHz = "120.0"; ShellResult(0, "") }
+                cmd.contains("settings delete system min_refresh_rate") -> { minHz = ""; peakHz = ""; ShellResult(0, "") }
+                cmd == "wm density" -> ShellResult(0, if (ovrDpi == null) "Physical density: 440" else "Physical density: 440\nOverride density: $ovrDpi")
+                cmd.startsWith("wm density 400") -> { ovrDpi = "400"; ShellResult(0, "") }
+                cmd == "wm density reset" -> { ovrDpi = null; ShellResult(0, "") }
+                cmd == "cmd device_config get device_idle inactive_to" -> ShellResult(0, inactiveTo)
+                cmd.contains("inactive_to 300000") -> { inactiveTo = "300000"; ShellResult(0, "") }
+                cmd.contains("device_config delete device_idle inactive_to") -> { inactiveTo = ""; ShellResult(0, "") }
+                else -> ShellResult(0, "")
+            }
+        }
+        val dev = TestFixtures.device(sdkInt = 34)
+        val drv = TestFixtures.xiaomiCnDriver()
+
+        assertTrue(engine.setRefreshRate(dev, drv, "120.0", "120.0").isSuccess)
+        assertTrue(engine.setDisplayDensity(dev, drv, "400").isSuccess)
+        assertTrue(engine.setFixedPerformanceMode(dev, drv, true).isSuccess)
+        assertTrue(engine.trimAllAppCaches(dev, drv).isSuccess)
+        assertTrue(engine.setAggressiveDoze(dev, drv, true).isSuccess)
+
+        assertTrue(adb.executedCommands.contains("pm trim-caches 999999999999"))
+        assertTrue(adb.executedCommands.contains("cmd power set-fixed-performance-mode-enabled true"))
+        assertEquals("400", ovrDpi)
+        assertEquals("300000", inactiveTo)
+
+        val inspected = engine.inspectAppliedFeatures(dev, drv, emptyList(), trimCachesAlreadyApplied = true, fixedPerfAlreadyApplied = true)
+        assertEquals(ApplyPhase.APPLIED, inspected.featureStatuses[FeatureId.REFRESH_RATE]?.phase)
+        assertEquals(ApplyPhase.APPLIED, inspected.featureStatuses[FeatureId.DISPLAY_DENSITY]?.phase)
+        assertEquals(ApplyPhase.APPLIED, inspected.featureStatuses[FeatureId.AGGRESSIVE_DOZE]?.phase)
+        assertEquals(ApplyPhase.APPLIED, inspected.featureStatuses[FeatureId.TRIM_CACHES]?.phase)
+        assertEquals(ApplyPhase.APPLIED, inspected.featureStatuses[FeatureId.FIXED_PERFORMANCE]?.phase)
+
+        snapshots.loadAll().forEach { assertTrue(engine.rollback(it).isSuccess) }
+        assertTrue(adb.executedCommands.contains("cmd power set-fixed-performance-mode-enabled false"))
+        assertEquals(null, ovrDpi)
+        assertEquals("", minHz)
+        assertEquals("", inactiveTo)
+        assertTrue(snapshots.loadAll().isEmpty())
+    }
+
+    @Test
+    fun `setAppStandbyRestriction, grantRestrictedSettings, and readDeviceDiagnostics work with safety guards`() = runBlocking {
+        adb.handler = { cmd ->
+            when {
+                cmd == "dumpsys battery" -> ShellResult(0, "level: 85\ntemperature: 345")
+                cmd == "df -k /data" -> ShellResult(0, "Filesystem 1K-blocks Used Available Use% Mounted on\n/dev/sda 104857600 52428800 52428800 50% /data")
+                cmd == "cat /proc/meminfo" -> ShellResult(0, "MemTotal: 8192000 kB\nMemAvailable: 4096000 kB")
+                cmd == "wm density" -> ShellResult(0, "Physical density: 440\nOverride density: 400")
+                cmd == "settings get global adb_enabled" -> ShellResult(0, "1")
+                cmd == "settings get global development_settings_enabled" -> ShellResult(0, "1")
+                cmd == "pm list packages -3" -> ShellResult(0, "package:com.shopee.vn")
+                cmd == "pm list packages" -> ShellResult(0, "package:com.shopee.vn\npackage:com.android.systemui")
+                else -> ShellResult(0, "")
+            }
+        }
+        val dev = TestFixtures.device(sdkInt = 34)
+        val drv = TestFixtures.xiaomiCnDriver()
+
+        val inv = engine.queryPackageInventory()
+        assertEquals(setOf("com.shopee.vn"), inv.thirdPartyPackages)
+
+        val diag = engine.readDeviceDiagnostics()
+        assertEquals(85, diag.batteryLevel)
+        assertEquals(34.5, diag.batteryTempC!!, 0.01)
+        assertEquals(50.0, diag.freeStorageGb!!, 0.1)
+        assertEquals(4000L, diag.freeRamMb)
+        assertEquals(400, diag.currentDensity)
+        assertEquals(440, diag.physicalDensity)
+        assertTrue(diag.adbEnabled)
+
+        assertFalse(engine.setAppStandbyRestriction(dev, drv, "com.android.systemui", true).isSuccess)
+        assertTrue(engine.setAppStandbyRestriction(dev, drv, "com.shopee.vn", true).isSuccess)
+        assertTrue(adb.executedCommands.contains("am set-standby-bucket com.shopee.vn restricted"))
+        assertTrue(adb.executedCommands.contains("cmd appops set com.shopee.vn RUN_ANY_IN_BACKGROUND ignore"))
+
+        val snap = snapshots.loadAll().single { it.type == "app_standby" }
+        assertTrue(engine.rollback(snap).isSuccess)
+        assertTrue(adb.executedCommands.contains("am set-standby-bucket com.shopee.vn active"))
+        assertTrue(adb.executedCommands.contains("cmd appops set com.shopee.vn RUN_ANY_IN_BACKGROUND allow"))
+
+        assertTrue(engine.grantRestrictedSettings(dev, drv, "com.example.helper").isSuccess)
+        assertTrue(adb.executedCommands.contains("cmd appops set com.example.helper ACCESS_RESTRICTED_SETTINGS allow"))
+    }
+
+    @Test
+    fun `inspectAppliedFeatures emits incremental progress callbacks`() = runBlocking {
+        val progressEvents = mutableListOf<Pair<Int, Int>>()
+        val drv = TestFixtures.xiaomiCnDriver(tweaks = listOf(TestFixtures.sampleBleTweak()))
+        engine.inspectAppliedFeatures(
+            device = TestFixtures.device(sdkInt = 34),
+            driver = drv,
+            notificationTargets = listOf("com.zing.zalo"),
+            onProgress = { done, total, _ -> progressEvents += done to total }
+        )
+        assertTrue(progressEvents.size >= 4)
+        assertEquals(0, progressEvents.first().first)
+    }
 }

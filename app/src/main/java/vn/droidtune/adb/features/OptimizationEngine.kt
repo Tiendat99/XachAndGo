@@ -19,7 +19,21 @@ import vn.droidtune.adb.ui.FeatureStatus
 data class PackageInventory(
     val allPackages: Set<String> = emptySet(),
     val enabledPackages: Set<String> = emptySet(),
-    val disabledPackages: Set<String> = emptySet()
+    val disabledPackages: Set<String> = emptySet(),
+    val thirdPartyPackages: Set<String> = emptySet()
+)
+
+data class DeviceDiagnostics(
+    val batteryLevel: Int? = null,
+    val batteryTempC: Double? = null,
+    val freeStorageGb: Double? = null,
+    val totalStorageGb: Double? = null,
+    val freeRamMb: Long? = null,
+    val totalRamMb: Long? = null,
+    val currentDensity: Int? = null,
+    val physicalDensity: Int? = null,
+    val adbEnabled: Boolean = true,
+    val devOptionsEnabled: Boolean = true
 )
 
 data class AppliedSystemInspection(
@@ -29,8 +43,17 @@ data class AppliedSystemInspection(
     val transitionScale: String = "",
     val animatorScale: String = "",
     val systemLocales: String = "",
+    val minRefreshRate: String = "",
+    val peakRefreshRate: String = "",
+    val windowBlursDisabled: Boolean = false,
+    val ramExpandSizeMb: String = "",
+    val captivePortalMode: String = "",
+    val aggressiveDoze: Boolean = false,
+    val currentDensity: Int? = null,
+    val physicalDensity: Int? = null,
     val whitelistedPackages: Set<String> = emptySet(),
     val adbEnabled: String = "",
+    val devOptionsEnabled: String = "",
     val featureStatuses: Map<FeatureId, FeatureStatus> = emptyMap(),
     val tweakStatuses: Map<String, FeatureStatus> = emptyMap()
 )
@@ -50,10 +73,54 @@ class OptimizationEngine(
         val all = parsePackageList(allRes)
         val enabled = parsePackageList(adb.exec("pm list packages -e"))
         val disabled = parsePackageList(adb.exec("pm list packages -d"))
+        val thirdParty = parsePackageList(adb.exec("pm list packages -3"))
         return PackageInventory(
             allPackages = all,
             enabledPackages = enabled,
-            disabledPackages = disabled
+            disabledPackages = disabled,
+            thirdPartyPackages = thirdParty
+        )
+    }
+
+    suspend fun readDeviceDiagnostics(): DeviceDiagnostics {
+        if (!adb.isSessionConnected) return DeviceDiagnostics()
+        val batteryOut = adb.exec("dumpsys battery").output
+        val level = Regex("level:\\s*(\\d+)").find(batteryOut)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        val tempTenths = Regex("temperature:\\s*(\\d+)").find(batteryOut)?.groupValues?.getOrNull(1)?.toDoubleOrNull()
+        val tempC = tempTenths?.div(10.0)
+
+        val dfOut = adb.exec("df -k /data").output
+        val dfTokens = dfOut.lineSequence()
+            .drop(1)
+            .map { it.trim() }
+            .firstOrNull { it.isNotBlank() }
+            ?.split(Regex("\\s+"))
+            .orEmpty()
+        val totalKb = dfTokens.getOrNull(1)?.toLongOrNull()
+        val availKb = dfTokens.getOrNull(3)?.toLongOrNull()
+        val totalGb = totalKb?.let { it / (1024.0 * 1024.0) }
+        val freeGb = availKb?.let { it / (1024.0 * 1024.0) }
+
+        val memOut = adb.exec("cat /proc/meminfo").output
+        val memTotalKb = Regex("MemTotal:\\s*(\\d+)").find(memOut)?.groupValues?.getOrNull(1)?.toLongOrNull()
+        val memAvailKb = Regex("MemAvailable:\\s*(\\d+)").find(memOut)?.groupValues?.getOrNull(1)?.toLongOrNull()
+
+        val densityOut = adb.exec("wm density").output
+        val (physDpi, ovrDpi) = parseWmDensity(densityOut)
+        val adbOn = normalizeSettingValue(adb.exec("settings get global adb_enabled").output) != "0"
+        val devOn = normalizeSettingValue(adb.exec("settings get global development_settings_enabled").output) != "0"
+
+        return DeviceDiagnostics(
+            batteryLevel = level,
+            batteryTempC = tempC,
+            freeStorageGb = freeGb,
+            totalStorageGb = totalGb,
+            freeRamMb = memAvailKb?.div(1024L),
+            totalRamMb = memTotalKb?.div(1024L),
+            currentDensity = ovrDpi ?: physDpi,
+            physicalDensity = physDpi,
+            adbEnabled = adbOn,
+            devOptionsEnabled = devOn
         )
     }
 
@@ -68,24 +135,52 @@ class OptimizationEngine(
         driver: OemDriver?,
         notificationTargets: List<String>,
         artAlreadyApplied: Boolean = false,
-        bankingAlreadyApplied: Boolean = false
+        bankingAlreadyApplied: Boolean = false,
+        trimCachesAlreadyApplied: Boolean = false,
+        fixedPerfAlreadyApplied: Boolean = false,
+        onProgress: ((completed: Int, total: Int, stepLabel: String) -> Unit)? = null
     ): AppliedSystemInspection {
         if (!adb.isSessionConnected) {
             return AppliedSystemInspection(
-                featureStatuses = buildOfflineStatuses(device, driver, artAlreadyApplied, bankingAlreadyApplied),
+                featureStatuses = buildOfflineStatuses(device, driver, artAlreadyApplied, bankingAlreadyApplied, trimCachesAlreadyApplied, fixedPerfAlreadyApplied),
                 tweakStatuses = buildOfflineTweakStatuses(device, driver)
             )
         }
 
+        val tweaks = driver?.tweaks.orEmpty()
+        val totalInspectSteps = 4 + tweaks.count { device.sdkInt >= it.minSdk }
+        var doneInspectSteps = 0
+
         val now = System.currentTimeMillis()
+        onProgress?.invoke(doneInspectSteps, totalInspectSteps, "DNS & Animation")
         val dnsMode = normalizeSettingValue(adb.exec("settings get global private_dns_mode").output)
         val dnsHost = normalizeSettingValue(adb.exec("settings get global private_dns_specifier").output)
         val winScale = normalizeSettingValue(adb.exec("settings get global window_animation_scale").output)
         val transScale = normalizeSettingValue(adb.exec("settings get global transition_animation_scale").output)
         val animScale = normalizeSettingValue(adb.exec("settings get global animator_duration_scale").output)
-        val locales = normalizeSettingValue(adb.exec("settings get system system_locales").output)
-        val adbEnabled = normalizeSettingValue(adb.exec("settings get global adb_enabled").output)
+        doneInspectSteps++
 
+        onProgress?.invoke(doneInspectSteps, totalInspectSteps, "Display & Locale")
+        val locales = normalizeSettingValue(adb.exec("settings get system system_locales").output)
+        val minHz = normalizeSettingValue(adb.exec("settings get system min_refresh_rate").output)
+        val peakHz = normalizeSettingValue(adb.exec("settings get system peak_refresh_rate").output)
+        val blurDisabledVal = if (device.sdkInt >= 31) {
+            normalizeSettingValue(adb.exec("settings get global disable_window_blurs").output)
+        } else ""
+        val (physDensity, ovrDensity) = parseWmDensity(adb.exec("wm density").output)
+        doneInspectSteps++
+
+        onProgress?.invoke(doneInspectSteps, totalInspectSteps, "Power & Network")
+        val ramExpand = normalizeSettingValue(adb.exec("settings get global ram_expand_size").output)
+        val captivePortal = normalizeSettingValue(adb.exec("settings get global captive_portal_mode").output)
+        val dozeInactive = if (device.sdkInt >= 30) {
+            normalizeSettingValue(adb.exec("cmd device_config get device_idle inactive_to").output)
+        } else ""
+        val adbEnabled = normalizeSettingValue(adb.exec("settings get global adb_enabled").output)
+        val devEnabled = normalizeSettingValue(adb.exec("settings get global development_settings_enabled").output)
+        doneInspectSteps++
+
+        onProgress?.invoke(doneInspectSteps, totalInspectSteps, "Notifications & Whitelist")
         val cleanTargets = notificationTargets.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         val needsNotif = needsNotificationFix(device, driver)
         val whitelisted = if (needsNotif) {
@@ -94,6 +189,7 @@ class OptimizationEngine(
         } else {
             emptySet()
         }
+        doneInspectSteps++
 
         val notifStatus = when {
             !device.hasGms && (driver == null || !driver.gmsCapable) -> FeatureStatus(
@@ -191,18 +287,75 @@ class OptimizationEngine(
             FeatureStatus(phase = ApplyPhase.NOT_APPLIED, verifiedFromDevice = adbEnabled.isNotBlank(), updatedAtMs = now)
         }
 
+        val refreshStatus = if (peakHz.isNotBlank() && peakHz != "0" && peakHz != "0.0") {
+            val cleanHz = peakHz.substringBefore(".") + "Hz"
+            FeatureStatus(phase = ApplyPhase.APPLIED, detail = cleanHz, verifiedFromDevice = true, updatedAtMs = now)
+        } else {
+            FeatureStatus(phase = ApplyPhase.NOT_APPLIED, verifiedFromDevice = true, updatedAtMs = now)
+        }
+
+        val blursStatus = when {
+            device.sdkInt < 31 -> FeatureStatus(phase = ApplyPhase.UNAVAILABLE, detail = "SDK 31+", verifiedFromDevice = true, updatedAtMs = now)
+            blurDisabledVal == "1" -> FeatureStatus(phase = ApplyPhase.APPLIED, detail = "Tắt mờ", verifiedFromDevice = true, updatedAtMs = now)
+            else -> FeatureStatus(phase = ApplyPhase.NOT_APPLIED, verifiedFromDevice = true, updatedAtMs = now)
+        }
+
+        val trimStatus = if (trimCachesAlreadyApplied) {
+            FeatureStatus(phase = ApplyPhase.APPLIED, verifiedFromDevice = false, updatedAtMs = now)
+        } else {
+            FeatureStatus(phase = ApplyPhase.NOT_APPLIED, verifiedFromDevice = false, updatedAtMs = now)
+        }
+
+        val dozeStatus = when {
+            device.sdkInt < 30 -> FeatureStatus(phase = ApplyPhase.UNAVAILABLE, detail = "SDK 30+", verifiedFromDevice = true, updatedAtMs = now)
+            dozeInactive == "300000" -> FeatureStatus(phase = ApplyPhase.APPLIED, detail = "5m Doze", verifiedFromDevice = true, updatedAtMs = now)
+            else -> FeatureStatus(phase = ApplyPhase.NOT_APPLIED, verifiedFromDevice = true, updatedAtMs = now)
+        }
+
+        val fixedPerfStatus = when {
+            device.sdkInt < 30 -> FeatureStatus(phase = ApplyPhase.UNAVAILABLE, detail = "SDK 30+", verifiedFromDevice = true, updatedAtMs = now)
+            fixedPerfAlreadyApplied -> FeatureStatus(phase = ApplyPhase.APPLIED, verifiedFromDevice = false, updatedAtMs = now)
+            else -> FeatureStatus(phase = ApplyPhase.NOT_APPLIED, verifiedFromDevice = false, updatedAtMs = now)
+        }
+
+        val densityStatus = if (ovrDensity != null) {
+            FeatureStatus(phase = ApplyPhase.APPLIED, detail = "${ovrDensity}dpi", verifiedFromDevice = true, updatedAtMs = now)
+        } else {
+            FeatureStatus(phase = ApplyPhase.NOT_APPLIED, detail = physDensity?.let { "${it}dpi" }.orEmpty(), verifiedFromDevice = true, updatedAtMs = now)
+        }
+
+        val ramPlusStatus = if (ramExpand == "0") {
+            FeatureStatus(phase = ApplyPhase.APPLIED, detail = "0 MB", verifiedFromDevice = true, updatedAtMs = now)
+        } else {
+            FeatureStatus(phase = ApplyPhase.NOT_APPLIED, detail = ramExpand, verifiedFromDevice = true, updatedAtMs = now)
+        }
+
+        val captiveStatus = if (captivePortal == "0") {
+            FeatureStatus(phase = ApplyPhase.APPLIED, detail = "0", verifiedFromDevice = true, updatedAtMs = now)
+        } else {
+            FeatureStatus(phase = ApplyPhase.NOT_APPLIED, detail = captivePortal, verifiedFromDevice = true, updatedAtMs = now)
+        }
+
         val map = mapOf(
             FeatureId.NOTIFICATIONS to notifStatus,
             FeatureId.PRIVATE_DNS to dnsStatus,
             FeatureId.ANIMATION_SCALE to animStatus,
             FeatureId.FORCE_LOCALE_VI to localeStatus,
             FeatureId.ART_DEXOPT to artStatus,
-            FeatureId.BANKING_HIDE_ADB to bankingStatus
+            FeatureId.BANKING_HIDE_ADB to bankingStatus,
+            FeatureId.REFRESH_RATE to refreshStatus,
+            FeatureId.DISABLE_WINDOW_BLURS to blursStatus,
+            FeatureId.TRIM_CACHES to trimStatus,
+            FeatureId.AGGRESSIVE_DOZE to dozeStatus,
+            FeatureId.FIXED_PERFORMANCE to fixedPerfStatus,
+            FeatureId.DISPLAY_DENSITY to densityStatus,
+            FeatureId.RAM_PLUS_OFF to ramPlusStatus,
+            FeatureId.CAPTIVE_PORTAL_OFF to captiveStatus
         )
 
         val queriedSettings = mutableMapOf<Pair<String, String>, String>()
         val tweakStatuses = buildMap {
-            driver?.tweaks.orEmpty().forEach { tweak ->
+            tweaks.forEach { tweak ->
                 if (device.sdkInt < tweak.minSdk) {
                     put(
                         tweak.id,
@@ -214,6 +367,7 @@ class OptimizationEngine(
                         )
                     )
                 } else {
+                    onProgress?.invoke(doneInspectSteps, totalInspectSteps, tweak.titleVi)
                     val allMatch = tweak.settings.isNotEmpty() && tweak.settings.all { setting ->
                         val key = setting.namespace.trim() to setting.key.trim()
                         if (!SafetyGate.isValidSettingKey(key.first, key.second)) return@all false
@@ -222,6 +376,7 @@ class OptimizationEngine(
                         }
                         live.equals(setting.value.trim(), ignoreCase = true)
                     }
+                    doneInspectSteps++
                     put(
                         tweak.id,
                         FeatureStatus(
@@ -242,8 +397,17 @@ class OptimizationEngine(
             transitionScale = transScale,
             animatorScale = animScale,
             systemLocales = locales,
+            minRefreshRate = minHz,
+            peakRefreshRate = peakHz,
+            windowBlursDisabled = blurDisabledVal == "1",
+            ramExpandSizeMb = ramExpand,
+            captivePortalMode = captivePortal,
+            aggressiveDoze = dozeInactive == "300000",
+            currentDensity = ovrDensity ?: physDensity,
+            physicalDensity = physDensity,
             whitelistedPackages = whitelisted,
             adbEnabled = adbEnabled,
+            devOptionsEnabled = devEnabled,
             featureStatuses = map,
             tweakStatuses = tweakStatuses
         )
@@ -253,7 +417,9 @@ class OptimizationEngine(
         device: DeviceInfo,
         driver: OemDriver?,
         artAlreadyApplied: Boolean = false,
-        bankingAlreadyApplied: Boolean = false
+        bankingAlreadyApplied: Boolean = false,
+        trimCachesAlreadyApplied: Boolean = false,
+        fixedPerfAlreadyApplied: Boolean = false
     ): Map<FeatureId, FeatureStatus> = mapOf(
         FeatureId.NOTIFICATIONS to FeatureStatus(
             phase = if (needsNotificationFix(device, driver)) ApplyPhase.NOT_APPLIED else ApplyPhase.UNAVAILABLE
@@ -268,7 +434,27 @@ class OptimizationEngine(
         ),
         FeatureId.BANKING_HIDE_ADB to FeatureStatus(
             phase = if (bankingAlreadyApplied) ApplyPhase.APPLIED else ApplyPhase.NOT_APPLIED
-        )
+        ),
+        FeatureId.REFRESH_RATE to FeatureStatus(ApplyPhase.NOT_APPLIED),
+        FeatureId.DISABLE_WINDOW_BLURS to FeatureStatus(
+            phase = if (device.sdkInt >= 31) ApplyPhase.NOT_APPLIED else ApplyPhase.UNAVAILABLE
+        ),
+        FeatureId.TRIM_CACHES to FeatureStatus(
+            phase = if (trimCachesAlreadyApplied) ApplyPhase.APPLIED else ApplyPhase.NOT_APPLIED
+        ),
+        FeatureId.AGGRESSIVE_DOZE to FeatureStatus(
+            phase = if (device.sdkInt >= 30) ApplyPhase.NOT_APPLIED else ApplyPhase.UNAVAILABLE
+        ),
+        FeatureId.FIXED_PERFORMANCE to FeatureStatus(
+            phase = when {
+                device.sdkInt < 30 -> ApplyPhase.UNAVAILABLE
+                fixedPerfAlreadyApplied -> ApplyPhase.APPLIED
+                else -> ApplyPhase.NOT_APPLIED
+            }
+        ),
+        FeatureId.DISPLAY_DENSITY to FeatureStatus(ApplyPhase.NOT_APPLIED),
+        FeatureId.RAM_PLUS_OFF to FeatureStatus(ApplyPhase.NOT_APPLIED),
+        FeatureId.CAPTIVE_PORTAL_OFF to FeatureStatus(ApplyPhase.NOT_APPLIED)
     )
 
     fun buildOfflineTweakStatuses(
@@ -311,7 +497,8 @@ class OptimizationEngine(
                 "dumpsys deviceidle whitelist +$pkg",
                 "cmd appops set $pkg RUN_IN_BACKGROUND allow",
                 "cmd appops set $pkg RUN_ANY_IN_BACKGROUND allow",
-                "cmd appops set $pkg WAKE_LOCK allow"
+                "cmd appops set $pkg WAKE_LOCK allow",
+                "am set-standby-bucket $pkg active"
             )
         }
         return normalizeShellFailure(adb.execBatch(cmds))
@@ -508,7 +695,10 @@ class OptimizationEngine(
             is SafetyDecision.Blocked -> return ShellResult(-1, "", check.reason)
             SafetyDecision.Allowed -> Unit
         }
+        return persistAndRunTweakSettings(tweak)
+    }
 
+    private suspend fun persistAndRunTweakSettings(tweak: DriverTweak): ShellResult {
         val previousEncoded = tweak.settings.map { s ->
             val ns = s.namespace.trim()
             val key = s.key.trim()
@@ -564,6 +754,305 @@ class OptimizationEngine(
             adb.disconnectSession()
         }
         return res
+    }
+
+    suspend fun setWindowBlursDisabled(device: DeviceInfo, driver: OemDriver?, disable: Boolean): ShellResult {
+        val targetVal = if (disable) "1" else "0"
+        val tweak = DriverTweak(
+            id = "disable_window_blurs",
+            category = "display",
+            titleVi = "Tắt làm mờ cửa sổ GPU",
+            titleEn = "Disable GPU Window Blurs",
+            descVi = "",
+            descEn = "",
+            minSdk = 31,
+            settings = listOf(
+                vn.droidtune.adb.core.DriverTweakSetting("global", "disable_window_blurs", targetVal)
+            )
+        )
+        return applySystemSettingTweak(device, driver, tweak)
+    }
+
+    suspend fun setRamExpandSize(device: DeviceInfo, driver: OemDriver?, sizeMb: String): ShellResult {
+        val clean = sizeMb.trim()
+        val tweak = DriverTweak(
+            id = "ram_plus_off",
+            category = "battery",
+            titleVi = "Điều chỉnh RAM ảo",
+            titleEn = "Virtual RAM",
+            descVi = "",
+            descEn = "",
+            minSdk = 29,
+            settings = listOf(
+                vn.droidtune.adb.core.DriverTweakSetting("global", "ram_expand_size", clean)
+            )
+        )
+        return applySystemSettingTweak(device, driver, tweak)
+    }
+
+    suspend fun setCaptivePortalMode(device: DeviceInfo, driver: OemDriver?, mode: String): ShellResult {
+        val clean = mode.trim()
+        val tweak = DriverTweak(
+            id = "captive_portal_off",
+            category = "system",
+            titleVi = "Kiểm tra cổng Wi-Fi",
+            titleEn = "Captive Portal",
+            descVi = "",
+            descEn = "",
+            minSdk = 29,
+            settings = listOf(
+                vn.droidtune.adb.core.DriverTweakSetting("global", "captive_portal_mode", clean)
+            )
+        )
+        return applySystemSettingTweak(device, driver, tweak)
+    }
+
+    private suspend fun applySystemSettingTweak(
+        device: DeviceInfo,
+        driver: OemDriver?,
+        tweak: DriverTweak
+    ): ShellResult {
+        when (val check = SafetyGate.evaluate(
+            action = SafeActionType.SYSTEM_SETTING_TWEAK,
+            device = device,
+            driver = driver,
+            isAdbConnected = adb.isSessionConnected,
+            tweak = tweak
+        )) {
+            is SafetyDecision.Blocked -> return ShellResult(-1, "", check.reason)
+            SafetyDecision.Allowed -> Unit
+        }
+        return persistAndRunTweakSettings(tweak)
+    }
+
+    suspend fun setRefreshRate(device: DeviceInfo, driver: OemDriver?, minHz: String, peakHz: String): ShellResult {
+        val cleanMin = minHz.trim()
+        val cleanPeak = peakHz.trim()
+        when (val check = SafetyGate.evaluate(
+            SafeActionType.REFRESH_RATE,
+            device,
+            driver,
+            adb.isSessionConnected,
+            targetValue = "$cleanMin|$cleanPeak"
+        )) {
+            is SafetyDecision.Blocked -> return ShellResult(-1, "", check.reason)
+            SafetyDecision.Allowed -> Unit
+        }
+
+        val prevMin = normalizeSettingValue(adb.exec("settings get system min_refresh_rate").output)
+        val prevPeak = normalizeSettingValue(adb.exec("settings get system peak_refresh_rate").output)
+        val snap = SnapshotEntry(
+            id = "refresh_rate",
+            type = "setting_refresh_rate",
+            target = "refresh_rate",
+            previousValue = "$prevMin|$prevPeak",
+            timestamp = System.currentTimeMillis()
+        )
+        if (!snapshots.record(snap)) {
+            return ShellResult(-1, "", "Không thể lưu Snapshot hoàn tác.")
+        }
+
+        val isReset = cleanMin.isEmpty() || cleanMin.equals("default", ignoreCase = true) || cleanPeak.equals("default", ignoreCase = true)
+        val cmds = if (isReset) {
+            listOf(
+                "settings delete system min_refresh_rate",
+                "settings delete system peak_refresh_rate"
+            )
+        } else {
+            listOf(
+                "settings put system min_refresh_rate $cleanMin",
+                "settings put system peak_refresh_rate $cleanPeak"
+            )
+        }
+        val res = normalizeShellFailure(adb.execBatch(cmds))
+        if (!res.isSuccess) snapshots.remove(snap)
+        return res
+    }
+
+    suspend fun setDisplayDensity(device: DeviceInfo, driver: OemDriver?, density: String): ShellResult {
+        val clean = density.trim().lowercase()
+        when (val check = SafetyGate.evaluate(
+            SafeActionType.DISPLAY_DENSITY,
+            device,
+            driver,
+            adb.isSessionConnected,
+            targetValue = clean
+        )) {
+            is SafetyDecision.Blocked -> return ShellResult(-1, "", check.reason)
+            SafetyDecision.Allowed -> Unit
+        }
+        val (_, ovrDensity) = parseWmDensity(adb.exec("wm density").output)
+        val snap = SnapshotEntry(
+            id = "wm_density",
+            type = "wm_density",
+            target = "display_density",
+            previousValue = ovrDensity?.toString() ?: "reset",
+            timestamp = System.currentTimeMillis()
+        )
+        if (!snapshots.record(snap)) {
+            return ShellResult(-1, "", "Không thể lưu Snapshot hoàn tác.")
+        }
+        val cmd = if (clean == "reset") "wm density reset" else "wm density $clean"
+        val res = normalizeShellFailure(adb.exec(cmd))
+        if (!res.isSuccess) snapshots.remove(snap)
+        return res
+    }
+
+    suspend fun setFixedPerformanceMode(device: DeviceInfo, driver: OemDriver?, enabled: Boolean): ShellResult {
+        val v = if (enabled) "true" else "false"
+        when (val check = SafetyGate.evaluate(
+            SafeActionType.FIXED_PERFORMANCE_MODE,
+            device,
+            driver,
+            adb.isSessionConnected,
+            targetValue = v
+        )) {
+            is SafetyDecision.Blocked -> return ShellResult(-1, "", check.reason)
+            SafetyDecision.Allowed -> Unit
+        }
+        if (enabled) {
+            val snap = SnapshotEntry(
+                id = "power_fixed_perf",
+                type = "power_fixed_perf",
+                target = "fixed_performance_mode",
+                previousValue = "false",
+                timestamp = System.currentTimeMillis()
+            )
+            if (!snapshots.record(snap)) {
+                return ShellResult(-1, "", "Không thể lưu Snapshot hoàn tác.")
+            }
+            val res = normalizeShellFailure(adb.exec("cmd power set-fixed-performance-mode-enabled true"))
+            if (!res.isSuccess) snapshots.remove(snap)
+            return res
+        }
+        return normalizeShellFailure(adb.exec("cmd power set-fixed-performance-mode-enabled false"))
+    }
+
+    suspend fun trimAllAppCaches(device: DeviceInfo, driver: OemDriver?): ShellResult {
+        when (val check = SafetyGate.evaluate(SafeActionType.TRIM_CACHES, device, driver, adb.isSessionConnected)) {
+            is SafetyDecision.Blocked -> return ShellResult(-1, "", check.reason)
+            SafetyDecision.Allowed -> Unit
+        }
+        return normalizeShellFailure(adb.exec("pm trim-caches 999999999999"))
+    }
+
+    suspend fun setAppStandbyRestriction(
+        device: DeviceInfo,
+        driver: OemDriver?,
+        pkg: String,
+        restricted: Boolean
+    ): ShellResult {
+        val cleanPkg = pkg.trim()
+        val bucket = if (restricted) "restricted" else "active"
+        when (val check = SafetyGate.evaluate(
+            SafeActionType.APP_STANDBY_BUCKET,
+            device,
+            driver,
+            adb.isSessionConnected,
+            targetPackage = cleanPkg,
+            targetValue = bucket
+        )) {
+            is SafetyDecision.Blocked -> return ShellResult(-1, "", check.reason)
+            SafetyDecision.Allowed -> Unit
+        }
+        val appOpsMode = if (restricted) "ignore" else "allow"
+        if (restricted) {
+            val snap = SnapshotEntry(
+                id = "standby_$cleanPkg",
+                type = "app_standby",
+                target = cleanPkg,
+                previousValue = "active",
+                timestamp = System.currentTimeMillis()
+            )
+            if (!snapshots.record(snap)) {
+                return ShellResult(-1, "", "Không thể lưu Snapshot hoàn tác.")
+            }
+            val res = normalizeShellFailure(
+                adb.execBatch(
+                    listOf(
+                        "am set-standby-bucket $cleanPkg restricted",
+                        "cmd appops set $cleanPkg RUN_ANY_IN_BACKGROUND ignore"
+                    )
+                )
+            )
+            if (!res.isSuccess) snapshots.remove(snap)
+            return res
+        }
+        return normalizeShellFailure(
+            adb.execBatch(
+                listOf(
+                    "am set-standby-bucket $cleanPkg $bucket",
+                    "cmd appops set $cleanPkg RUN_ANY_IN_BACKGROUND $appOpsMode"
+                )
+            )
+        )
+    }
+
+    suspend fun setAggressiveDoze(device: DeviceInfo, driver: OemDriver?, enable: Boolean): ShellResult {
+        val mode = if (enable) "aggressive" else "default"
+        when (val check = SafetyGate.evaluate(
+            SafeActionType.DEVICE_CONFIG_DOZE,
+            device,
+            driver,
+            adb.isSessionConnected,
+            targetValue = mode
+        )) {
+            is SafetyDecision.Blocked -> return ShellResult(-1, "", check.reason)
+            SafetyDecision.Allowed -> Unit
+        }
+        if (enable) {
+            val prevLight = normalizeSettingValue(adb.exec("cmd device_config get device_idle light_after_inactive_to").output)
+            val prevInactive = normalizeSettingValue(adb.exec("cmd device_config get device_idle inactive_to").output)
+            val prevSensing = normalizeSettingValue(adb.exec("cmd device_config get device_idle sensing_to").output)
+            val prevLocating = normalizeSettingValue(adb.exec("cmd device_config get device_idle locating_to").output)
+            val snap = SnapshotEntry(
+                id = "device_config_doze",
+                type = "device_config_doze",
+                target = "aggressive_doze",
+                previousValue = "$prevLight|$prevInactive|$prevSensing|$prevLocating",
+                timestamp = System.currentTimeMillis()
+            )
+            if (!snapshots.record(snap)) {
+                return ShellResult(-1, "", "Không thể lưu Snapshot hoàn tác.")
+            }
+            val res = normalizeShellFailure(
+                adb.execBatch(
+                    listOf(
+                        "cmd device_config put device_idle light_after_inactive_to 60000",
+                        "cmd device_config put device_idle inactive_to 300000",
+                        "cmd device_config put device_idle sensing_to 0",
+                        "cmd device_config put device_idle locating_to 0"
+                    )
+                )
+            )
+            if (!res.isSuccess) snapshots.remove(snap)
+            return res
+        }
+        return normalizeShellFailure(
+            adb.execBatch(
+                listOf(
+                    "cmd device_config delete device_idle light_after_inactive_to",
+                    "cmd device_config delete device_idle inactive_to",
+                    "cmd device_config delete device_idle sensing_to",
+                    "cmd device_config delete device_idle locating_to"
+                )
+            )
+        )
+    }
+
+    suspend fun grantRestrictedSettings(device: DeviceInfo, driver: OemDriver?, pkg: String): ShellResult {
+        val cleanPkg = pkg.trim()
+        when (val check = SafetyGate.evaluate(
+            SafeActionType.GRANT_RESTRICTED_SETTINGS,
+            device,
+            driver,
+            adb.isSessionConnected,
+            targetPackage = cleanPkg
+        )) {
+            is SafetyDecision.Blocked -> return ShellResult(-1, "", check.reason)
+            SafetyDecision.Allowed -> Unit
+        }
+        return normalizeShellFailure(adb.exec("cmd appops set $cleanPkg ACCESS_RESTRICTED_SETTINGS allow"))
     }
 
     suspend fun rollback(entry: SnapshotEntry): ShellResult {
@@ -652,6 +1141,63 @@ class OptimizationEngine(
                     normalizeShellFailure(adb.execBatch(cmds))
                 }
             }
+            "setting_refresh_rate" -> {
+                val parts = entry.previousValue.split("|", limit = 2)
+                val prevMin = parts.getOrNull(0)?.trim().orEmpty()
+                val prevPeak = parts.getOrNull(1)?.trim().orEmpty()
+                val cmds = mutableListOf<String>()
+                if (prevMin.isBlank() || prevMin == "null") {
+                    cmds += "settings delete system min_refresh_rate"
+                } else if (SafetyGate.isValidRefreshRate(prevMin)) {
+                    cmds += "settings put system min_refresh_rate $prevMin"
+                }
+                if (prevPeak.isBlank() || prevPeak == "null") {
+                    cmds += "settings delete system peak_refresh_rate"
+                } else if (SafetyGate.isValidRefreshRate(prevPeak)) {
+                    cmds += "settings put system peak_refresh_rate $prevPeak"
+                }
+                if (cmds.isEmpty()) ShellResult(0, "") else normalizeShellFailure(adb.execBatch(cmds))
+            }
+            "wm_density" -> {
+                val prev = entry.previousValue.trim()
+                if (!SafetyGate.isValidDisplayDensity(prev)) {
+                    ShellResult(-1, "", "Giá trị DPI hoàn tác không hợp lệ.")
+                } else if (prev.equals("reset", ignoreCase = true) || prev.isBlank()) {
+                    normalizeShellFailure(adb.exec("wm density reset"))
+                } else {
+                    normalizeShellFailure(adb.exec("wm density $prev"))
+                }
+            }
+            "power_fixed_perf" -> {
+                normalizeShellFailure(adb.exec("cmd power set-fixed-performance-mode-enabled false"))
+            }
+            "app_standby" -> {
+                if (!SafetyGate.isValidPackageName(entry.target)) {
+                    ShellResult(-1, "", "Tên gói hoàn tác không hợp lệ.")
+                } else {
+                    normalizeShellFailure(
+                        adb.execBatch(
+                            listOf(
+                                "am set-standby-bucket ${entry.target} active",
+                                "cmd appops set ${entry.target} RUN_ANY_IN_BACKGROUND allow"
+                            )
+                        )
+                    )
+                }
+            }
+            "device_config_doze" -> {
+                val keys = listOf("light_after_inactive_to", "inactive_to", "sensing_to", "locating_to")
+                val prevParts = entry.previousValue.split("|", limit = 4)
+                val cmds = keys.mapIndexed { idx, key ->
+                    val prev = prevParts.getOrNull(idx)?.trim().orEmpty()
+                    if (prev.isNotBlank() && prev != "null" && SafetyGate.isValidDozeConfig(key, prev)) {
+                        "cmd device_config put device_idle $key $prev"
+                    } else {
+                        "cmd device_config delete device_idle $key"
+                    }
+                }
+                normalizeShellFailure(adb.execBatch(cmds))
+            }
             else -> ShellResult(-1, "", "Loại snapshot không hỗ trợ")
         }
         if (result.isSuccess) {
@@ -673,6 +1219,12 @@ class OptimizationEngine(
             .map { it.trim().removePrefix("package:") }
             .filter { it.isNotBlank() }
             .toSet()
+    }
+
+    private fun parseWmDensity(raw: String): Pair<Int?, Int?> {
+        val phys = Regex("Physical density:\\s*(\\d+)").find(raw)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        val ovr = Regex("Override density:\\s*(\\d+)").find(raw)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        return phys to ovr
     }
 
     private fun normalizeSettingValue(raw: String): String {
