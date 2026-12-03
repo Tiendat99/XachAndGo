@@ -108,7 +108,7 @@ try {
             Write-Host "Connected device(s) detected: $($Devices.Count)"
             if ($InstallOnDevice) {
                 & adb install -r $ReleaseApk.FullName
-                & adb shell am start -n vn.droidtune.adb/.MainActivity
+                & adb shell am start -n vn.xachandgo.adb/.MainActivity
                 & .\gradlew.bat connectedDebugAndroidTest @GradleArgs
                 if ($LASTEXITCODE -ne 0) { throw "connectedDebugAndroidTest failed" }
             } else {

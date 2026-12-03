@@ -58,15 +58,15 @@ if (resolvedStoreFile != null && !isUsingLocalTestKeystore &&
 }
 
 android {
-    namespace = "vn.droidtune.adb"
+    namespace = "vn.xachandgo.adb"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "vn.droidtune.adb"
+        applicationId = "vn.xachandgo.adb"
         minSdk = 29
         targetSdk = 35
-        versionCode = 6
-        versionName = "1.5.0"
+        versionCode = 7
+        versionName = "2.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Configure your GitHub raw driver repository URL via -PDROIDTUNE_DRIVER_BASE_URL=... or here
@@ -104,7 +104,7 @@ android {
             signingConfig = if (resolvedStoreFile != null && resolvedStoreFile.exists()) {
                 signingConfigs.getByName("release")
             } else {
-                logger.warn("DroidTuneVN: No release keystore configured; signing release APK with debug key for testing.")
+                logger.warn("XachAndGo: No release keystore configured; signing release APK with debug key for testing.")
                 signingConfigs.getByName("debug")
             }
         }

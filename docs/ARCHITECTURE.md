@@ -1,6 +1,6 @@
 # Architecture & Technical Reference
 
-This document maps out the internal modules, safety invariants, test architecture, and extension points of **Xach & Go** (`vn.droidtune.adb`) for contributors optimizing the app.
+This document maps out the internal modules, safety invariants, test architecture, and extension points of **Xach & Go** (`vn.xachandgo.adb`) for contributors optimizing the app.
 
 ---
 
@@ -15,7 +15,7 @@ This document maps out the internal modules, safety invariants, test architectur
 
 ## 2. Package & Module Layout
 
-Source root: `app/src/main/java/vn/droidtune/adb/`
+Source root: `app/src/main/java/vn/xachandgo/adb/`
 
 ### `adb/` — Standalone Wireless ADB Transport, Discovery & Pairing
 - **`LocalAdbManager.kt`** (`AbsAdbConnectionManager` + `AdbShellGateway`):
@@ -46,6 +46,8 @@ Source root: `app/src/main/java/vn/droidtune/adb/`
 - **`SnapshotManager.kt`**:
   - Thread-safe (`@Synchronized`) JSON persistence (`rollback_snapshots.json`) deduplicating by `(type, target)` and ordering newest-first.
   - Returns `false` if saving fails so callers abort the ADB mutation.
+- **`ConfigProfileManager.kt`**:
+  - Serializes and validates contextual app package lists (`SavedAppGroup`: `NOTIFY_KEEP_ALIVE` / `BATTERY_RESTRICT`) and shareable JSON configuration profiles (`ExportedConfigProfile`) through fail-closed `SafetyGate` checks.
 - **`AppUpdateChecker.kt` & `DiagnosticReportBuilder.kt`**:
   - Checks GitHub Releases API (`Tiendat99/XachAndGo`) for newer APK versions, downloads & verifies SHA-256 checksums (`GitHubUpdateChecker`), validates package ID and signing certificate compatibility against the installed app (`inspectInstalledAndArchiveSigning`) before launching Android's installer, and builds sanitized device/log diagnostic reports plus pre-filled GitHub issue URLs.
 
@@ -68,7 +70,7 @@ Source root: `app/src/main/java/vn/droidtune/adb/`
   - `TweaksScreen.kt` (**Tweaks** / *Tinh chỉnh*)
   - `AppsScreen.kt` (**Apps** / *Ứng dụng*)
   - `SettingsRestoreScreen.kt` (**Settings** / *Cài đặt*)
-- **`ui/components/` & `ui/theme/`**: Shared KitKat-inspired Material 3 components (`KitKatComponents.kt`), vector icons (`KitKatIcons.kt`), and Light/Dark/System theme (`KitKatTheme.kt`).
+- **`ui/components/` & `ui/theme/`**: Shared calm green Gmail-inspired Material 3 components (`KitKatComponents.kt`: `GmailSearchBar`, `GmailGroupedSurface`, `GmailAppAvatar`, `KitKatCard`, `KitKatBrandStateBadge`), vector icons (`KitKatIcons.kt`), and Light/Dark/System green theme (`KitKatTheme.kt`).
 - **`MainActivity.kt`**: Single-activity entry point (`DroidTuneApp`) with adaptive navigation (`NavigationBar` on Phone, `NavigationRail` on Tablet), notification permission handling, and APK update/report sharing helpers.
 
 ---
@@ -78,7 +80,7 @@ Source root: `app/src/main/java/vn/droidtune/adb/`
 - **SDK & Tooling** (`build.gradle.kts`, `app/build.gradle.kts`, `gradle.properties`):
   - AGP `8.7.2`, Kotlin `2.0.21`, Gradle `8.9`, JDK `17`
   - `compileSdk = 35`, `minSdk = 29`, `targetSdk = 35`
-  - `applicationId = "vn.droidtune.adb"`
+  - `applicationId = "vn.xachandgo.adb"` (`versionCode = 7`, `versionName = "2.0.0"`)
 - **Signing Resolution** (`app/build.gradle.kts`):
   1. `keystore.properties` (gitignored; template at `keystore.properties.example`)
   2. Environment variables (`DROIDTUNE_KEYSTORE_PATH`, `DROIDTUNE_KEYSTORE_PASSWORD`, `DROIDTUNE_KEY_ALIAS`, `DROIDTUNE_KEY_PASSWORD`)
@@ -90,7 +92,7 @@ Source root: `app/src/main/java/vn/droidtune/adb/`
 
 ## 4. Test Suite Map
 
-Unit, Robolectric, and Compose UI tests live under `app/src/test/java/vn/droidtune/adb/`:
+Unit, Robolectric, and Compose UI tests live under `app/src/test/java/vn/xachandgo/adb/`:
 
 | Test Class | Coverage |
 |---|---|
@@ -102,6 +104,7 @@ Unit, Robolectric, and Compose UI tests live under `app/src/test/java/vn/droidtu
 | `GitHubDriverLoaderTest` | Single-driver fetch, SHA-256 verification, tamper rejection, offline cache fallback |
 | `SafetyGateTest` | Disconnected/pre-2020 locks, `CORE_SYSTEM`/protected blocks, tier locks, tweak & injection allowlists |
 | `SnapshotManagerTest` | Deduplication, newest-first ordering, fail-closed write failure behavior |
+| `ConfigProfileManagerTest` | Contextual app group JSON codec and fail-closed configuration profile export/import |
 | `DriverCatalogValidationTest` | Live validation of all `drivers/*.json` against `manifest.json`, SHA-256 & `SafetyGate` rules |
 | `PopularAppsCatalogTest` | Curated app catalog lookup, display names, and installed messaging app filtering |
 | `AppUpdateCheckerTest` | GitHub Releases version comparison, APK download, and SHA-256 verification |
@@ -112,4 +115,4 @@ Unit, Robolectric, and Compose UI tests live under `app/src/test/java/vn/droidtu
 | `DroidTuneUiTest` | Compose UI tests (`NavigationBar` vs `NavigationRail`, pre-2020 locks, presets, CN vs Global locale lock) |
 | `LauncherIconAndResourcesTest` | Adaptive launcher icon, XML backup/extraction rules, and manifest resource integrity |
 
-On-device instrumented smoke checks live in `app/src/androidTest/java/vn/droidtune/adb/DeviceAndAppSmokeTest.kt`.
+On-device instrumented smoke checks live in `app/src/androidTest/java/vn/xachandgo/adb/DeviceAndAppSmokeTest.kt`.

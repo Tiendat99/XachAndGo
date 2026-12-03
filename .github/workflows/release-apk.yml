@@ -69,6 +69,8 @@ jobs:
           sha256sum "XachAndGo.apk" > "XachAndGo.apk.sha256"
 
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -n 1)
+          "$AAPT2" dump badging "XachAndGo.apk" | grep -q "package: name='vn.xachandgo.adb'"
           CERT_OUTPUT=$("$APKSIGNER" verify --print-certs "XachAndGo.apk")
           echo "$CERT_OUTPUT"
           if [[ "${{ github.ref }}" == refs/tags/v* ]] && echo "$CERT_OUTPUT" | grep -q "CN=Android Debug"; then
@@ -79,10 +81,11 @@ jobs:
           APK_SHA256=$(awk '{print $1}' "XachAndGo.apk.sha256")
           {
             echo "### Verification & Signing Info"
+            echo "- **Package ID**: \`vn.xachandgo.adb\`"
             echo "- **APK SHA-256**: \`${APK_SHA256}\`"
             echo "- **Signing Certificate SHA-256**: \`${CERT_SHA256}\`"
             echo ""
-            echo "> **Upgrading from v1.4.0 or earlier?** Older GitHub releases prior to v1.5.0 used ephemeral CI debug certificates. Uninstall the old build once before installing v1.5.0; all v1.5.0+ releases share this permanent signing key for seamless in-app updates."
+            echo "> **Upgrading from v1.x (\`vn.droidtune.adb\`)?** Starting with **v2.0.0**, Xach & Go uses the dedicated package ID \`vn.xachandgo.adb\` with the new green Material 3 UI and Android-hand icon. Restore any tweaks you want to revert on v1.x, install \`XachAndGo.apk\` (v2.0.0), and uninstall the legacy \`vn.droidtune.adb\` app once. All \`v2.0.0+\` releases share both \`vn.xachandgo.adb\` and this permanent signing key for seamless in-app updates."
           } > release-notes-header.md
 
       - name: Scrub temporary release keystore

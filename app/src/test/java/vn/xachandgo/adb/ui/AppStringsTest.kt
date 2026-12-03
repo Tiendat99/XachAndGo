@@ -1,0 +1,94 @@
+package vn.xachandgo.adb.ui
+
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import vn.xachandgo.adb.core.RomRegion
+import vn.xachandgo.adb.testutil.TestFixtures
+
+class AppStringsTest {
+
+    @Test
+    fun `Vietnamese strings contain no leftover mixed English UI labels and map all enums cleanly`() {
+        val vi = AppStrings.Vietnamese
+        val uiValues = listOf(
+            vi.settingsTitle, vi.settingsTabTweaks, vi.settingsTabRollback, vi.settingsTabApp,
+            vi.statusConnected, vi.statusDisconnected, vi.statusBusy,
+            vi.sectionDeviceAndDriver, vi.sectionWirelessAdb, vi.sectionAppUpdate,
+            vi.featNotifTitle, vi.featDnsTitle, vi.featAnimTitle,
+            vi.featLocaleTitle, vi.featArtTitle, vi.featBankingTitle,
+            vi.btnApplyNotif, vi.btnOpenAutostart, vi.btnHideAdb,
+            vi.sectionRollback, vi.sectionLogsAndReport,
+            vi.btnQuickPairNotif, vi.btnStopQuickPairNotif, vi.quickPairNotifActiveBadge,
+            vi.quickPairNotifDesc, vi.btnApplyAllOneTap, vi.btnApplyAllDone,
+            vi.stepConnectTitle, vi.stepOptimizeTitle, vi.stepFinishTitle, vi.btnAutoCloseAdb,
+            vi.finishDoneTitle, vi.finishDoneDesc, vi.sectionApplicableChecklist,
+            vi.sectionCoreTweaks, vi.sectionDriverTweaks, vi.sectionDebloatList, vi.toggleThemeDesc,
+            vi.navHome, vi.navTweaks, vi.navApps, vi.navSettings,
+            vi.presetRecommendedTitle, vi.presetBatteryTitle, vi.presetSmoothTitle,
+            vi.featRefreshTitle, vi.featBlurTitle, vi.featTrimCacheTitle, vi.featDozeTitle,
+            vi.featFixedPerfTitle, vi.featDensityTitle, vi.featRamPlusTitle, vi.featCaptiveTitle,
+            vi.btnRollbackAll(3), vi.sectionAdvancedDiagTitle
+        )
+        val forbiddenMixedFragments = listOf(
+            "ADB Online", "Whitelist Doze", "AppOps", "Port ghép", "Phone", "Tablet",
+            "Recommended", "Snapshot", "cache offline", "Driver Raw URL", "ART Dexopt"
+        )
+        uiValues.forEach { text ->
+            forbiddenMixedFragments.forEach { bad ->
+                assertFalse("Vietnamese UI text '$text' contains mixed fragment '$bad'", text.contains(bad))
+            }
+        }
+
+        assertTrue(vi.tierLabel("Recommended") == "Khuyên dùng")
+        assertTrue(vi.tierLabel("Advanced") == "Nâng cao")
+        assertTrue(vi.snapshotTypeLabel("package_disable") == "Tắt ứng dụng")
+        assertTrue(vi.snapshotTypeLabel("package_suspend") == "Đóng băng ứng dụng")
+        assertTrue(vi.snapshotTypeLabel("tweak_settings") == "Tinh chỉnh hệ thống")
+        assertTrue(vi.snapshotTypeLabel("setting_refresh_rate") == "Tần số quét màn hình")
+        assertTrue(vi.friendlySnapshotTitle("setting_global", "private_dns").contains("DNS"))
+        assertTrue(vi.friendlySnapshotTitle("package_disable", "com.zing.zalo") == "Zalo")
+        assertTrue(vi.romRegionLabel(RomRegion.CN).contains("Trung Quốc"))
+        assertTrue(vi.gmsLabel(TestFixtures.device(hasGms = false)).contains("Không có"))
+    }
+
+    @Test
+    fun `English strings contain no Vietnamese diacritics and map all enums cleanly`() {
+        val en = AppStrings.English
+        val uiValues = listOf(
+            en.settingsTitle, en.settingsTabTweaks, en.settingsTabRollback, en.settingsTabApp,
+            en.statusConnected, en.statusDisconnected,
+            en.sectionDeviceAndDriver, en.sectionWirelessAdb,
+            en.featNotifTitle, en.featDnsTitle, en.featAnimTitle,
+            en.sectionRollback, en.sectionLogsAndReport,
+            en.btnQuickPairNotif, en.btnStopQuickPairNotif, en.quickPairNotifActiveBadge,
+            en.quickPairNotifDesc, en.btnApplyAllOneTap, en.btnApplyAllDone,
+            en.stepConnectTitle, en.stepOptimizeTitle, en.stepFinishTitle, en.btnAutoCloseAdb,
+            en.finishDoneTitle, en.finishDoneDesc, en.sectionApplicableChecklist,
+            en.sectionCoreTweaks, en.sectionDriverTweaks, en.sectionDebloatList, en.toggleThemeDesc,
+            en.navHome, en.navTweaks, en.navApps, en.navSettings,
+            en.presetRecommendedTitle, en.presetBatteryTitle, en.presetSmoothTitle,
+            en.featRefreshTitle, en.featBlurTitle, en.featTrimCacheTitle, en.featDozeTitle,
+            en.featFixedPerfTitle, en.featDensityTitle, en.featRamPlusTitle, en.featCaptiveTitle,
+            en.btnRollbackAll(3), en.sectionAdvancedDiagTitle
+        )
+        val viChars = Regex("[ăâđêôơưàáạảãằắặẳẵầấậẩẫèéẹẻẽềếệểễìíịỉĩòóọỏõồốộổỗờớợởỡùúụủũừứựửữỳýỵỷỹ]", RegexOption.IGNORE_CASE)
+        uiValues.forEach { text ->
+            assertFalse("English UI text '$text' leaked Vietnamese characters", viChars.containsMatchIn(text))
+        }
+        assertTrue(en.tierLabel("Recommended") == "Recommended")
+        assertTrue(en.snapshotTypeLabel("package_disable") == "Disabled App")
+        assertTrue(en.snapshotTypeLabel("package_uninstall_user0") == "Removed (User 0)")
+        assertTrue(en.snapshotTypeLabel("tweak_settings") == "System Tweak")
+
+        val vi = AppStrings.Vietnamese
+        val animSnap = vn.xachandgo.adb.core.SnapshotEntry("1", "setting_global", "animation_scale", "1.0|1.5|1.0", 1L)
+        assertTrue(vi.formatSnapshotPreviousValue(animSnap).contains("1.0x"))
+        assertTrue(en.formatSnapshotPreviousValue(animSnap).contains("1.0x"))
+        val tweakSnap = vn.xachandgo.adb.core.SnapshotEntry("2", "tweak_settings", "ble_scan_off", "global|ble_scan_always_enabled|1", 1L)
+        assertTrue(vi.formatSnapshotPreviousValue(tweakSnap).contains("ble_scan_always_enabled=1"))
+        val dnsSnap = vn.xachandgo.adb.core.SnapshotEntry("3", "setting_global", "private_dns", "opportunistic|", 1L)
+        assertTrue(vi.formatSnapshotPreviousValue(dnsSnap).contains("Mặc định"))
+        assertTrue(en.formatSnapshotPreviousValue(dnsSnap).contains("Default"))
+    }
+}

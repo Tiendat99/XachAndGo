@@ -57,6 +57,8 @@ jobs:
           echo "Release APK size: ${SIZE_MB} MB (${SIZE_BYTES} bytes)"
           test "$SIZE_BYTES" -lt 52428800
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -n 1)
+          "$AAPT2" dump badging "$RELEASE_APK" | grep -q "package: name='vn.xachandgo.adb'"
           "$APKSIGNER" verify --print-certs "$RELEASE_APK"
           "$APKSIGNER" verify --print-certs "$DEBUG_APK"
 

@@ -1,6 +1,31 @@
 # Changelog
 
-All notable changes to **Xach & Go** (`vn.droidtune.adb`) are documented in this file.
+All notable changes to **Xach & Go** (`vn.xachandgo.adb`) are documented in this file.
+
+## [2.0.0] - 2026-12-03
+
+### Added
+- **Calm Green Material 3 UI (Gmail-Inspired Layout)**:
+  - Redesigned the palette to calm neutral surfaces (`#F6F8F7` light / `#101412` dark) with restrained Android Green accents (`#1E8E3E` / `#81C995`) and soft tonal containers (`#E6F4EA` / `#1B3B24`).
+  - Added Gmail-style pill search bars (`GmailSearchBar`), hairline-separated grouped list surfaces (`GmailGroupedSurface`), and circular letter avatars (`GmailAppAvatar`) across `TweaksScreen` and `AppsScreen`.
+- **New Green Hand + Android Robot Adaptive Icon**:
+  - Updated launcher foreground, background gradient (`#34A853` -> `#1E8E3E` -> `#137333`), Material You monochrome, notification status, and header brand icons to feature a friendly 5-finger hand cradling an Android robot head emblem.
+- **Contextual App Lists & Quick Batch Restore**:
+  - Added `SavedAppGroup` (`NOTIFY_KEEP_ALIVE` & `BATTERY_RESTRICT`) persisted in `SharedPreferences` with quick-save & 1-tap apply in `AppsScreen` and `TweaksScreen`.
+  - Added 1-tap **Quick Restore All** (`restoreAllManagedApps`) in `AppsScreen`'s unified `Disabled / Frozen` tab.
+- **JSON Configuration Profile Export / Import (`ConfigProfileManager`)**:
+  - Export, copy, save (`.json` via SAF), share (`FileProvider`), preview, and import validated JSON configuration profiles across devices on the same ROM, enforced fail-closed through `SafetyGate`.
+  - Added `ConfigProfileManagerTest` (18 JVM/Robolectric/Compose test suites total).
+
+### Changed
+- **Package ID Migration (`vn.droidtune.adb` -> `vn.xachandgo.adb`)**:
+  - Migrated `namespace`, `applicationId`, Kotlin source/test trees, notification intent actions, and verification scripts to `vn.xachandgo.adb`.
+  - Bumped `versionCode` to `7` and `versionName` to `"2.0.0"`.
+- **Stability & State Sync Refinements**:
+  - Improved `OptimizationEngine.extractBestErrorLine` / `normalizeShellFailure` to skip blank `Error:` prefixes and stack frames so real `SecurityException` / `Failure [` causes appear first.
+  - Added `targetPhaseOnSuccess` to `MainViewModel.runFeatureAction` so resetting features to default clears `APPLIED` badges accurately, plus `operationMutex.isLocked` / `isBusy` guards on `ON_RESUME` `syncConnectionState()` and concurrent mutations.
+
+> **Upgrade Note (v1.x -> v2.0.0):** Because `v2.0.0` switches the Android package ID from `vn.droidtune.adb` to `vn.xachandgo.adb`, Android treats it as a new app ID. If you have `v1.x` installed, restore any tweaks you wish to revert, install `XachAndGo.apk` (`v2.0.0`), and uninstall the legacy `vn.droidtune.adb` build once. All `v2.0.0+` releases share both `vn.xachandgo.adb` and the permanent release signing key for seamless in-app updates.
 
 ## [1.5.0] - 2026-12-03
 

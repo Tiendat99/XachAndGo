@@ -46,7 +46,7 @@ Each entry in `drivers[]`:
 2. Prefers an entry whose `region` matches `device.romRegion.name`.
 3. Falls back to the first manufacturer-matching entry, and finally to `generic_global`.
 
-If your device needs new ROM region system properties, inspect `DeviceInspector.detectRegion()` in `app/src/main/java/vn/droidtune/adb/core/DeviceInspector.kt` and add matching unit tests in `DeviceInspectorTest.kt`.
+If your device needs new ROM region system properties, inspect `DeviceInspector.detectRegion()` in `app/src/main/java/vn/xachandgo/adb/core/DeviceInspector.kt` and add matching unit tests in `DeviceInspectorTest.kt`.
 
 ---
 
@@ -129,3 +129,83 @@ python3 scripts/validate_drivers.py
 
 > [!TIP]
 > On Windows, running `.\scripts\verify-apk.ps1` automatically runs `validate_drivers.py`, all unit/Compose tests, Android Lint, and Debug/Release APK verification.
+
+---
+
+## 5. Complete Worked Examples
+
+### Example A: Adding a New China Tablet Profile (e.g., `iqoo_pad_cn` / Tablet Case)
+
+When adding a new CN tablet or brand family (for example, an iQOO Pad or Redmi Pad variant that needs its own bloatware/protected list):
+
+1. **Check Region Detection (`DeviceInspector.kt`)**:
+   - Inspect `DeviceInspector.detectRegion()` (`app/src/main/java/vn/xachandgo/adb/core/DeviceInspector.kt`).
+   - Confirm which `ro.*` property identifies CN vs. Global on that tablet (for vivo/iQOO: `ro.vivo.product.overseas = "no"` or `localeRegion == "CN"`). If a new OEM property is needed, add a unit test in `DeviceInspectorTest.kt`.
+2. **Create `drivers/<id>.json` (LF line endings)**:
+   ```json
+   {
+     "id": "iqoo_pad_cn",
+     "brand": "iQOO Pad (OriginOS CN Tablet)",
+     "gmsCapable": true,
+     "needsNotificationFix": true,
+     "supportsLocaleForce": true,
+     "limitations": [
+       "Some OriginOS system packages reject `pm disable-user` without root; Xach & Go falls back to reversible `pm uninstall -k --user 0` or `pm suspend --user 0`."
+     ],
+     "autostartComponent": "com.iqoo.secure/com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity",
+     "protectedPackages": [
+       "com.bbk.launcher2",
+       "com.vivo.permissionmanager",
+       "com.vivo.pushservice"
+     ],
+     "tweaks": [
+       {
+         "id": "gaming_144hz_refresh",
+         "category": "display",
+         "titleVi": "Ưu tiên tần số quét 144Hz",
+         "titleEn": "Prefer 144Hz Refresh Rate",
+         "descVi": "Giữ màn hình tablet ở mức 144Hz mượt cho game và cuộn trang.",
+         "descEn": "Requests 144Hz refresh rate on supported gaming tablets.",
+         "minSdk": 30,
+         "recommendedDefault": false,
+         "settings": [
+           { "namespace": "system", "key": "min_refresh_rate", "value": "144.0" },
+           { "namespace": "system", "key": "peak_refresh_rate", "value": "144.0" }
+         ]
+       }
+     ],
+     "bloatware": [
+       {
+         "pkg": "com.vivo.browser",
+         "label": "vivo Browser (Nội địa)",
+         "removal": "Recommended",
+         "desc": "Trình duyệt nội địa có tin tức tiếng Trung"
+       }
+     ]
+   }
+   ```
+3. **Register in `drivers/manifest.json`**:
+   Add the matching manifest entry (`id`, `brand`, `region: "CN"`, `file: "iqoo_pad_cn.json"`, `manufacturers`, and identical `gmsCapable`, `needsNotificationFix`, `supportsLocaleForce` flags).
+4. **Sync SHA-256 & Validate**:
+   ```bash
+   python3 scripts/validate_drivers.py --sync
+   python3 scripts/validate_drivers.py
+   ./gradlew testDebugUnitTest --no-daemon
+   ```
+
+### Example B: Adding a New Safe Tweak to `ALLOWED_TWEAK_SETTINGS` (Both Kotlin & Python!)
+
+Every setting key used in `drivers/*.json` `tweaks[].settings[]` **must** be declared in **two places** so runtime `SafetyGate` and CI `validate_drivers.py` stay in sync. For example, to allow `("global", "animator_duration_scale")` or a new binary setting `("global", "example_safe_flag")`:
+
+1. **Allowlist in `app/src/main/java/vn/xachandgo/adb/core/SafetyGate.kt`** (`ALLOWED_TWEAK_SETTINGS`):
+   ```kotlin
+   ("global" to "example_safe_flag") to { it in ALLOWED_BINARY_FLAGS },
+   ```
+   *(For numeric bounds, use `(it.toIntOrNull() ?: -1) in 150..1000` or a dedicated `isValid...` helper.)*
+2. **Mirror the exact same rule in `scripts/validate_drivers.py`** (`ALLOWED_TWEAK_SETTINGS`):
+   ```python
+   ("global", "example_safe_flag"): {"0", "1"},
+   ```
+   *(For numeric ranges in Python, use `(min_val, max_val)`, e.g., `(150, 1000)` for ints or `(0.0, 240.0)` for floats.)*
+3. **Use it in `drivers/<id>.json`** under `tweaks[]` and add a unit test in `app/src/test/java/vn/xachandgo/adb/core/SafetyGateTest.kt` verifying both valid values (Allowed) and out-of-range/injection values (Blocked).
+4. **Run `python3 scripts/validate_drivers.py --sync`** and `./gradlew testDebugUnitTest --no-daemon` (`DriverCatalogValidationTest` tests live `drivers/*.json` against `SafetyGate` directly).

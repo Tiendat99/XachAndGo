@@ -5,96 +5,105 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Soft Holo Cyan KitKat rim shadow (strictly inside 33dp safe zone) -->
-    <group android:translateY="1.4">
+    <!-- Soft Android green depth shadow (strictly inside 33dp safe zone) -->
+    <group android:translateY="1.2">
         <path
             android:fillColor="#00000000"
-            android:pathData="M43.5,65.5 L32,53.5"
-            android:strokeAlpha="0.4"
-            android:strokeColor="#33B5E5"
-            android:strokeLineCap="round"
-            android:strokeWidth="6.0" />
-        <path
-            android:fillColor="#00000000"
-            android:pathData="M44.5,54 L41,35.5"
-            android:strokeAlpha="0.4"
-            android:strokeColor="#33B5E5"
-            android:strokeLineCap="round"
-            android:strokeWidth="5.6" />
-        <path
-            android:fillColor="#00000000"
-            android:pathData="M52,52 L51.5,29.8"
-            android:strokeAlpha="0.4"
-            android:strokeColor="#33B5E5"
+            android:pathData="M42.0,63.5 L32.0,53.5"
+            android:strokeAlpha="0.28"
+            android:strokeColor="#0D5324"
             android:strokeLineCap="round"
             android:strokeWidth="5.8" />
         <path
             android:fillColor="#00000000"
-            android:pathData="M59.5,53 L61.5,33.2"
-            android:strokeAlpha="0.4"
-            android:strokeColor="#33B5E5"
+            android:pathData="M45.0,51.5 L43.0,34.5"
+            android:strokeAlpha="0.28"
+            android:strokeColor="#0D5324"
+            android:strokeLineCap="round"
+            android:strokeWidth="5.4" />
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M52.5,50.0 L52.5,29.5"
+            android:strokeAlpha="0.28"
+            android:strokeColor="#0D5324"
             android:strokeLineCap="round"
             android:strokeWidth="5.6" />
         <path
             android:fillColor="#00000000"
-            android:pathData="M66.5,56.5 L71.5,41"
-            android:strokeAlpha="0.4"
-            android:strokeColor="#33B5E5"
+            android:pathData="M60.0,51.0 L61.5,33.0"
+            android:strokeAlpha="0.28"
+            android:strokeColor="#0D5324"
             android:strokeLineCap="round"
-            android:strokeWidth="5.2" />
+            android:strokeWidth="5.4" />
         <path
-            android:fillAlpha="0.4"
-            android:fillColor="#33B5E5"
-            android:pathData="M42.2,52.5 C42.2,50.5 44,49.5 46,49.5 L64.5,49.5 C67.2,49.5 69.2,51.8 69.2,54.8 L68.5,64.8 C68.2,71.2 64.5,76.8 58.2,77.8 L51.8,77.8 C45.8,76.8 42.2,71.2 42.2,64.8 Z" />
+            android:fillColor="#00000000"
+            android:pathData="M67.0,54.5 L70.5,40.5"
+            android:strokeAlpha="0.28"
+            android:strokeColor="#0D5324"
+            android:strokeLineCap="round"
+            android:strokeWidth="5.0" />
+        <path
+            android:fillAlpha="0.28"
+            android:fillColor="#0D5324"
+            android:pathData="M42.2,52.0 C42.2,49.8 44.0,48.8 46.2,48.8 L64.8,48.8 C67.5,48.8 69.5,51.0 69.5,54.2 L68.8,64.8 C68.4,71.2 64.5,76.8 58.2,77.8 L51.8,77.8 C45.8,76.8 42.2,71.2 42.2,64.8 Z" />
     </group>
 
-    <!-- Main 5-finger hand (Thumb, Index, Middle, Ring, Pinky + Palm) -->
-    <!-- 1. Thumb -->
+    <!-- Friendly minimalist 5-finger open hand -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M43.5,65.5 L32,53.5"
-        android:strokeColor="#F8FAFC"
-        android:strokeLineCap="round"
-        android:strokeWidth="5.8" />
-    <!-- 2. Index finger -->
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M44.5,54 L41,35.5"
-        android:strokeColor="#F8FAFC"
-        android:strokeLineCap="round"
-        android:strokeWidth="5.4" />
-    <!-- 3. Middle finger -->
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M52,52 L51.5,29.8"
-        android:strokeColor="#F8FAFC"
+        android:pathData="M42.0,63.5 L32.0,53.5"
+        android:strokeColor="#FFFFFF"
         android:strokeLineCap="round"
         android:strokeWidth="5.6" />
-    <!-- 4. Ring finger -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M59.5,53 L61.5,33.2"
-        android:strokeColor="#F8FAFC"
+        android:pathData="M45.0,51.5 L43.0,34.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="5.2" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M52.5,50.0 L52.5,29.5"
+        android:strokeColor="#FFFFFF"
         android:strokeLineCap="round"
         android:strokeWidth="5.4" />
-    <!-- 5. Pinky finger -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M66.5,56.5 L71.5,41"
-        android:strokeColor="#F8FAFC"
+        android:pathData="M60.0,51.0 L61.5,33.0"
+        android:strokeColor="#FFFFFF"
         android:strokeLineCap="round"
-        android:strokeWidth="5.0" />
+        android:strokeWidth="5.2" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M67.0,54.5 L70.5,40.5"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="4.8" />
 
-    <!-- Palm & rounded wrist cuff -->
+    <!-- Palm & rounded wrist -->
     <path
-        android:fillColor="#F8FAFC"
-        android:pathData="M42.2,52.5 C42.2,50.5 44,49.5 46,49.5 L64.5,49.5 C67.2,49.5 69.2,51.8 69.2,54.8 L68.5,64.8 C68.2,71.2 64.5,76.8 58.2,77.8 L51.8,77.8 C45.8,76.8 42.2,71.2 42.2,64.8 Z" />
+        android:fillColor="#FFFFFF"
+        android:pathData="M42.2,52.0 C42.2,49.8 44.0,48.8 46.2,48.8 L64.8,48.8 C67.5,48.8 69.5,51.0 69.5,54.2 L68.8,64.8 C68.4,71.2 64.5,76.8 58.2,77.8 L51.8,77.8 C45.8,76.8 42.2,71.2 42.2,64.8 Z" />
 
-    <!-- Palm recessed KitKat Holo badge + Go bolt -->
+    <!-- Soft mint circular emblem in palm -->
     <path
-        android:fillColor="#0F172A"
-        android:pathData="M55.5,56.2 A7.2,7.2 0 1,1 55.49,56.2 Z" />
+        android:fillColor="#E6F4EA"
+        android:pathData="M55.5,54.4 A8.6,8.6 0 1,1 55.49,54.4 Z" />
+
+    <!-- Minimalist friendly Android robot head inside palm -->
     <path
-        android:fillColor="#33B5E5"
-        android:pathData="M56.4,58.6 L52.5,64 L55.4,64 L54.4,68.4 L58.6,62.8 L55.6,62.8 Z" />
+        android:fillColor="#1E8E3E"
+        android:pathData="M51.5,60.6 L50.2,58.1 L51.2,57.6 L52.5,60.1 Z" />
+    <path
+        android:fillColor="#1E8E3E"
+        android:pathData="M59.5,60.6 L60.8,58.1 L59.8,57.6 L58.5,60.1 Z" />
+    <path
+        android:fillColor="#1E8E3E"
+        android:pathData="M49.2,66.4 A6.3,6.3 0 0,1 61.8,66.4 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M53.1,63.0 A0.95,0.95 0 1,1 53.09,63.0 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M57.9,63.0 A0.95,0.95 0 1,1 57.89,63.0 Z" />
 </vector>

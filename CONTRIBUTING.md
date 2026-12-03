@@ -1,6 +1,6 @@
 # Contributing to Xach & Go
 
-Thank you for helping improve **Xach & Go** (`vn.droidtune.adb`)! Community pull requests are warmly welcome—whether you are optimizing app performance, hardening `SafetyGate`, refining Jetpack Compose UI/UX, expanding tests, or adding OEM driver profiles.
+Thank you for helping improve **Xach & Go** (`vn.xachandgo.adb`)! Community pull requests are warmly welcome—whether you are optimizing app performance, hardening `SafetyGate`, refining Jetpack Compose UI/UX, expanding tests, or adding OEM driver profiles.
 
 All pull requests are reviewed by the project maintainer ([@Tiendat99](https://github.com/Tiendat99)) before merging into `main`.
 

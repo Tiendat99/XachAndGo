@@ -14,29 +14,22 @@
                 android:startY="0"
                 android:type="linear">
                 <item
-                    android:color="#192330"
+                    android:color="#34A853"
                     android:offset="0" />
                 <item
-                    android:color="#0F151E"
+                    android:color="#1E8E3E"
                     android:offset="0.55" />
                 <item
-                    android:color="#0A0F16"
+                    android:color="#137333"
                     android:offset="1" />
             </gradient>
         </aapt:attr>
     </path>
-    <!-- Subtle Holo Cyan outer safe-zone framing ring visible on circle/squircle/square -->
+    <!-- Subtle soft-mint framing ring inside safe zone -->
     <path
         android:fillColor="#00000000"
         android:pathData="M54,22.5 A31.5,31.5 0 1,1 53.99,22.5 Z"
-        android:strokeAlpha="0.28"
-        android:strokeColor="#33B5E5"
-        android:strokeWidth="1.4" />
-    <!-- Subtle KitKat horizon scanline accent -->
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M24,84.5 L84,84.5"
-        android:strokeAlpha="0.18"
-        android:strokeColor="#33B5E5"
-        android:strokeWidth="1" />
+        android:strokeAlpha="0.16"
+        android:strokeColor="#E6F4EA"
+        android:strokeWidth="1.2" />
 </vector>
