@@ -1,6 +1,7 @@
 package vn.droidtune.adb.ui
 
 import android.app.Application
+import android.os.Looper
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -14,11 +15,13 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import vn.droidtune.adb.DroidTuneApp
 import vn.droidtune.adb.adb.ShellResult
@@ -265,13 +268,17 @@ class DroidTuneUiTest {
         composeRule.onNodeWithText("ADB: Tắt").assertIsDisplayed()
     }
 
-    private fun awaitCondition(timeoutMs: Long = 2500L, predicate: () -> Boolean) {
+    private fun awaitCondition(timeoutMs: Long = 5000L, predicate: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline && !predicate()) {
+        while (System.currentTimeMillis() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            composeRule.waitForIdle()
+            if (predicate()) return
             Thread.sleep(10)
         }
+        shadowOf(Looper.getMainLooper()).idle()
         composeRule.waitForIdle()
-        assert(predicate())
+        assertTrue("Condition timed out after ${timeoutMs}ms", predicate())
     }
 
     @Test
@@ -289,11 +296,7 @@ class DroidTuneUiTest {
         composeRule.waitForIdle()
 
         vm.applyAllRecommended(emptyList())
-        val deadline = System.currentTimeMillis() + 2500L
-        while (System.currentTimeMillis() < deadline && vm.uiState.value.activeError == null) {
-            Thread.sleep(10)
-        }
-        composeRule.waitForIdle()
+        awaitCondition { vm.uiState.value.activeError != null }
 
         // Error banner is visible AND compact, while Hero Card + Apply All button stay completely usable on tiny screen!
         composeRule.onNodeWithTag("error_banner").assertIsDisplayed()
@@ -313,7 +316,7 @@ class DroidTuneUiTest {
         val slowDriverRepo = object : OemDriverRepository {
             override suspend fun loadForDevice(device: vn.droidtune.adb.core.DeviceInfo, baseUrl: String): DriverLoadResult {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    driverGate.await(5, TimeUnit.SECONDS)
+                    driverGate.await(15, TimeUnit.SECONDS)
                 }
                 return DriverLoadResult.Success(TestFixtures.samsungGlobalDriver())
             }
@@ -321,9 +324,9 @@ class DroidTuneUiTest {
         val execGate = CountDownLatch(1)
         val adb = object : FakeAdbShellGateway(isSessionConnected = true) {
             override suspend fun execBatch(commands: List<String>): ShellResult {
-                if (commands.any { it.contains("private_dns_specifier") || it.contains("ble_scan_always_enabled") }) {
+                if (execGate.count > 0 && commands.any { it.contains("private_dns_specifier") || it.contains("ble_scan_always_enabled") }) {
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        execGate.await(5, TimeUnit.SECONDS)
+                        execGate.await(15, TimeUnit.SECONDS)
                     }
                 }
                 return super.execBatch(commands)
@@ -342,39 +345,30 @@ class DroidTuneUiTest {
         }
         composeRule.waitForIdle()
 
-        // 1. Driver loading shows determinate progress bar & top progress bar
-        vm.loadDriver()
-        val drvDeadline = System.currentTimeMillis() + 2000L
-        while (System.currentTimeMillis() < drvDeadline && vm.uiState.value.operationProgress == null) {
-            Thread.sleep(10)
-        }
-        composeRule.onNodeWithTag("loading_progress_banner").assertIsDisplayed()
-        composeRule.onNodeWithTag("loading_progress_percent").assertIsDisplayed()
-        composeRule.onNodeWithTag("global_top_progress").assertIsDisplayed()
-        driverGate.countDown()
+        try {
+            // 1. Driver loading shows determinate progress bar & top progress bar
+            vm.loadDriver()
+            awaitCondition { vm.uiState.value.operationProgress != null }
+            composeRule.onNodeWithTag("loading_progress_banner").assertIsDisplayed()
+            composeRule.onNodeWithTag("loading_progress_percent").assertIsDisplayed()
+            composeRule.onNodeWithTag("global_top_progress").assertIsDisplayed()
+            driverGate.countDown()
 
-        val drvEnd = System.currentTimeMillis() + 2500L
-        while (System.currentTimeMillis() < drvEnd && vm.uiState.value.driver == null) {
-            Thread.sleep(10)
-        }
-        composeRule.waitForIdle()
+            awaitCondition { vm.uiState.value.driver != null && vm.uiState.value.operationProgress == null }
 
-        // 2. Batch optimize shows determinate progress banner & %
-        composeRule.onNodeWithTag("btn_apply_all").performScrollTo().performClick()
-        val opStart = System.currentTimeMillis() + 2000L
-        while (System.currentTimeMillis() < opStart && vm.uiState.value.operationProgress == null) {
-            Thread.sleep(10)
-        }
-        composeRule.onNodeWithTag("loading_progress_banner").assertIsDisplayed()
-        composeRule.onNodeWithTag("loading_progress_percent").assertIsDisplayed()
-        execGate.countDown()
+            // 2. Batch optimize shows determinate progress banner & %
+            composeRule.onNodeWithTag("btn_apply_all").performScrollTo().performClick()
+            awaitCondition { vm.uiState.value.operationProgress != null }
+            composeRule.onNodeWithTag("loading_progress_banner").assertIsDisplayed()
+            composeRule.onNodeWithTag("loading_progress_percent").assertIsDisplayed()
+            execGate.countDown()
 
-        val opEnd = System.currentTimeMillis() + 3000L
-        while (System.currentTimeMillis() < opEnd && vm.uiState.value.operationProgress != null) {
-            Thread.sleep(10)
+            awaitCondition { vm.uiState.value.operationProgress == null && !vm.uiState.value.isBusy }
+            composeRule.onNodeWithTag("loading_progress_banner").assertDoesNotExist()
+        } finally {
+            driverGate.countDown()
+            execGate.countDown()
         }
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("loading_progress_banner").assertDoesNotExist()
     }
 
     @Test

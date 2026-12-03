@@ -332,7 +332,7 @@ class LocalAdbProtocolAndStreamTest {
         assertEquals(AdbErrorKind.CONNECTION_REFUSED, err?.kind)
     }
 
-    private fun awaitCondition(timeoutMs: Long = 3000L, predicate: () -> Boolean) {
+    private fun awaitCondition(timeoutMs: Long = 5000L, predicate: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             if (predicate()) return

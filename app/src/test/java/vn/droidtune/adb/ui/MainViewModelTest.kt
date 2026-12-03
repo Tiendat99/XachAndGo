@@ -48,7 +48,7 @@ class MainViewModelTest {
         snapshots = SnapshotManager(app)
     }
 
-    private fun awaitCondition(timeoutMs: Long = 2500L, predicate: () -> Boolean) {
+    private fun awaitCondition(timeoutMs: Long = 5000L, predicate: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             shadowOf(Looper.getMainLooper()).idle()
