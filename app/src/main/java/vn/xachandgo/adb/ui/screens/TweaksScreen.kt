@@ -3,10 +3,11 @@ package vn.xachandgo.adb.ui.screens
 import android.content.ComponentName
 import android.content.Intent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,17 +15,20 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -35,8 +39,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import vn.xachandgo.adb.core.AppGroupContext
@@ -51,11 +57,14 @@ import vn.xachandgo.adb.ui.MainUiState
 import vn.xachandgo.adb.ui.MainViewModel
 import vn.xachandgo.adb.ui.TweakCategoryFilter
 import vn.xachandgo.adb.ui.components.FeatureStatusBadge
-import vn.xachandgo.adb.ui.components.GmailGroupedSurface
+import vn.xachandgo.adb.ui.components.GmailGroupPosition
+import vn.xachandgo.adb.ui.components.GmailGroupedRow
+import vn.xachandgo.adb.ui.components.GmailPillActionButton
 import vn.xachandgo.adb.ui.components.GmailSearchBar
-import vn.xachandgo.adb.ui.components.KitKatCard
+import vn.xachandgo.adb.ui.components.GmailToggleSwitch
 import vn.xachandgo.adb.ui.components.KitKatSectionHeader
-import vn.xachandgo.adb.ui.components.SelectableTweakButton
+import vn.xachandgo.adb.ui.components.gmailFilterChipColors
+import vn.xachandgo.adb.ui.components.groupPositionFor
 import vn.xachandgo.adb.ui.theme.LocalKitKatColors
 
 private val BUILTIN_COVERED_TWEAK_IDS = setOf(
@@ -63,6 +72,23 @@ private val BUILTIN_COVERED_TWEAK_IDS = setOf(
     "captive_portal_off",
     "ram_plus_off"
 )
+
+private enum class CoreTweakRowKind {
+    DNS,
+    ANIM,
+    REFRESH,
+    BLUR,
+    DOZE,
+    RAM_PLUS,
+    FIXED_PERF,
+    CAPTIVE,
+    DENSITY,
+    TRIM,
+    ART,
+    LOCALE,
+    BANKING,
+    NOTIF
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -89,6 +115,7 @@ fun TweaksScreen(
     var showSaveNotifGroupBox by rememberSaveable { mutableStateOf(false) }
     var notifGroupName by rememberSaveable { mutableStateOf("") }
     var customDnsHost by rememberSaveable { mutableStateOf("") }
+    var expandedRowKey by rememberSaveable { mutableStateOf<String?>(null) }
 
     val q = searchQuery.trim().lowercase()
     fun matches(category: TweakCategoryFilter, vararg keywords: String): Boolean {
@@ -129,13 +156,34 @@ fun TweaksScreen(
     val showNotifCard = showNotifFeature && matches(TweakCategoryFilter.NOTIFICATIONS, strings.featNotifTitle, strings.featNotifDesc, "zalo", "messenger", "gms", "thông báo", "notification")
     val showLocaleCard = showLocaleFeature && matches(TweakCategoryFilter.CN_BANKING, strings.featLocaleTitle, strings.featLocaleDesc, "tiếng việt", "locale", "vi-vn")
     val showBankingCard = matches(TweakCategoryFilter.CN_BANKING, strings.featBankingTitle, strings.featBankingDesc, "ngân hàng", "vneid", "adb", "bank")
-    val hasAnyVisibleCard = showNotifCard || showDnsCard || showAnimCard || showRefreshCard ||
-        showBlurCard || showDensityCard || showTrimCard || showDozeCard || showRamPlusCard ||
-        showFixedPerfCard || showArtCard || showCaptiveCard || showLocaleCard || showBankingCard ||
-        filteredDriverTweaks.isNotEmpty()
+
+    val visibleCoreRows = buildList {
+        if (showNotifCard) add(CoreTweakRowKind.NOTIF)
+        if (showDnsCard) add(CoreTweakRowKind.DNS)
+        if (showAnimCard) add(CoreTweakRowKind.ANIM)
+        if (showRefreshCard) add(CoreTweakRowKind.REFRESH)
+        if (showBlurCard) add(CoreTweakRowKind.BLUR)
+        if (showDozeCard) add(CoreTweakRowKind.DOZE)
+        if (showRamPlusCard) add(CoreTweakRowKind.RAM_PLUS)
+        if (showFixedPerfCard) add(CoreTweakRowKind.FIXED_PERF)
+        if (showCaptiveCard) add(CoreTweakRowKind.CAPTIVE)
+        if (showDensityCard) add(CoreTweakRowKind.DENSITY)
+        if (showTrimCard) add(CoreTweakRowKind.TRIM)
+        if (showArtCard) add(CoreTweakRowKind.ART)
+        if (showLocaleCard) add(CoreTweakRowKind.LOCALE)
+        if (showBankingCard) add(CoreTweakRowKind.BANKING)
+    }
+    val hasAnyVisibleCard = visibleCoreRows.isNotEmpty() || filteredDriverTweaks.isNotEmpty()
 
     val popularMessaging = remember(state.installedPackages) {
         PopularAppsCatalog.messagingAppsOnDevice(state.installedPackages)
+    }
+    val detectedNotifyCount = remember(state.installedPackages, state.thirdPartyPackages, state.disabledPackages) {
+        PopularAppsCatalog.autoDetectNotificationPackages(
+            installedPackages = state.installedPackages,
+            thirdPartyPackages = state.thirdPartyPackages,
+            disabledPackages = state.disabledPackages + state.uninstalledUser0Packages
+        ).size
     }
 
     Column(
@@ -167,9 +215,18 @@ fun TweaksScreen(
                     TweakCategoryFilter.PRIVACY_NETWORK -> strings.catPrivacyNet
                     TweakCategoryFilter.CN_BANKING -> strings.catCnBanking
                 }
+                val selected = selectedCategory == cat
                 FilterChip(
-                    selected = selectedCategory == cat,
+                    selected = selected,
                     onClick = { selectedCategory = cat },
+                    shape = CircleShape,
+                    colors = gmailFilterChipColors(),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = selected,
+                        borderColor = ext.cardBorder,
+                        selectedBorderColor = Color.Transparent
+                    ),
                     label = { Text(label, maxLines = 1) },
                     modifier = Modifier.testTag("tweak_cat_${cat.name}")
                 )
@@ -180,684 +237,703 @@ fun TweaksScreen(
             modifier = Modifier
                 .weight(1f)
                 .testTag("tweaks_list"),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(bottom = 20.dp)
+            verticalArrangement = Arrangement.spacedBy(0.dp),
+            contentPadding = PaddingValues(bottom = 24.dp)
         ) {
             if (!hasAnyVisibleCard) {
                 item {
-                    KitKatCard(modifier = Modifier.testTag("tweaks_empty_state")) {
+                    GmailGroupedRow(
+                        position = GmailGroupPosition.SINGLE,
+                        modifier = Modifier.testTag("tweaks_empty_state")
+                    ) {
                         Text(
                             text = strings.tweaksEmptyFilter,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(16.dp)
                         )
                     }
                 }
             }
 
-            // 1. Notifications (only when supported on this ROM)
-            if (showNotifCard) {
-                item {
-                    val status = state.featureStatuses[FeatureId.NOTIFICATIONS] ?: FeatureStatus()
-                    TweakCard(
-                        title = strings.featNotifTitle,
-                        description = strings.featNotifDesc,
-                        status = status,
-                        strings = strings
-                    ) {
-                        Text(
-                            text = strings.notifPickerHint,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+            itemsIndexed(visibleCoreRows, key = { _, kind -> "core_${kind.name}" }) { index, kind ->
+                val pos = groupPositionFor(index, visibleCoreRows.size)
+                val rowKey = "core_${kind.name}"
+                val isExpanded = expandedRowKey == rowKey
+
+                when (kind) {
+                    CoreTweakRowKind.DNS -> {
+                        val status = state.featureStatuses[FeatureId.PRIVATE_DNS] ?: FeatureStatus()
+                        val activeHost = state.activeDnsHost.lowercase()
+                        val checked = status.phase == ApplyPhase.APPLIED && activeHost.isNotBlank()
+                        GmailTweakSwitchRow(
+                            position = pos,
+                            title = "${strings.featDnsTitle.substringBefore(" riêng").trim()} (AdGuard)",
+                            subtitle = if (checked && state.activeDnsHost.isNotBlank()) state.activeDnsHost else null,
+                            description = strings.featDnsDesc,
+                            checked = checked,
+                            enabled = canApplyGeneral,
+                            expanded = isExpanded,
+                            onRowClick = { expandedRowKey = if (isExpanded) null else rowKey },
+                            onCheckedChange = { turnOn ->
+                                vm.applyPrivateDns(if (turnOn) "dns.adguard-dns.com" else "")
+                            },
+                            switchTag = "btn_dns_adguard"
                         ) {
-                            popularMessaging.forEach { entry ->
-                                val selected = entry.pkg in selectedNotifPackages
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = { onToggleNotifPackage(entry.pkg) },
-                                    label = { Text(entry.label, maxLines = 1) },
-                                    modifier = Modifier.testTag("notif_chip_${entry.pkg}")
-                                )
-                            }
-                        }
-                        val savedNotifGroups = state.savedAppGroups.filter { it.context == AppGroupContext.NOTIFY_KEEP_ALIVE }
-                        if (savedNotifGroups.isNotEmpty()) {
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                savedNotifGroups.forEach { group ->
-                                    OutlinedButton(
-                                        enabled = !state.isBusy,
-                                        onClick = { vm.applyAppGroup(group) },
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                        modifier = Modifier.testTag("btn_apply_notif_group_${group.id}")
-                                    ) {
-                                        Text("${group.name} (${group.packages.size})", maxLines = 1)
-                                    }
-                                }
+                                CompactHzPill(
+                                    text = strings.btnDnsCloudflare,
+                                    selected = activeHost == "security.cloudflare-dns.com",
+                                    enabled = canApplyGeneral,
+                                    onClick = { vm.applyPrivateDns("security.cloudflare-dns.com") },
+                                    modifier = Modifier.testTag("btn_dns_cloudflare")
+                                )
+                                CompactHzPill(
+                                    text = strings.btnDnsQuad9,
+                                    selected = activeHost == "dns.quad9.net",
+                                    enabled = canApplyGeneral,
+                                    onClick = { vm.applyPrivateDns("dns.quad9.net") },
+                                    modifier = Modifier.testTag("btn_dns_quad9")
+                                )
+                                GmailPillActionButton(
+                                    text = strings.btnDnsReset,
+                                    enabled = canApplyGeneral,
+                                    onClick = { vm.applyPrivateDns("") },
+                                    modifier = Modifier.testTag("btn_dns_reset")
+                                )
                             }
-                        }
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            TextButton(
-                                onClick = { showCustomNotifBox = !showCustomNotifBox },
-                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
-                                modifier = Modifier.testTag("btn_toggle_custom_notif")
-                            ) {
-                                Text(strings.notifCustomToggle, style = MaterialTheme.typography.labelLarge)
-                            }
-                            TextButton(
-                                onClick = { showSaveNotifGroupBox = !showSaveNotifGroupBox },
-                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
-                                modifier = Modifier.testTag("btn_toggle_save_notif_group")
-                            ) {
-                                Text(strings.btnSaveCurrentNotifGroup, style = MaterialTheme.typography.labelLarge)
-                            }
-                        }
-                        AnimatedVisibility(visible = showCustomNotifBox) {
-                            OutlinedTextField(
-                                value = customNotifInput,
-                                onValueChange = onCustomNotifInputChange,
-                                label = { Text(strings.featNotifInputLabel) },
-                                singleLine = true,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("notif_pkgs_input")
-                            )
-                        }
-                        AnimatedVisibility(visible = showSaveNotifGroupBox) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 OutlinedTextField(
-                                    value = notifGroupName,
-                                    onValueChange = { notifGroupName = it },
-                                    label = { Text(strings.appGroupNameHint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    value = customDnsHost,
+                                    onValueChange = { customDnsHost = it },
+                                    label = { Text(strings.dnsCustomHint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     singleLine = true,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .testTag("notif_group_name_input")
+                                        .testTag("dns_custom_input")
                                 )
-                                OutlinedButton(
-                                    enabled = notifGroupName.isNotBlank(),
-                                    onClick = {
-                                        val custom = customNotifInput.split(",").map { it.trim() }.filter { it.isNotBlank() }
-                                        val targets = (selectedNotifPackages + custom).distinct()
-                                        vm.saveAppGroup(notifGroupName, AppGroupContext.NOTIFY_KEEP_ALIVE, targets)
-                                        notifGroupName = ""
-                                        showSaveNotifGroupBox = false
-                                    },
-                                    modifier = Modifier.testTag("btn_save_notif_group")
-                                ) {
-                                    Text(strings.btnSaveAppGroup)
-                                }
-                            }
-                        }
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Button(
-                                enabled = canApplyGeneral,
-                                onClick = {
-                                    val custom = customNotifInput.split(",").map { it.trim() }.filter { it.isNotBlank() }
-                                    val targets = (selectedNotifPackages + custom).distinct()
-                                    vm.fixNotifications(targets)
-                                },
-                                modifier = Modifier.testTag("btn_fix_notifications")
-                            ) {
-                                Text(strings.btnApplyNotif)
-                            }
-                            val comp = state.driver?.autostartComponent.orEmpty()
-                            if (comp.isNotBlank()) {
-                                OutlinedButton(
-                                    onClick = {
-                                        runCatching {
-                                            ctx.startActivity(Intent().setComponent(ComponentName.unflattenFromString(comp)))
-                                        }.onFailure {
-                                            runCatching {
-                                                ctx.startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-                                            }.onFailure {
-                                                runCatching {
-                                                    ctx.startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))
-                                                }
-                                            }
-                                        }
-                                    }
-                                ) {
-                                    Text(strings.btnOpenAutostart)
-                                }
+                                GmailPillActionButton(
+                                    text = strings.btnDnsApplyCustom,
+                                    enabled = canApplyGeneral && customDnsHost.isNotBlank(),
+                                    onClick = { vm.applyPrivateDns(customDnsHost) },
+                                    modifier = Modifier.testTag("btn_dns_custom")
+                                )
                             }
                         }
                     }
-                }
-            }
 
-            // 2. Private DNS
-            if (showDnsCard) {
-                item {
-                    val status = state.featureStatuses[FeatureId.PRIVATE_DNS] ?: FeatureStatus()
-                    val activeHost = state.activeDnsHost.lowercase()
-                    TweakCard(
-                        title = strings.featDnsTitle,
-                        description = strings.featDnsDesc,
-                        status = status,
-                        strings = strings
-                    ) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                    CoreTweakRowKind.ANIM -> {
+                        val status = state.featureStatuses[FeatureId.ANIMATION_SCALE] ?: FeatureStatus()
+                        val scaleVal = state.activeAnimationScale.toDoubleOrNull()
+                        val checked = status.phase == ApplyPhase.APPLIED && (scaleVal == null || scaleVal <= 0.5)
+                        GmailTweakSwitchRow(
+                            position = pos,
+                            title = "${strings.featAnimTitle} (0.5x)",
+                            subtitle = if (checked && status.detail.isNotBlank()) status.detail else null,
+                            description = strings.featAnimDesc,
+                            checked = checked,
+                            enabled = canApplyGeneral,
+                            expanded = isExpanded,
+                            onRowClick = { expandedRowKey = if (isExpanded) null else rowKey },
+                            onCheckedChange = { turnOn ->
+                                vm.applyAnimationScale(if (turnOn) "0.5" else "1.0")
+                            },
+                            switchTag = "btn_anim_scale"
                         ) {
-                            SelectableTweakButton(
-                                text = strings.btnDnsAdguard,
-                                selected = activeHost == "dns.adguard-dns.com",
-                                enabled = canApplyGeneral,
-                                onClick = { vm.applyPrivateDns("dns.adguard-dns.com") },
-                                modifier = Modifier.testTag("btn_dns_adguard")
-                            )
-                            SelectableTweakButton(
-                                text = strings.btnDnsCloudflare,
-                                selected = activeHost == "security.cloudflare-dns.com",
-                                enabled = canApplyGeneral,
-                                onClick = { vm.applyPrivateDns("security.cloudflare-dns.com") },
-                                modifier = Modifier.testTag("btn_dns_cloudflare")
-                            )
-                            SelectableTweakButton(
-                                text = strings.btnDnsQuad9,
-                                selected = activeHost == "dns.quad9.net",
-                                enabled = canApplyGeneral,
-                                onClick = { vm.applyPrivateDns("dns.quad9.net") },
-                                modifier = Modifier.testTag("btn_dns_quad9")
-                            )
-                            TextButton(
-                                enabled = canApplyGeneral,
-                                onClick = { vm.applyPrivateDns("") },
-                                modifier = Modifier.testTag("btn_dns_reset")
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text(strings.btnDnsReset)
+                                CompactHzPill(
+                                    text = strings.featAnimInstant,
+                                    selected = status.phase == ApplyPhase.APPLIED && scaleVal == 0.0,
+                                    enabled = canApplyGeneral,
+                                    onClick = { vm.applyAnimationScale("0.0") },
+                                    modifier = Modifier.testTag("btn_anim_instant")
+                                )
+                                GmailPillActionButton(
+                                    text = strings.btnAnimDefault,
+                                    enabled = canApplyGeneral,
+                                    onClick = { vm.applyAnimationScale("1.0") },
+                                    modifier = Modifier.testTag("btn_anim_default")
+                                )
                             }
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            OutlinedTextField(
-                                value = customDnsHost,
-                                onValueChange = { customDnsHost = it },
-                                label = { Text(strings.dnsCustomHint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                singleLine = true,
+                    }
+
+                    CoreTweakRowKind.REFRESH -> {
+                        val status = state.featureStatuses[FeatureId.REFRESH_RATE] ?: FeatureStatus()
+                        val activeHz = state.activeRefreshRateLabel.lowercase()
+                        GmailGroupedRow(position = pos) {
+                            Column(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("dns_custom_input")
-                            )
-                            OutlinedButton(
-                                enabled = canApplyGeneral && customDnsHost.isNotBlank(),
-                                onClick = { vm.applyPrivateDns(customDnsHost) },
-                                modifier = Modifier.testTag("btn_dns_custom")
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Text(strings.btnDnsApplyCustom)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = strings.featRefreshTitle,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (status.phase == ApplyPhase.APPLIED && status.detail.isNotBlank()) {
+                                        Text(
+                                            text = status.detail,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = ext.successContent,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    CompactHzPill(
+                                        text = strings.btnRefresh60,
+                                        selected = activeHz.startsWith("60"),
+                                        enabled = canApplyGeneral,
+                                        onClick = { vm.applyRefreshRate("60.0", "60.0") },
+                                        modifier = Modifier.testTag("btn_hz_60")
+                                    )
+                                    CompactHzPill(
+                                        text = strings.btnRefresh90,
+                                        selected = activeHz.startsWith("90"),
+                                        enabled = canApplyGeneral,
+                                        onClick = { vm.applyRefreshRate("90.0", "90.0") },
+                                        modifier = Modifier.testTag("btn_hz_90")
+                                    )
+                                    CompactHzPill(
+                                        text = strings.btnRefresh120,
+                                        selected = activeHz.startsWith("120"),
+                                        enabled = canApplyGeneral,
+                                        onClick = { vm.applyRefreshRate("120.0", "120.0") },
+                                        modifier = Modifier.testTag("btn_hz_120")
+                                    )
+                                    CompactHzPill(
+                                        text = strings.btnRefresh144,
+                                        selected = activeHz.startsWith("144"),
+                                        enabled = canApplyGeneral,
+                                        onClick = { vm.applyRefreshRate("144.0", "144.0") },
+                                        modifier = Modifier.testTag("btn_hz_144")
+                                    )
+                                    CompactHzPill(
+                                        text = strings.btnRefreshDefault,
+                                        selected = status.phase != ApplyPhase.APPLIED,
+                                        enabled = canApplyGeneral,
+                                        onClick = { vm.applyRefreshRate("default", "default") },
+                                        modifier = Modifier.testTag("btn_hz_default")
+                                    )
+                                }
                             }
                         }
                     }
-                }
-            }
 
-            // 3. Animation Scale
-            if (showAnimCard) {
-                item {
-                    val status = state.featureStatuses[FeatureId.ANIMATION_SCALE] ?: FeatureStatus()
-                    val scaleVal = state.activeAnimationScale.toDoubleOrNull()
-                    TweakCard(
-                        title = strings.featAnimTitle,
-                        description = strings.featAnimDesc,
-                        status = status,
-                        strings = strings
-                    ) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                    CoreTweakRowKind.BLUR -> {
+                        val status = state.featureStatuses[FeatureId.DISABLE_WINDOW_BLURS] ?: FeatureStatus()
+                        GmailTweakSwitchRow(
+                            position = pos,
+                            title = strings.featBlurTitle,
+                            subtitle = null,
+                            description = strings.featBlurDesc,
+                            checked = status.phase == ApplyPhase.APPLIED,
+                            enabled = canApplyGeneral,
+                            expanded = isExpanded,
+                            onRowClick = { expandedRowKey = if (isExpanded) null else rowKey },
+                            onCheckedChange = { vm.applyWindowBlurs(it) },
+                            switchTag = "btn_blur_disable"
                         ) {
-                            SelectableTweakButton(
-                                text = strings.btnAnimFast,
-                                selected = status.phase == ApplyPhase.APPLIED && scaleVal == 0.5,
-                                enabled = canApplyGeneral,
-                                onClick = { vm.applyAnimationScale("0.5") },
-                                modifier = Modifier.testTag("btn_anim_scale")
-                            )
-                            SelectableTweakButton(
-                                text = strings.featAnimInstant,
-                                selected = status.phase == ApplyPhase.APPLIED && scaleVal == 0.0,
-                                enabled = canApplyGeneral,
-                                onClick = { vm.applyAnimationScale("0.0") },
-                                modifier = Modifier.testTag("btn_anim_instant")
-                            )
-                            TextButton(
-                                enabled = canApplyGeneral,
-                                onClick = { vm.applyAnimationScale("1.0") },
-                                modifier = Modifier.testTag("btn_anim_default")
-                            ) {
-                                Text(strings.btnAnimDefault)
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 4. Display Refresh Rate
-            if (showRefreshCard) {
-                item {
-                    val status = state.featureStatuses[FeatureId.REFRESH_RATE] ?: FeatureStatus()
-                    val activeHz = state.activeRefreshRateLabel.lowercase()
-                    TweakCard(
-                        title = strings.featRefreshTitle,
-                        description = strings.featRefreshDesc,
-                        status = status,
-                        strings = strings
-                    ) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            SelectableTweakButton(
-                                text = strings.btnRefresh144,
-                                selected = activeHz.startsWith("144"),
-                                enabled = canApplyGeneral,
-                                onClick = { vm.applyRefreshRate("144.0", "144.0") },
-                                modifier = Modifier.testTag("btn_hz_144")
-                            )
-                            SelectableTweakButton(
-                                text = strings.btnRefresh120,
-                                selected = activeHz.startsWith("120"),
-                                enabled = canApplyGeneral,
-                                onClick = { vm.applyRefreshRate("120.0", "120.0") },
-                                modifier = Modifier.testTag("btn_hz_120")
-                            )
-                            SelectableTweakButton(
-                                text = strings.btnRefresh90,
-                                selected = activeHz.startsWith("90"),
-                                enabled = canApplyGeneral,
-                                onClick = { vm.applyRefreshRate("90.0", "90.0") },
-                                modifier = Modifier.testTag("btn_hz_90")
-                            )
-                            SelectableTweakButton(
-                                text = strings.btnRefresh60,
-                                selected = activeHz.startsWith("60"),
-                                enabled = canApplyGeneral,
-                                onClick = { vm.applyRefreshRate("60.0", "60.0") },
-                                modifier = Modifier.testTag("btn_hz_60")
-                            )
-                            TextButton(
-                                enabled = canApplyGeneral,
-                                onClick = { vm.applyRefreshRate("default", "default") },
-                                modifier = Modifier.testTag("btn_hz_default")
-                            ) {
-                                Text(strings.btnRefreshDefault)
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 5. Window Blurs (Android 12+)
-            if (showBlurCard) {
-                item {
-                    val status = state.featureStatuses[FeatureId.DISABLE_WINDOW_BLURS] ?: FeatureStatus()
-                    TweakCard(
-                        title = strings.featBlurTitle,
-                        description = strings.featBlurDesc,
-                        status = status,
-                        strings = strings
-                    ) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            SelectableTweakButton(
-                                text = strings.btnBlurDisable,
-                                selected = status.phase == ApplyPhase.APPLIED,
-                                enabled = canApplyGeneral,
-                                onClick = { vm.applyWindowBlurs(true) },
-                                modifier = Modifier.testTag("btn_blur_disable")
-                            )
-                            OutlinedButton(
+                            GmailPillActionButton(
+                                text = strings.btnBlurEnable,
                                 enabled = canApplyGeneral,
                                 onClick = { vm.applyWindowBlurs(false) },
                                 modifier = Modifier.testTag("btn_blur_enable")
-                            ) {
-                                Text(strings.btnBlurEnable)
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 6. Display Density (DPI)
-            if (showDensityCard) {
-                item {
-                    val status = state.featureStatuses[FeatureId.DISPLAY_DENSITY] ?: FeatureStatus()
-                    val phys = state.diagnostics?.physicalDensity ?: 440
-                    val compactDpi = (phys * 0.90).toInt().coerceIn(180, 600)
-                    val largeDpi = (phys * 1.12).toInt().coerceIn(180, 640)
-                    TweakCard(
-                        title = strings.featDensityTitle,
-                        description = strings.featDensityDesc,
-                        status = status,
-                        strings = strings
-                    ) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            OutlinedButton(
-                                enabled = canApplyGeneral,
-                                onClick = { vm.applyDisplayDensity(compactDpi.toString()) },
-                                modifier = Modifier.testTag("btn_density_compact")
-                            ) {
-                                Text(strings.btnDensityCompact)
-                            }
-                            OutlinedButton(
-                                enabled = canApplyGeneral,
-                                onClick = { vm.applyDisplayDensity(largeDpi.toString()) },
-                                modifier = Modifier.testTag("btn_density_large")
-                            ) {
-                                Text(strings.btnDensityLarge)
-                            }
-                            TextButton(
-                                enabled = canApplyGeneral,
-                                onClick = { vm.applyDisplayDensity("reset") },
-                                modifier = Modifier.testTag("btn_density_reset")
-                            ) {
-                                Text(strings.btnDensityReset)
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 7. Trim App Caches
-            if (showTrimCard) {
-                item {
-                    val status = state.featureStatuses[FeatureId.TRIM_CACHES] ?: FeatureStatus()
-                    TweakCard(
-                        title = strings.featTrimCacheTitle,
-                        description = strings.featTrimCacheDesc,
-                        status = status,
-                        strings = strings
-                    ) {
-                        Button(
-                            enabled = canApplyGeneral,
-                            onClick = { vm.trimAppCaches() },
-                            modifier = Modifier.testTag("btn_trim_caches")
-                        ) {
-                            Text(strings.btnTrimCacheNow)
-                        }
-                    }
-                }
-            }
-
-            // 8. Aggressive Doze (Android 11+)
-            if (showDozeCard) {
-                item {
-                    val status = state.featureStatuses[FeatureId.AGGRESSIVE_DOZE] ?: FeatureStatus()
-                    TweakCard(
-                        title = strings.featDozeTitle,
-                        description = strings.featDozeDesc,
-                        status = status,
-                        strings = strings
-                    ) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            SelectableTweakButton(
-                                text = strings.btnDozeAggressive,
-                                selected = status.phase == ApplyPhase.APPLIED,
-                                enabled = canApplyGeneral,
-                                onClick = { vm.applyAggressiveDoze(true) },
-                                modifier = Modifier.testTag("btn_doze_aggressive")
                             )
-                            OutlinedButton(
+                        }
+                    }
+
+                    CoreTweakRowKind.DOZE -> {
+                        val status = state.featureStatuses[FeatureId.AGGRESSIVE_DOZE] ?: FeatureStatus()
+                        GmailTweakSwitchRow(
+                            position = pos,
+                            title = strings.featDozeTitle,
+                            subtitle = null,
+                            description = strings.featDozeDesc,
+                            checked = status.phase == ApplyPhase.APPLIED,
+                            enabled = canApplyGeneral,
+                            expanded = isExpanded,
+                            onRowClick = { expandedRowKey = if (isExpanded) null else rowKey },
+                            onCheckedChange = { vm.applyAggressiveDoze(it) },
+                            switchTag = "btn_doze_aggressive"
+                        ) {
+                            GmailPillActionButton(
+                                text = strings.btnDozeDefault,
                                 enabled = canApplyGeneral,
                                 onClick = { vm.applyAggressiveDoze(false) },
                                 modifier = Modifier.testTag("btn_doze_default")
-                            ) {
-                                Text(strings.btnDozeDefault)
-                            }
+                            )
                         }
                     }
-                }
-            }
 
-            // 9. Virtual RAM / RAM Plus
-            if (showRamPlusCard) {
-                item {
-                    val status = state.featureStatuses[FeatureId.RAM_PLUS_OFF] ?: FeatureStatus()
-                    TweakCard(
-                        title = strings.featRamPlusTitle,
-                        description = strings.featRamPlusDesc,
-                        status = status,
-                        strings = strings
-                    ) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                    CoreTweakRowKind.RAM_PLUS -> {
+                        val status = state.featureStatuses[FeatureId.RAM_PLUS_OFF] ?: FeatureStatus()
+                        GmailTweakSwitchRow(
+                            position = pos,
+                            title = strings.featRamPlusTitle,
+                            subtitle = null,
+                            description = strings.featRamPlusDesc,
+                            checked = status.phase == ApplyPhase.APPLIED,
+                            enabled = canApplyGeneral,
+                            expanded = isExpanded,
+                            onRowClick = { expandedRowKey = if (isExpanded) null else rowKey },
+                            onCheckedChange = { turnOff ->
+                                vm.applyRamExpandSize(if (turnOff) "0" else "4096")
+                            },
+                            switchTag = "btn_ram_plus_off"
                         ) {
-                            SelectableTweakButton(
-                                text = strings.btnRamPlusOff,
-                                selected = status.phase == ApplyPhase.APPLIED,
-                                enabled = canApplyGeneral,
-                                onClick = { vm.applyRamExpandSize("0") },
-                                modifier = Modifier.testTag("btn_ram_plus_off")
-                            )
-                            TextButton(
+                            GmailPillActionButton(
+                                text = strings.btnRamPlusDefault,
                                 enabled = canApplyGeneral,
                                 onClick = { vm.applyRamExpandSize("4096") },
                                 modifier = Modifier.testTag("btn_ram_plus_default")
-                            ) {
-                                Text(strings.btnRamPlusDefault)
-                            }
+                            )
                         }
                     }
-                }
-            }
 
-            // 10. Fixed Performance Mode (Gaming, Android 11+)
-            if (showFixedPerfCard) {
-                item {
-                    val status = state.featureStatuses[FeatureId.FIXED_PERFORMANCE] ?: FeatureStatus()
-                    TweakCard(
-                        title = strings.featFixedPerfTitle,
-                        description = strings.featFixedPerfDesc,
-                        status = status,
-                        strings = strings
-                    ) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                    CoreTweakRowKind.FIXED_PERF -> {
+                        val status = state.featureStatuses[FeatureId.FIXED_PERFORMANCE] ?: FeatureStatus()
+                        GmailTweakSwitchRow(
+                            position = pos,
+                            title = strings.featFixedPerfTitle,
+                            subtitle = null,
+                            description = strings.featFixedPerfDesc,
+                            checked = status.phase == ApplyPhase.APPLIED,
+                            enabled = canApplyGeneral,
+                            expanded = isExpanded,
+                            onRowClick = { expandedRowKey = if (isExpanded) null else rowKey },
+                            onCheckedChange = { vm.applyFixedPerformance(it) },
+                            switchTag = "btn_fixed_perf_on"
                         ) {
-                            SelectableTweakButton(
-                                text = strings.btnFixedPerfOn,
-                                selected = status.phase == ApplyPhase.APPLIED,
-                                enabled = canApplyGeneral,
-                                onClick = { vm.applyFixedPerformance(true) },
-                                modifier = Modifier.testTag("btn_fixed_perf_on")
-                            )
-                            TextButton(
+                            GmailPillActionButton(
+                                text = strings.btnFixedPerfOff,
                                 enabled = canApplyGeneral,
                                 onClick = { vm.applyFixedPerformance(false) },
                                 modifier = Modifier.testTag("btn_fixed_perf_off")
-                            ) {
-                                Text(strings.btnFixedPerfOff)
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 11. ART App Compilation
-            if (showArtCard) {
-                item {
-                    val status = state.featureStatuses[FeatureId.ART_DEXOPT] ?: FeatureStatus()
-                    TweakCard(
-                        title = strings.featArtTitle,
-                        description = strings.featArtDesc,
-                        status = status,
-                        strings = strings
-                    ) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            OutlinedButton(
-                                enabled = canApplyGeneral,
-                                onClick = { vm.runArtDexopt() },
-                                modifier = Modifier.testTag("btn_art_dexopt")
-                            ) {
-                                Text(strings.btnRunArt)
-                            }
-                            FilterChip(
-                                selected = includeArtInOneTap,
-                                onClick = onToggleIncludeArt,
-                                label = { Text(strings.includeArtToggleLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                modifier = Modifier.testTag("chip_include_art")
                             )
                         }
                     }
-                }
-            }
 
-            // 12. Captive Portal Probe
-            if (showCaptiveCard) {
-                item {
-                    val status = state.featureStatuses[FeatureId.CAPTIVE_PORTAL_OFF] ?: FeatureStatus()
-                    TweakCard(
-                        title = strings.featCaptiveTitle,
-                        description = strings.featCaptiveDesc,
-                        status = status,
-                        strings = strings
-                    ) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                    CoreTweakRowKind.CAPTIVE -> {
+                        val status = state.featureStatuses[FeatureId.CAPTIVE_PORTAL_OFF] ?: FeatureStatus()
+                        GmailTweakSwitchRow(
+                            position = pos,
+                            title = strings.featCaptiveTitle,
+                            subtitle = null,
+                            description = strings.featCaptiveDesc,
+                            checked = status.phase == ApplyPhase.APPLIED,
+                            enabled = canApplyGeneral,
+                            expanded = isExpanded,
+                            onRowClick = { expandedRowKey = if (isExpanded) null else rowKey },
+                            onCheckedChange = { turnOff ->
+                                vm.applyCaptivePortalMode(if (turnOff) "0" else "1")
+                            },
+                            switchTag = "btn_captive_off"
                         ) {
-                            SelectableTweakButton(
-                                text = strings.btnCaptiveOff,
-                                selected = status.phase == ApplyPhase.APPLIED,
-                                enabled = canApplyGeneral,
-                                onClick = { vm.applyCaptivePortalMode("0") },
-                                modifier = Modifier.testTag("btn_captive_off")
-                            )
-                            TextButton(
+                            GmailPillActionButton(
+                                text = strings.btnCaptiveDefault,
                                 enabled = canApplyGeneral,
                                 onClick = { vm.applyCaptivePortalMode("1") },
                                 modifier = Modifier.testTag("btn_captive_default")
+                            )
+                        }
+                    }
+
+                    CoreTweakRowKind.DENSITY -> {
+                        val status = state.featureStatuses[FeatureId.DISPLAY_DENSITY] ?: FeatureStatus()
+                        val phys = state.diagnostics?.physicalDensity ?: 440
+                        val compactDpi = (phys * 0.90).toInt().coerceIn(180, 600)
+                        val largeDpi = (phys * 1.12).toInt().coerceIn(180, 640)
+                        GmailGroupedRow(position = pos) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(strings.btnCaptiveDefault)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = strings.featDensityTitle,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    FeatureStatusBadge(status = status, strings = strings)
+                                }
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    GmailPillActionButton(
+                                        text = strings.btnDensityCompact,
+                                        enabled = canApplyGeneral,
+                                        onClick = { vm.applyDisplayDensity(compactDpi.toString()) },
+                                        modifier = Modifier.testTag("btn_density_compact")
+                                    )
+                                    GmailPillActionButton(
+                                        text = strings.btnDensityLarge,
+                                        enabled = canApplyGeneral,
+                                        onClick = { vm.applyDisplayDensity(largeDpi.toString()) },
+                                        modifier = Modifier.testTag("btn_density_large")
+                                    )
+                                    GmailPillActionButton(
+                                        text = strings.btnDensityReset,
+                                        enabled = canApplyGeneral,
+                                        onClick = { vm.applyDisplayDensity("reset") },
+                                        modifier = Modifier.testTag("btn_density_reset")
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    CoreTweakRowKind.TRIM -> {
+                        val status = state.featureStatuses[FeatureId.TRIM_CACHES] ?: FeatureStatus()
+                        GmailTweakActionRow(
+                            position = pos,
+                            title = strings.featTrimCacheTitle,
+                            description = strings.featTrimCacheDesc,
+                            actionText = strings.btnTrimCacheNow,
+                            highlighted = status.phase == ApplyPhase.APPLIED,
+                            enabled = canApplyGeneral,
+                            expanded = isExpanded,
+                            onRowClick = { expandedRowKey = if (isExpanded) null else rowKey },
+                            onActionClick = { vm.trimAppCaches() },
+                            actionTag = "btn_trim_caches"
+                        )
+                    }
+
+                    CoreTweakRowKind.ART -> {
+                        val status = state.featureStatuses[FeatureId.ART_DEXOPT] ?: FeatureStatus()
+                        GmailGroupedRow(
+                            position = pos,
+                            onClick = { expandedRowKey = if (isExpanded) null else rowKey }
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                        Text(
+                                            text = strings.featArtTitle,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                        if (isExpanded) {
+                                            Text(
+                                                text = strings.featArtDesc,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    GmailPillActionButton(
+                                        text = strings.btnRunArt,
+                                        enabled = canApplyGeneral,
+                                        highlighted = status.phase == ApplyPhase.APPLIED,
+                                        onClick = { vm.runArtDexopt() },
+                                        modifier = Modifier.testTag("btn_art_dexopt")
+                                    )
+                                }
+                                FilterChip(
+                                    selected = includeArtInOneTap,
+                                    onClick = onToggleIncludeArt,
+                                    shape = CircleShape,
+                                    colors = gmailFilterChipColors(),
+                                    border = FilterChipDefaults.filterChipBorder(
+                                        enabled = true,
+                                        selected = includeArtInOneTap,
+                                        borderColor = ext.cardBorder,
+                                        selectedBorderColor = Color.Transparent
+                                    ),
+                                    label = { Text(strings.includeArtToggleLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    modifier = Modifier.testTag("chip_include_art")
+                                )
+                            }
+                        }
+                    }
+
+                    CoreTweakRowKind.LOCALE -> {
+                        val status = state.featureStatuses[FeatureId.FORCE_LOCALE_VI] ?: FeatureStatus()
+                        GmailTweakActionRow(
+                            position = pos,
+                            title = strings.featLocaleTitle,
+                            description = strings.featLocaleDesc,
+                            actionText = strings.btnApplyLocaleVi,
+                            highlighted = status.phase == ApplyPhase.APPLIED,
+                            enabled = canApplyGeneral,
+                            expanded = isExpanded,
+                            onRowClick = { expandedRowKey = if (isExpanded) null else rowKey },
+                            onActionClick = { vm.applyLocaleVi() },
+                            actionTag = "btn_force_locale"
+                        )
+                    }
+
+                    CoreTweakRowKind.BANKING -> {
+                        val status = state.featureStatuses[FeatureId.BANKING_HIDE_ADB] ?: FeatureStatus()
+                        GmailTweakActionRow(
+                            position = pos,
+                            title = strings.featBankingTitle,
+                            description = strings.featBankingDesc,
+                            actionText = strings.btnHideAdb,
+                            highlighted = status.phase == ApplyPhase.APPLIED,
+                            enabled = canApplyGeneral,
+                            expanded = isExpanded,
+                            onRowClick = { expandedRowKey = if (isExpanded) null else rowKey },
+                            onActionClick = { vm.hideAdbForBanking() },
+                            actionTag = "btn_hide_adb_tweaks"
+                        )
+                    }
+
+                    CoreTweakRowKind.NOTIF -> {
+                        val status = state.featureStatuses[FeatureId.NOTIFICATIONS] ?: FeatureStatus()
+                        val customList = customNotifInput.split(",").map { it.trim() }.filter { it.isNotBlank() }
+                        val targetCount = (selectedNotifPackages + customList).distinct().size
+                        GmailGroupedRow(position = pos) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                        Text(
+                                            text = strings.featNotifTitle,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = if (status.phase == ApplyPhase.APPLIED) ext.successContent else MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = strings.notifAutoDetectedLabel(detectedNotifyCount),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ext.holoCyan
+                                        )
+                                    }
+                                    FeatureStatusBadge(status = status, strings = strings)
+                                }
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    popularMessaging.forEach { entry ->
+                                        val selected = entry.pkg in selectedNotifPackages
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = { onToggleNotifPackage(entry.pkg) },
+                                            shape = CircleShape,
+                                            colors = gmailFilterChipColors(),
+                                            border = FilterChipDefaults.filterChipBorder(
+                                                enabled = true,
+                                                selected = selected,
+                                                borderColor = ext.cardBorder,
+                                                selectedBorderColor = Color.Transparent
+                                            ),
+                                            label = { Text(entry.label, maxLines = 1) },
+                                            modifier = Modifier.testTag("notif_chip_${entry.pkg}")
+                                        )
+                                    }
+                                }
+                                val savedNotifGroups = state.savedAppGroups.filter { it.context == AppGroupContext.NOTIFY_KEEP_ALIVE }
+                                if (savedNotifGroups.isNotEmpty()) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        savedNotifGroups.forEach { group ->
+                                            GmailPillActionButton(
+                                                text = "${group.name} (${group.packages.size})",
+                                                enabled = !state.isBusy,
+                                                onClick = { vm.applyAppGroup(group) },
+                                                modifier = Modifier.testTag("btn_apply_notif_group_${group.id}")
+                                            )
+                                        }
+                                    }
+                                }
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    TextButton(
+                                        onClick = { showCustomNotifBox = !showCustomNotifBox },
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                                        modifier = Modifier.testTag("btn_toggle_custom_notif")
+                                    ) {
+                                        Text(strings.notifCustomToggle, style = MaterialTheme.typography.labelLarge)
+                                    }
+                                    TextButton(
+                                        onClick = { showSaveNotifGroupBox = !showSaveNotifGroupBox },
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                                        modifier = Modifier.testTag("btn_toggle_save_notif_group")
+                                    ) {
+                                        Text(strings.btnSaveCurrentNotifGroup, style = MaterialTheme.typography.labelLarge)
+                                    }
+                                }
+                                AnimatedVisibility(visible = showCustomNotifBox) {
+                                    OutlinedTextField(
+                                        value = customNotifInput,
+                                        onValueChange = onCustomNotifInputChange,
+                                        label = { Text(strings.featNotifInputLabel) },
+                                        singleLine = true,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("notif_pkgs_input")
+                                    )
+                                }
+                                AnimatedVisibility(visible = showSaveNotifGroupBox) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        OutlinedTextField(
+                                            value = notifGroupName,
+                                            onValueChange = { notifGroupName = it },
+                                            label = { Text(strings.appGroupNameHint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                            singleLine = true,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("notif_group_name_input")
+                                        )
+                                        GmailPillActionButton(
+                                            text = strings.btnSaveAppGroup,
+                                            enabled = notifGroupName.isNotBlank(),
+                                            onClick = {
+                                                val targets = (selectedNotifPackages + customList).distinct()
+                                                vm.saveAppGroup(notifGroupName, AppGroupContext.NOTIFY_KEEP_ALIVE, targets)
+                                                notifGroupName = ""
+                                                showSaveNotifGroupBox = false
+                                            },
+                                            modifier = Modifier.testTag("btn_save_notif_group")
+                                        )
+                                    }
+                                }
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(
+                                        enabled = canApplyGeneral,
+                                        shape = CircleShape,
+                                        onClick = {
+                                            val targets = (selectedNotifPackages + customList).distinct()
+                                            vm.fixNotifications(targets)
+                                        },
+                                        modifier = Modifier.testTag("btn_fix_notifications")
+                                    ) {
+                                        Text(
+                                            if (status.phase == ApplyPhase.APPLIED) {
+                                                strings.btnReoptimizeNotif(targetCount)
+                                            } else {
+                                                strings.btnApplyNotif
+                                            }
+                                        )
+                                    }
+                                    val comp = state.driver?.autostartComponent.orEmpty()
+                                    if (comp.isNotBlank()) {
+                                        OutlinedButton(
+                                            shape = CircleShape,
+                                            onClick = {
+                                                runCatching {
+                                                    ctx.startActivity(Intent().setComponent(ComponentName.unflattenFromString(comp)))
+                                                }.onFailure {
+                                                    runCatching {
+                                                        ctx.startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                                                    }.onFailure {
+                                                        runCatching {
+                                                            ctx.startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        ) {
+                                            Text(strings.btnOpenAutostart)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // 13. CN Locale Force & Banking Hide ADB
-            if (showLocaleCard) {
-                item {
-                    val status = state.featureStatuses[FeatureId.FORCE_LOCALE_VI] ?: FeatureStatus()
-                    TweakCard(
-                        title = strings.featLocaleTitle,
-                        description = strings.featLocaleDesc,
-                        status = status,
-                        strings = strings
-                    ) {
-                        Button(
-                            enabled = canApplyGeneral,
-                            onClick = { vm.applyLocaleVi() },
-                            modifier = Modifier.testTag("btn_force_locale")
-                        ) {
-                            Text(strings.btnApplyLocaleVi)
-                        }
-                    }
-                }
-            }
-
-            if (showBankingCard) {
-                item {
-                    val status = state.featureStatuses[FeatureId.BANKING_HIDE_ADB] ?: FeatureStatus()
-                    TweakCard(
-                        title = strings.featBankingTitle,
-                        description = strings.featBankingDesc,
-                        status = status,
-                        strings = strings
-                    ) {
-                        Button(
-                            enabled = canApplyGeneral,
-                            onClick = { vm.hideAdbForBanking() },
-                            modifier = Modifier.testTag("btn_hide_adb_tweaks")
-                        ) {
-                            Text(strings.btnHideAdb)
-                        }
-                    }
-                }
-            }
-
-            // 14. OEM-Specific Driver Tweaks
+            // OEM-Specific Driver Tweaks (grouped in one seamless white card block)
             if (filteredDriverTweaks.isNotEmpty()) {
                 item {
+                    Spacer(Modifier.height(12.dp))
                     KitKatSectionHeader(
                         title = strings.sectionDriverTweaks,
                         trailingText = "${state.tweaksAppliedCount}/${state.tweaksTotalCount}"
                     )
+                    Spacer(Modifier.height(6.dp))
                 }
-                items(filteredDriverTweaks, key = { it.id }) { tweak: DriverTweak ->
+                itemsIndexed(filteredDriverTweaks, key = { _, t -> "driver_${t.id}" }) { index, tweak: DriverTweak ->
                     val status = state.tweakStatuses[tweak.id] ?: FeatureStatus()
                     val title = if (state.language == AppLanguage.VI) tweak.titleVi else tweak.titleEn
                     val desc = if (state.language == AppLanguage.VI) tweak.descVi else tweak.descEn
-                    KitKatCard(accentColor = if (status.phase == ApplyPhase.APPLIED) ext.successContent else null) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                            Spacer(Modifier.width(8.dp))
-                            FeatureStatusBadge(status = status, strings = strings)
-                        }
-                        if (desc.isNotBlank()) {
-                            Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        val hasSnap = state.snapshots.any { it.type == "tweak_settings" && it.target == tweak.id }
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            OutlinedButton(
-                                enabled = canApplyGeneral && status.phase != ApplyPhase.APPLIED,
-                                onClick = { vm.applyDriverTweak(tweak) },
-                                modifier = Modifier.testTag("btn_tweak_${tweak.id}")
-                            ) {
-                                Text(if (status.phase == ApplyPhase.APPLIED) strings.badgeApplied else strings.btnApplySingle)
-                            }
-                            if (status.phase == ApplyPhase.APPLIED && hasSnap) {
-                                TextButton(
-                                    enabled = canApplyGeneral,
-                                    onClick = { vm.revertDriverTweak(tweak.id) },
-                                    modifier = Modifier.testTag("btn_revert_tweak_${tweak.id}")
-                                ) {
-                                    Text(strings.btnRevertTweak)
-                                }
-                            }
-                        }
+                    val hasSnap = state.snapshots.any { it.type == "tweak_settings" && it.target == tweak.id }
+                    val isApplied = status.phase == ApplyPhase.APPLIED
+                    val rowKey = "driver_${tweak.id}"
+                    val isExpanded = expandedRowKey == rowKey
+                    val switchTag = if (isApplied && hasSnap) {
+                        "btn_revert_tweak_${tweak.id}"
+                    } else {
+                        "btn_tweak_${tweak.id}"
                     }
+                    GmailTweakSwitchRow(
+                        position = groupPositionFor(index, filteredDriverTweaks.size),
+                        title = title,
+                        subtitle = null,
+                        description = desc,
+                        checked = isApplied,
+                        enabled = canApplyGeneral && (!isApplied || hasSnap),
+                        expanded = isExpanded,
+                        onRowClick = { expandedRowKey = if (isExpanded) null else rowKey },
+                        onCheckedChange = { wantOn ->
+                            if (wantOn && !isApplied) {
+                                vm.applyDriverTweak(tweak)
+                            } else if (!wantOn && isApplied && hasSnap) {
+                                vm.revertDriverTweak(tweak.id)
+                            }
+                        },
+                        switchTag = switchTag
+                    )
                 }
             }
         }
@@ -865,20 +941,97 @@ fun TweaksScreen(
 }
 
 @Composable
-private fun TweakCard(
+private fun GmailTweakSwitchRow(
+    position: GmailGroupPosition,
     title: String,
+    subtitle: String?,
     description: String,
-    status: FeatureStatus,
-    strings: AppStrings,
-    actions: @Composable ColumnScope.() -> Unit
+    checked: Boolean,
+    enabled: Boolean,
+    expanded: Boolean,
+    onRowClick: () -> Unit,
+    onCheckedChange: (Boolean) -> Unit,
+    switchTag: String,
+    expandedContent: @Composable (() -> Unit)? = null
 ) {
     val ext = LocalKitKatColors.current
-    GmailGroupedSurface {
+    GmailGroupedRow(position = position) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .clickable(onClick = onRowClick)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (!subtitle.isNullOrBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ext.successContent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                GmailToggleSwitch(
+                    checked = checked,
+                    enabled = enabled,
+                    onCheckedChange = onCheckedChange,
+                    modifier = Modifier.testTag(switchTag)
+                )
+            }
+            AnimatedVisibility(visible = expanded) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (description.isNotBlank()) {
+                        Text(
+                            text = description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    expandedContent?.invoke()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GmailTweakActionRow(
+    position: GmailGroupPosition,
+    title: String,
+    description: String,
+    actionText: String,
+    highlighted: Boolean,
+    enabled: Boolean,
+    expanded: Boolean,
+    onRowClick: () -> Unit,
+    onActionClick: () -> Unit,
+    actionTag: String
+) {
+    GmailGroupedRow(position = position) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -888,19 +1041,58 @@ private fun TweakCard(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
-                    color = if (status.phase == ApplyPhase.APPLIED) ext.successContent else MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Medium,
                     modifier = Modifier
                         .weight(1f)
-                        .padding(end = 8.dp)
+                        .clickable(onClick = onRowClick)
+                        .padding(end = 12.dp)
                 )
-                FeatureStatusBadge(status = status, strings = strings)
+                GmailPillActionButton(
+                    text = actionText,
+                    enabled = enabled,
+                    highlighted = highlighted,
+                    onClick = onActionClick,
+                    modifier = Modifier.testTag(actionTag)
+                )
             }
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            actions()
+            AnimatedVisibility(visible = expanded && description.isNotBlank()) {
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun CompactHzPill(
+    text: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalKitKatColors.current
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = CircleShape,
+        color = if (selected) ext.successContainer else MaterialTheme.colorScheme.surface,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (selected) ext.successContent.copy(alpha = 0.35f) else ext.cardBorder
+        ),
+        modifier = modifier
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (selected) ext.successContent else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+        )
     }
 }

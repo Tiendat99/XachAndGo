@@ -117,10 +117,10 @@ class MainActivity : ComponentActivity() {
             DisposableEffect(isDarkTheme) {
                 enableEdgeToEdge(
                     statusBarStyle = if (isDarkTheme) {
-                        SystemBarStyle.dark(android.graphics.Color.parseColor("#141916"))
+                        SystemBarStyle.dark(android.graphics.Color.parseColor("#101412"))
                     } else {
                         SystemBarStyle.light(
-                            android.graphics.Color.parseColor("#FFFFFF"),
+                            android.graphics.Color.parseColor("#F6F8F7"),
                             android.graphics.Color.parseColor("#E1E6E2")
                         )
                     }
@@ -339,36 +339,28 @@ private fun DroidTuneAppContent(
                             size = 34.dp,
                             modifier = Modifier.testTag("brand_state_badge")
                         )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = strings.appTitle,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = ext.headerOnContainer,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.testTag("topbar_title")
-                            )
-                            val deviceName = state.device.model.ifBlank { state.device.manufacturer }
-                            Text(
-                                text = "$deviceName • ${strings.adbPhaseLabel(state.adbConnectionPhase)}",
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        Text(
+                            text = strings.appTitle,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = ext.headerOnContainer,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("topbar_title")
+                        )
 
-                        val (pillBg, pillFg, pillDot) = when {
-                            state.isAdbConnected -> Triple(ext.successContainer, ext.successContent, ext.successContent)
-                            state.adbConnectionPhase == AdbConnectionPhase.ERROR -> Triple(ext.errorContainer, ext.errorContent, ext.errorContent)
-                            else -> Triple(ext.warningContainer, ext.warningContent, ext.warningContent)
+                        val (pillBg, pillFg) = when {
+                            state.isAdbConnected -> ext.successContainer to ext.successContent
+                            state.adbConnectionPhase == AdbConnectionPhase.ERROR -> ext.errorContainer to ext.errorContent
+                            else -> ext.warningContainer to ext.warningContent
                         }
                         StatusPill(
                             text = if (state.isAdbConnected) strings.topStatusConnected else strings.topStatusDisconnected,
                             containerColor = pillBg,
                             contentColor = pillFg,
-                            dotColor = pillDot,
+                            dotColor = null,
                             onClick = if (!state.isAdbConnected && !state.isBusy) {
                                 {
                                     if (state.hasPairedPreviously || state.discoveredConnectPort != null) {
@@ -382,7 +374,6 @@ private fun DroidTuneAppContent(
                         )
                     }
 
-                    HorizontalDivider(color = ext.cardBorder, thickness = 1.dp)
                     if (showTopProgress) {
                         val op = state.operationProgress
                         if (op != null && !op.isIndeterminate && op.totalSteps > 0) {
@@ -409,38 +400,41 @@ private fun DroidTuneAppContent(
         },
         bottomBar = {
             if (!state.device.isTablet) {
-                NavigationBar(
-                    modifier = Modifier.testTag("phone_nav_bar"),
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 0.dp
-                ) {
-                    navItems.forEach { dest ->
-                        NavigationBarItem(
-                            selected = currentTab == dest.tab,
-                            onClick = { currentTab = dest.tab },
-                            colors = NavigationBarItemDefaults.colors(
-                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                            ),
-                            icon = {
-                                Icon(
-                                    imageVector = dest.icon,
-                                    contentDescription = dest.label,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = dest.label,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
-                            modifier = Modifier.testTag("nav_tab_${dest.tab.name}")
-                        )
+                Column {
+                    HorizontalDivider(color = ext.cardBorder, thickness = 1.dp)
+                    NavigationBar(
+                        modifier = Modifier.testTag("phone_nav_bar"),
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 0.dp
+                    ) {
+                        navItems.forEach { dest ->
+                            NavigationBarItem(
+                                selected = currentTab == dest.tab,
+                                onClick = { currentTab = dest.tab },
+                                colors = NavigationBarItemDefaults.colors(
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                ),
+                                icon = {
+                                    Icon(
+                                        imageVector = dest.icon,
+                                        contentDescription = dest.label,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = dest.label,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                modifier = Modifier.testTag("nav_tab_${dest.tab.name}")
+                            )
+                        }
                     }
                 }
             }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +36,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -42,7 +45,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SelectableChipColors
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -53,12 +59,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -100,6 +113,170 @@ fun KitKatCard(
             content = content
         )
     }
+}
+
+/**
+ * Position within a Gmail-style unified grouped card rendered across LazyColumn items.
+ */
+enum class GmailGroupPosition {
+    SINGLE,
+    TOP,
+    MIDDLE,
+    BOTTOM
+}
+
+fun groupPositionFor(index: Int, count: Int): GmailGroupPosition = when {
+    count <= 1 -> GmailGroupPosition.SINGLE
+    index <= 0 -> GmailGroupPosition.TOP
+    index >= count - 1 -> GmailGroupPosition.BOTTOM
+    else -> GmailGroupPosition.MIDDLE
+}
+
+/**
+ * Gmail-inspired single-surface row that stitches seamlessly inside a LazyColumn with
+ * outer 1.dp hairline borders on the group boundary and inset dividers between rows.
+ */
+@Composable
+fun GmailGroupedRow(
+    position: GmailGroupPosition,
+    modifier: Modifier = Modifier,
+    showBottomDivider: Boolean = position == GmailGroupPosition.TOP || position == GmailGroupPosition.MIDDLE,
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val ext = LocalKitKatColors.current
+    val cornerRadius = 20.dp
+    val shape = when (position) {
+        GmailGroupPosition.SINGLE -> RoundedCornerShape(cornerRadius)
+        GmailGroupPosition.TOP -> RoundedCornerShape(topStart = cornerRadius, topEnd = cornerRadius)
+        GmailGroupPosition.MIDDLE -> RoundedCornerShape(0.dp)
+        GmailGroupPosition.BOTTOM -> RoundedCornerShape(bottomStart = cornerRadius, bottomEnd = cornerRadius)
+    }
+    val borderColor = ext.cardBorder
+    val rowModifier = modifier
+        .fillMaxWidth()
+        .background(MaterialTheme.colorScheme.surface, shape)
+        .drawBehind {
+            val strokePx = 1.dp.toPx()
+            val half = strokePx / 2f
+            val r = cornerRadius.toPx().coerceAtMost(minOf(size.width, size.height) / 2f)
+            val w = size.width
+            val h = size.height
+            when (position) {
+                GmailGroupPosition.SINGLE -> {
+                    drawRoundRect(
+                        color = borderColor,
+                        topLeft = Offset(half, half),
+                        size = Size(w - strokePx, h - strokePx),
+                        cornerRadius = CornerRadius(r, r),
+                        style = Stroke(width = strokePx)
+                    )
+                }
+                GmailGroupPosition.TOP -> {
+                    val path = Path().apply {
+                        moveTo(half, h)
+                        lineTo(half, half + r)
+                        arcTo(Rect(half, half, half + 2f * r, half + 2f * r), 180f, 90f, false)
+                        lineTo(w - half - r, half)
+                        arcTo(Rect(w - half - 2f * r, half, w - half, half + 2f * r), 270f, 90f, false)
+                        lineTo(w - half, h)
+                    }
+                    drawPath(path, color = borderColor, style = Stroke(width = strokePx))
+                }
+                GmailGroupPosition.MIDDLE -> {
+                    drawLine(borderColor, Offset(half, 0f), Offset(half, h), strokePx)
+                    drawLine(borderColor, Offset(w - half, 0f), Offset(w - half, h), strokePx)
+                }
+                GmailGroupPosition.BOTTOM -> {
+                    val path = Path().apply {
+                        moveTo(half, 0f)
+                        lineTo(half, h - half - r)
+                        arcTo(Rect(half, h - half - 2f * r, half + 2f * r, h - half), 180f, -90f, false)
+                        lineTo(w - half - r, h - half)
+                        arcTo(Rect(w - half - 2f * r, h - half - 2f * r, w - half, h - half), 90f, -90f, false)
+                        lineTo(w - half, 0f)
+                    }
+                    drawPath(path, color = borderColor, style = Stroke(width = strokePx))
+                }
+            }
+        }
+        .let { base ->
+            if (onClick != null) base.clickable(role = Role.Button, onClick = onClick) else base
+        }
+
+    Column(modifier = rowModifier) {
+        content()
+        if (showBottomDivider) {
+            HorizontalDivider(
+                color = ext.cardBorder,
+                thickness = 1.dp,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+        }
+    }
+}
+
+/**
+ * Compact Gmail-style pill button for dense row actions (e.g. Disable / Freeze / Restrict / Revert).
+ */
+@Composable
+fun GmailPillActionButton(
+    text: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    highlighted: Boolean = false
+) {
+    val ext = LocalKitKatColors.current
+    val container = when {
+        !enabled -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+        highlighted -> ext.successContainer
+        else -> MaterialTheme.colorScheme.surface
+    }
+    val content = when {
+        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+        highlighted -> ext.successContent
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    val border = when {
+        !enabled -> ext.cardBorder.copy(alpha = 0.6f)
+        highlighted -> ext.successContent.copy(alpha = 0.35f)
+        else -> ext.cardBorder
+    }
+
+    OutlinedButton(
+        enabled = enabled,
+        onClick = onClick,
+        shape = CircleShape,
+        border = BorderStroke(1.dp, border),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = container,
+            contentColor = content,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+        ),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+        modifier = modifier.heightIn(min = 32.dp)
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+fun gmailFilterChipColors(): SelectableChipColors {
+    val ext = LocalKitKatColors.current
+    return FilterChipDefaults.filterChipColors(
+        containerColor = MaterialTheme.colorScheme.surface,
+        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        selectedContainerColor = ext.successContainer,
+        selectedLabelColor = ext.successContent,
+        selectedLeadingIconColor = ext.successContent
+    )
 }
 
 /**
@@ -171,13 +348,37 @@ fun GmailSearchBar(
         shape = RoundedCornerShape(28.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = MaterialTheme.colorScheme.surface,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
             focusedBorderColor = ext.holoCyan.copy(alpha = 0.65f),
-            unfocusedBorderColor = Color.Transparent
+            unfocusedBorderColor = ext.cardBorder
         ),
         modifier = modifier
             .fillMaxWidth()
             .testTag(fieldTag)
+    )
+}
+
+@Composable
+fun GmailToggleSwitch(
+    checked: Boolean,
+    enabled: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalKitKatColors.current
+    Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        enabled = enabled,
+        colors = SwitchDefaults.colors(
+            checkedThumbColor = Color.White,
+            checkedTrackColor = ext.holoCyan,
+            checkedBorderColor = ext.holoCyan,
+            uncheckedThumbColor = Color.White,
+            uncheckedTrackColor = if (ext.isDark) Color(0xFF3A433D) else Color(0xFFCBD4CE),
+            uncheckedBorderColor = Color.Transparent
+        ),
+        modifier = modifier
     )
 }
 
@@ -330,7 +531,7 @@ fun KitKatBrandStateBadge(
             val strokePx = 2.0.dp.toPx()
             drawCircle(
                 color = Color(0xFF1E8E3E),
-                radius = (this.size.minDimension / 2f) - strokePx
+                radius = (this.size.minDimension / 2f) - if (spinAngleState != null) strokePx else 0f
             )
             if (spinAngleState != null) {
                 drawArc(
@@ -347,29 +548,25 @@ fun KitKatBrandStateBadge(
                     useCenter = false,
                     style = Stroke(width = strokePx, cap = StrokeCap.Round)
                 )
-            } else {
-                drawCircle(
-                    color = ringColor.copy(alpha = 0.85f),
-                    radius = (this.size.minDimension / 2f) - (strokePx / 2f),
-                    style = Stroke(width = strokePx)
-                )
             }
         }
         Image(
             painter = painterResource(id = R.drawable.ic_hand_brand),
             contentDescription = null,
-            modifier = Modifier.size(size * 0.62f)
+            modifier = Modifier.size(size * 0.68f)
         )
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .size(size * 0.28f)
-                .clip(CircleShape)
-                .background(ext.headerContainer)
-                .padding(1.5.dp)
-                .clip(CircleShape)
-                .background(pipColor)
-        )
+        if (phase == AdbConnectionPhase.ERROR) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(size * 0.28f)
+                    .clip(CircleShape)
+                    .background(ext.headerContainer)
+                    .padding(1.5.dp)
+                    .clip(CircleShape)
+                    .background(pipColor)
+            )
+        }
     }
 }
 

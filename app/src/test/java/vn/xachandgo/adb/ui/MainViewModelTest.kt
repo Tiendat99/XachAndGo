@@ -925,4 +925,80 @@ class MainViewModelTest {
         assertTrue(vm.uiState.value.savedAppGroups.any { it.name == "Battery Hogs" })
         assertTrue(ConfigProfileManager.parseAndValidate(exportedJson) is vn.xachandgo.adb.core.ProfileParseResult.Valid)
     }
+
+    @Test
+    fun `autoDetectNotificationPackages discovers installed messaging apps and re-optimizes missing whitelist targets`() {
+        val whitelisted = mutableSetOf("com.google.android.gms", "com.zing.zalo")
+        var includeTelegram = false
+        adb.isSessionConnected = true
+        adb.handler = { cmd ->
+            when {
+                cmd == "pm list packages" -> ShellResult(
+                    0,
+                    if (includeTelegram) {
+                        "package:com.zing.zalo\npackage:org.telegram.messenger\npackage:com.shopee.vn"
+                    } else {
+                        "package:com.zing.zalo\npackage:com.shopee.vn"
+                    }
+                )
+                cmd == "pm list packages -e" -> ShellResult(
+                    0,
+                    if (includeTelegram) {
+                        "package:com.zing.zalo\npackage:org.telegram.messenger\npackage:com.shopee.vn"
+                    } else {
+                        "package:com.zing.zalo\npackage:com.shopee.vn"
+                    }
+                )
+                cmd == "pm list packages -3" -> ShellResult(
+                    0,
+                    if (includeTelegram) {
+                        "package:com.zing.zalo\npackage:org.telegram.messenger\npackage:com.shopee.vn"
+                    } else {
+                        "package:com.zing.zalo\npackage:com.shopee.vn"
+                    }
+                )
+                cmd == "dumpsys deviceidle whitelist" -> ShellResult(
+                    0,
+                    whitelisted.joinToString("\n") { "system,$it,10234" }
+                )
+                cmd.startsWith("dumpsys deviceidle whitelist +") -> {
+                    Regex("whitelist \\+(\\S+)").findAll(cmd).forEach { m ->
+                        whitelisted += m.groupValues[1].trim()
+                    }
+                    ShellResult(0, "Added")
+                }
+                cmd == "settings get global private_dns_mode" -> ShellResult(0, "hostname")
+                cmd == "settings get global private_dns_specifier" -> ShellResult(0, "dns.adguard-dns.com")
+                cmd.startsWith("settings get global window_animation_scale") -> ShellResult(0, "0.5")
+                cmd.startsWith("settings get global transition_animation_scale") -> ShellResult(0, "0.5")
+                cmd.startsWith("settings get global animator_duration_scale") -> ShellResult(0, "0.5")
+                cmd == "settings get system system_locales" -> ShellResult(0, "vi-VN")
+                else -> ShellResult(0, "")
+            }
+        }
+
+        val vm = MainViewModel(
+            application = app,
+            adb = adb,
+            driverLoader = FakeDriverRepository(DriverLoadResult.Success(TestFixtures.xiaomiCnDriver())),
+            snapshotManager = snapshots,
+            initialDevice = TestFixtures.device(sdkInt = 35),
+            autoLoadDriver = true
+        )
+        awaitCondition { vm.uiState.value.driver != null && vm.uiState.value.installedPackages.isNotEmpty() }
+        assertTrue("com.zing.zalo" in vm.uiState.value.selectedNotifPackages)
+        assertTrue("com.shopee.vn" !in vm.uiState.value.selectedNotifPackages)
+        assertEquals(ApplyPhase.APPLIED, vm.uiState.value.featureStatuses[FeatureId.NOTIFICATIONS]?.phase)
+
+        // Simulate user installing Telegram while device already had notifications applied once
+        includeTelegram = true
+        vm.refreshDeviceStatus()
+        awaitCondition { !vm.uiState.value.isBusy && "org.telegram.messenger" in vm.uiState.value.selectedNotifPackages }
+        assertEquals(ApplyPhase.NOT_APPLIED, vm.uiState.value.featureStatuses[FeatureId.NOTIFICATIONS]?.phase)
+
+        // 1-tap Optimize automatically picks up missing detected messaging app & re-whitelists it
+        vm.applyAllRecommended(vm.uiState.value.selectedNotifPackages.toList())
+        awaitCondition { !vm.uiState.value.isBusy && "org.telegram.messenger" in whitelisted }
+        assertEquals(ApplyPhase.APPLIED, vm.uiState.value.featureStatuses[FeatureId.NOTIFICATIONS]?.phase)
+    }
 }

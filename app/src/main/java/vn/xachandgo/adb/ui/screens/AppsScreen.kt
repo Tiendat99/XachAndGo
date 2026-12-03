@@ -1,6 +1,7 @@
 package vn.xachandgo.adb.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,18 +12,19 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,6 +36,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -48,9 +51,13 @@ import vn.xachandgo.adb.ui.AppStrings
 import vn.xachandgo.adb.ui.MainUiState
 import vn.xachandgo.adb.ui.MainViewModel
 import vn.xachandgo.adb.ui.components.GmailAppAvatar
+import vn.xachandgo.adb.ui.components.GmailGroupPosition
+import vn.xachandgo.adb.ui.components.GmailGroupedRow
+import vn.xachandgo.adb.ui.components.GmailPillActionButton
 import vn.xachandgo.adb.ui.components.GmailSearchBar
-import vn.xachandgo.adb.ui.components.KitKatCard
 import vn.xachandgo.adb.ui.components.StatusPill
+import vn.xachandgo.adb.ui.components.gmailFilterChipColors
+import vn.xachandgo.adb.ui.components.groupPositionFor
 import vn.xachandgo.adb.ui.theme.LocalKitKatColors
 
 private enum class AppsTabFilter {
@@ -74,6 +81,8 @@ fun AppsScreen(
     var groupNameInput by rememberSaveable { mutableStateOf("") }
     var groupPkgsInput by rememberSaveable { mutableStateOf("") }
     var groupContext by rememberSaveable { mutableStateOf(AppGroupContext.NOTIFY_KEEP_ALIVE) }
+    var expandedPkg by rememberSaveable { mutableStateOf<String?>(null) }
+
     val driver = state.driver
     val q = query.trim().lowercase()
     val canMutate = state.isAdbConnected && state.device.isYear2020OrNewer && !state.isBusy
@@ -188,113 +197,116 @@ fun AppsScreen(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            FilterChip(
-                selected = filter == AppsTabFilter.RECOMMENDED,
-                onClick = { filter = AppsTabFilter.RECOMMENDED },
-                label = {
-                    val recTotal = state.recommendedDebloatTotalCount
-                    Text(if (recTotal > 0) "${strings.filterRecommended} ($recTotal)" else strings.filterRecommended)
-                },
-                modifier = Modifier.testTag("filter_chip_recommended")
-            )
-            FilterChip(
-                selected = filter == AppsTabFilter.ALL_DRIVER,
-                onClick = { filter = AppsTabFilter.ALL_DRIVER },
-                label = { Text(strings.filterAll) },
-                modifier = Modifier.testTag("filter_chip_all")
-            )
-            FilterChip(
-                selected = filter == AppsTabFilter.ALL_INSTALLED,
-                onClick = { filter = AppsTabFilter.ALL_INSTALLED },
-                label = { Text(strings.appsFilterAllInstalled) },
-                modifier = Modifier.testTag("filter_chip_installed")
-            )
-            FilterChip(
-                selected = filter == AppsTabFilter.DISABLED_FROZEN,
-                onClick = { filter = AppsTabFilter.DISABLED_FROZEN },
-                label = {
-                    val base = "${strings.filterDisabled} / ${strings.filterFrozen}"
-                    Text(if (managedCount > 0) "$base ($managedCount)" else base)
-                },
-                modifier = Modifier.testTag("filter_chip_frozen")
-            )
+            listOf(
+                AppsTabFilter.RECOMMENDED to "filter_chip_recommended",
+                AppsTabFilter.ALL_DRIVER to "filter_chip_all",
+                AppsTabFilter.ALL_INSTALLED to "filter_chip_installed",
+                AppsTabFilter.DISABLED_FROZEN to "filter_chip_frozen"
+            ).forEach { (tabFilter, tag) ->
+                val selected = filter == tabFilter
+                val labelText = when (tabFilter) {
+                    AppsTabFilter.RECOMMENDED -> {
+                        val recTotal = state.recommendedDebloatTotalCount
+                        if (recTotal > 0) "${strings.filterRecommended} ($recTotal)" else strings.filterRecommended
+                    }
+                    AppsTabFilter.ALL_DRIVER -> strings.filterAll
+                    AppsTabFilter.ALL_INSTALLED -> strings.appsFilterAllInstalled
+                    AppsTabFilter.DISABLED_FROZEN -> {
+                        val base = "${strings.filterDisabled} / ${strings.filterFrozen}"
+                        if (managedCount > 0) "$base ($managedCount)" else base
+                    }
+                }
+                FilterChip(
+                    selected = selected,
+                    onClick = { filter = tabFilter },
+                    shape = CircleShape,
+                    colors = gmailFilterChipColors(),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = selected,
+                        borderColor = ext.cardBorder,
+                        selectedBorderColor = Color.Transparent
+                    ),
+                    label = { Text(labelText, maxLines = 1) },
+                    modifier = Modifier.testTag(tag)
+                )
+            }
         }
 
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
                 .testTag("settings_tweaks_list"),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(bottom = 20.dp)
+            verticalArrangement = Arrangement.spacedBy(0.dp),
+            contentPadding = PaddingValues(bottom = 24.dp)
         ) {
+            // Quick Restore Banner (exact Gmail tonal green pill bar)
             if (filter == AppsTabFilter.DISABLED_FROZEN && managedCount > 0) {
                 item {
-                    KitKatCard {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "${strings.filterDisabled} / ${strings.filterFrozen} ($managedCount)",
-                                style = MaterialTheme.typography.titleSmall,
-                                modifier = Modifier.weight(1f)
-                            )
-                            StatusPill(
-                                text = "$managedCount",
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
-                        Button(
-                            enabled = canMutate,
-                            onClick = { vm.restoreAllManagedApps() },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("btn_restore_all_apps")
-                        ) {
-                            Text(strings.btnRestoreAllApps(managedCount))
-                        }
+                    Button(
+                        enabled = canMutate,
+                        onClick = { vm.restoreAllManagedApps() },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = ext.successContainer,
+                            contentColor = ext.successContent
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp)
+                            .heightIn(min = 44.dp)
+                            .testTag("btn_restore_all_apps")
+                    ) {
+                        Text(
+                            text = strings.btnRestoreAllApps(managedCount),
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
 
+            // 1-Tap Recommended Debloat Banner
             if (driver != null && filter != AppsTabFilter.ALL_INSTALLED && filter != AppsTabFilter.DISABLED_FROZEN) {
                 item {
                     val candidates = state.recommendedDebloatCandidatesCount
+                    val pctRec = state.debloatRecommendedPercent
                     val totalRec = state.recommendedDebloatTotalCount
                     val doneRec = state.recommendedDebloatAppliedCount
-                    val pctRec = state.debloatRecommendedPercent
-                    KitKatCard(accentColor = if (pctRec >= 100 && totalRec > 0) ext.successContent else null) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = strings.debloatProgressLabel(pctRec, doneRec, totalRec),
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.weight(1f)
-                            )
-                            StatusPill(
-                                text = "$pctRec%",
-                                containerColor = if (pctRec >= 100 && totalRec > 0) ext.successContainer else MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = if (pctRec >= 100 && totalRec > 0) ext.successContent else MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         Button(
                             enabled = canMutate && candidates > 0,
                             onClick = { vm.debloatAllRecommended() },
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ext.successContainer,
+                                contentColor = ext.successContent
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = 44.dp)
                                 .testTag("btn_debloat_all_recommended")
                         ) {
-                            Text(strings.btnDebloatAllRecommended(candidates))
+                            Text(
+                                text = strings.btnDebloatAllRecommended(candidates),
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (totalRec > 0) {
+                            Text(
+                                text = strings.debloatProgressLabel(pctRec, doneRec, totalRec),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 6.dp)
+                            )
                         }
                     }
                 }
@@ -303,15 +315,17 @@ fun AppsScreen(
             if (filter == AppsTabFilter.ALL_INSTALLED) {
                 if (filteredInstalled.isEmpty()) {
                     item {
-                        KitKatCard {
+                        GmailGroupedRow(position = GmailGroupPosition.SINGLE) {
                             Text(
                                 text = if (!state.isAdbConnected) strings.optimizeNeedAdbHint else strings.debloatEmptyFilter,
-                                style = MaterialTheme.typography.bodyMedium
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(16.dp)
                             )
                         }
                     }
                 } else {
-                    items(filteredInstalled, key = { it }) { pkg ->
+                    itemsIndexed(filteredInstalled, key = { _, pkg -> "inst_$pkg" }) { index, pkg ->
                         val displayName = PopularAppsCatalog.displayNameFor(pkg)
                         val isThirdParty = pkg in state.thirdPartyPackages
                         val isFrozen = pkg in state.frozenPackages
@@ -319,92 +333,93 @@ fun AppsScreen(
                         val isDisabled = pkg in state.disabledPackages
                         val isPrioritized = pkg in state.prioritizedPackages
 
-                        KitKatCard(
-                            accentColor = when {
-                                isDisabled || isFrozen -> ext.successContent
-                                isRestricted -> MaterialTheme.colorScheme.primary
-                                else -> null
-                            }
+                        GmailGroupedRow(
+                            position = groupPositionFor(index, filteredInstalled.size)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                GmailAppAvatar(
-                                    label = displayName,
-                                    isHighlighted = isDisabled || isFrozen || isPrioritized
-                                )
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(end = 4.dp)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(displayName, style = MaterialTheme.typography.titleSmall)
-                                    Text(
-                                        text = pkg,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                    GmailAppAvatar(
+                                        label = displayName,
+                                        isHighlighted = isDisabled || isFrozen || isPrioritized
                                     )
-                                }
-                                StatusPill(
-                                    text = if (isThirdParty) strings.badgeThirdPartyApp else strings.badgeSystemApp,
-                                    containerColor = if (isThirdParty) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-                                    contentColor = if (isThirdParty) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                if (isDisabled) {
-                                    OutlinedButton(
-                                        enabled = canMutate,
-                                        onClick = { vm.reEnablePackage(pkg) },
-                                        modifier = Modifier.testTag("btn_enable_$pkg")
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 4.dp)
                                     ) {
-                                        Text(strings.btnEnableBack)
+                                        Text(
+                                            text = displayName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = pkg,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
-                                } else {
-                                    OutlinedButton(
-                                        enabled = canMutate,
-                                        onClick = {
-                                            if (isFrozen) {
-                                                vm.unfreezePackage(pkg)
-                                            } else {
-                                                vm.freezeItem(BloatwareEntry(pkg, displayName, "Advanced", ""))
-                                            }
-                                        },
-                                        modifier = Modifier.testTag("btn_freeze_$pkg")
-                                    ) {
-                                        Text(if (isFrozen) strings.btnUnfreezeApp else strings.btnFreezeApp)
-                                    }
-                                    OutlinedButton(
-                                        enabled = canMutate,
-                                        onClick = { vm.restrictAppBackground(pkg, !isRestricted) },
-                                        modifier = Modifier.testTag("btn_restrict_$pkg")
-                                    ) {
-                                        Text(if (isRestricted) strings.btnUnrestrictBg else strings.btnRestrictBg)
-                                    }
-                                    if (state.device.hasGms || driver?.gmsCapable == true) {
-                                        OutlinedButton(
-                                            enabled = canMutate && !isPrioritized,
-                                            onClick = { vm.prioritizeAppNotifications(pkg) },
-                                            modifier = Modifier.testTag("btn_prioritize_$pkg")
-                                        ) {
-                                            Text(if (isPrioritized) strings.btnPrioritizedNotif else strings.btnPrioritizeNotif)
-                                        }
-                                    }
-                                    if (state.device.sdkInt >= 33 && isThirdParty) {
-                                        OutlinedButton(
+                                    if (isDisabled) {
+                                        GmailPillActionButton(
+                                            text = strings.btnEnableBack,
                                             enabled = canMutate,
-                                            onClick = { vm.grantRestrictedSettings(pkg) },
-                                            modifier = Modifier.testTag("btn_restricted_perm_$pkg")
-                                        ) {
-                                            Text(strings.btnGrantRestricted)
+                                            highlighted = true,
+                                            onClick = { vm.reEnablePackage(pkg) },
+                                            modifier = Modifier.testTag("btn_enable_$pkg")
+                                        )
+                                    } else {
+                                        GmailPillActionButton(
+                                            text = if (isFrozen) strings.btnUnfreezeApp else strings.btnFreezeApp,
+                                            enabled = canMutate,
+                                            highlighted = isFrozen,
+                                            onClick = {
+                                                if (isFrozen) vm.unfreezePackage(pkg)
+                                                else vm.freezeItem(BloatwareEntry(pkg, displayName, "Advanced", ""))
+                                            },
+                                            modifier = Modifier.testTag("btn_freeze_$pkg")
+                                        )
+                                    }
+                                }
+                                if (!isDisabled) {
+                                    FlowRow(
+                                        modifier = Modifier.padding(start = 50.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        GmailPillActionButton(
+                                            text = if (isRestricted) strings.btnUnrestrictBg else strings.btnRestrictBg,
+                                            enabled = canMutate,
+                                            highlighted = isRestricted,
+                                            onClick = { vm.restrictAppBackground(pkg, !isRestricted) },
+                                            modifier = Modifier.testTag("btn_restrict_$pkg")
+                                        )
+                                        if (state.device.hasGms || driver?.gmsCapable == true) {
+                                            GmailPillActionButton(
+                                                text = if (isPrioritized) strings.btnPrioritizedNotif else strings.btnPrioritizeNotif,
+                                                enabled = canMutate && !isPrioritized,
+                                                highlighted = isPrioritized,
+                                                onClick = { vm.prioritizeAppNotifications(pkg) },
+                                                modifier = Modifier.testTag("btn_prioritize_$pkg")
+                                            )
+                                        }
+                                        if (state.device.sdkInt >= 33 && isThirdParty) {
+                                            GmailPillActionButton(
+                                                text = strings.btnGrantRestricted,
+                                                enabled = canMutate,
+                                                onClick = { vm.grantRestrictedSettings(pkg) },
+                                                modifier = Modifier.testTag("btn_restricted_perm_$pkg")
+                                            )
                                         }
                                     }
                                 }
@@ -414,18 +429,30 @@ fun AppsScreen(
                 }
             } else if (driver == null) {
                 item {
-                    KitKatCard {
-                        Text(strings.debloatNoDriver, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("debloat_no_driver"))
+                    GmailGroupedRow(position = GmailGroupPosition.SINGLE) {
+                        Text(
+                            text = strings.debloatNoDriver,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier
+                                .padding(16.dp)
+                                .testTag("debloat_no_driver")
+                        )
                     }
                 }
             } else if (filteredBloat.isEmpty() && extraManagedPackages.isEmpty()) {
                 item {
-                    KitKatCard {
-                        Text(strings.debloatEmptyFilter, style = MaterialTheme.typography.bodyMedium)
+                    GmailGroupedRow(position = GmailGroupPosition.SINGLE) {
+                        Text(
+                            text = strings.debloatEmptyFilter,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(16.dp)
+                        )
                     }
                 }
             } else {
-                itemsIndexed(filteredBloat, key = { idx, item -> "${idx}_${item.pkg}" }) { _, item ->
+                val combinedCount = filteredBloat.size + extraManagedPackages.size
+                itemsIndexed(filteredBloat, key = { idx, item -> "bloat_${idx}_${item.pkg}" }) { idx, item ->
                     val isDisabled = item.pkg in state.disabledPackages
                     val isUninstalledU0 = item.pkg in state.uninstalledUser0Packages
                     val isDisabledOrRemoved = isDisabled || isUninstalledU0
@@ -435,107 +462,142 @@ fun AppsScreen(
                     val isActive = isInstalled && !isDisabledOrRemoved
                     val isFrozen = item.pkg in state.frozenPackages
                     val isRecommended = item.removal.equals("Recommended", ignoreCase = true)
+                    val isExpanded = expandedPkg == item.pkg
 
-                    KitKatCard(accentColor = if (isDisabledOrRemoved || isFrozen) ext.successContent else null) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                    GmailGroupedRow(
+                        position = groupPositionFor(idx, combinedCount)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            GmailAppAvatar(
-                                label = item.label,
-                                isHighlighted = isDisabledOrRemoved || isFrozen
-                            )
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(end = 4.dp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(item.label, style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    text = item.pkg,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                GmailAppAvatar(
+                                    label = item.label,
+                                    isHighlighted = isDisabledOrRemoved || isFrozen
                                 )
-                            }
-                            StatusPill(
-                                text = when {
-                                    isUninstalledU0 -> strings.badgeUninstalledUser0
-                                    isDisabled -> strings.btnDisabledApp
-                                    isFrozen -> strings.btnFrozenApp
-                                    else -> strings.tierLabel(item.removal)
-                                },
-                                containerColor = if (isDisabledOrRemoved || isFrozen || isRecommended) ext.successContainer else ext.warningContainer,
-                                contentColor = if (isDisabledOrRemoved || isFrozen || isRecommended) ext.successContent else ext.warningContent
-                            )
-                        }
-                        if (item.desc.isNotBlank()) {
-                            Text(
-                                text = item.desc,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            if (isDisabledOrRemoved) {
-                                OutlinedButton(
-                                    enabled = canMutate,
-                                    onClick = { vm.reEnablePackage(item.pkg) },
-                                    modifier = Modifier.testTag("btn_enable_${item.pkg}")
-                                ) {
-                                    Text(strings.btnEnableBack)
-                                }
-                            } else {
-                                Button(
-                                    enabled = canMutate && isActive && isRecommended,
-                                    onClick = { vm.debloatItem(item) },
-                                    modifier = Modifier.testTag("btn_debloat_${item.pkg}")
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable { expandedPkg = if (isExpanded) null else item.pkg }
+                                        .padding(end = 4.dp)
                                 ) {
                                     Text(
-                                        when {
-                                            !isRecommended -> strings.btnLockedTier
-                                            !isInstalled -> strings.btnNotInstalledApp
-                                            else -> strings.btnDisableApp
-                                        }
+                                        text = item.label,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = item.pkg,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                OutlinedButton(
-                                    enabled = canMutate && isActive,
-                                    onClick = {
-                                        if (isFrozen) {
-                                            vm.unfreezePackage(item.pkg)
-                                        } else {
-                                            vm.freezeItem(item)
-                                        }
-                                    },
-                                    modifier = Modifier.testTag("btn_freeze_${item.pkg}")
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Text(if (isFrozen) strings.btnUnfreezeApp else strings.btnFreezeApp)
+                                    if (isDisabledOrRemoved) {
+                                        GmailPillActionButton(
+                                            text = strings.btnEnableBack,
+                                            enabled = canMutate,
+                                            highlighted = true,
+                                            onClick = { vm.reEnablePackage(item.pkg) },
+                                            modifier = Modifier.testTag("btn_enable_${item.pkg}")
+                                        )
+                                    } else {
+                                        GmailPillActionButton(
+                                            text = when {
+                                                !isRecommended -> strings.btnLockedTier
+                                                !isInstalled -> strings.btnNotInstalledApp
+                                                else -> strings.btnDisableApp
+                                            },
+                                            enabled = canMutate && isActive && isRecommended,
+                                            onClick = { vm.debloatItem(item) },
+                                            modifier = Modifier.testTag("btn_debloat_${item.pkg}")
+                                        )
+                                        GmailPillActionButton(
+                                            text = if (isFrozen) strings.btnUnfreezeApp else strings.btnFreezeApp,
+                                            enabled = canMutate && isActive,
+                                            highlighted = isFrozen,
+                                            onClick = {
+                                                if (isFrozen) vm.unfreezePackage(item.pkg) else vm.freezeItem(item)
+                                            },
+                                            modifier = Modifier.testTag("btn_freeze_${item.pkg}")
+                                        )
+                                    }
+                                }
+                            }
+                            AnimatedVisibility(visible = isExpanded) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 50.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    StatusPill(
+                                        text = when {
+                                            isUninstalledU0 -> strings.badgeUninstalledUser0
+                                            isDisabled -> strings.btnDisabledApp
+                                            isFrozen -> strings.btnFrozenApp
+                                            else -> strings.tierLabel(item.removal)
+                                        },
+                                        containerColor = if (isDisabledOrRemoved || isFrozen || isRecommended) ext.successContainer else ext.warningContainer,
+                                        contentColor = if (isDisabledOrRemoved || isFrozen || isRecommended) ext.successContent else ext.warningContent
+                                    )
+                                    if (item.desc.isNotBlank()) {
+                                        Text(
+                                            text = item.desc,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
                 if (extraManagedPackages.isNotEmpty()) {
-                    items(extraManagedPackages, key = { "extra_$it" }) { pkg ->
+                    itemsIndexed(extraManagedPackages, key = { _, pkg -> "extra_$pkg" }) { extraIdx, pkg ->
+                        val overallIdx = filteredBloat.size + extraIdx
                         val displayName = PopularAppsCatalog.displayNameFor(pkg)
                         val isDisabled = pkg in state.disabledPackages || pkg in state.uninstalledUser0Packages
                         val isFrozen = pkg in state.frozenPackages
                         val isRestricted = pkg in state.restrictedPackages
-                        KitKatCard {
+
+                        GmailGroupedRow(
+                            position = groupPositionFor(overallIdx, combinedCount)
+                        ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 GmailAppAvatar(label = displayName, isHighlighted = true)
-                                Column(modifier = Modifier.weight(1f).padding(end = 4.dp)) {
-                                    Text(displayName, style = MaterialTheme.typography.titleSmall)
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 4.dp)
+                                ) {
+                                    Text(
+                                        text = displayName,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                     Text(
                                         text = pkg,
                                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
@@ -544,45 +606,36 @@ fun AppsScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                                StatusPill(
-                                    text = when {
-                                        isFrozen -> strings.btnFrozenApp
-                                        isRestricted -> strings.badgeRestrictedApp
-                                        else -> strings.btnDisabledApp
-                                    },
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                            }
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                if (isDisabled) {
-                                    OutlinedButton(
-                                        enabled = canMutate,
-                                        onClick = { vm.reEnablePackage(pkg) },
-                                        modifier = Modifier.testTag("btn_enable_$pkg")
-                                    ) {
-                                        Text(strings.btnEnableBack)
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (isDisabled) {
+                                        GmailPillActionButton(
+                                            text = strings.btnEnableBack,
+                                            enabled = canMutate,
+                                            highlighted = true,
+                                            onClick = { vm.reEnablePackage(pkg) },
+                                            modifier = Modifier.testTag("btn_enable_$pkg")
+                                        )
                                     }
-                                }
-                                if (isFrozen) {
-                                    OutlinedButton(
-                                        enabled = canMutate,
-                                        onClick = { vm.unfreezePackage(pkg) },
-                                        modifier = Modifier.testTag("btn_freeze_$pkg")
-                                    ) {
-                                        Text(strings.btnUnfreezeApp)
+                                    if (isFrozen) {
+                                        GmailPillActionButton(
+                                            text = strings.btnUnfreezeApp,
+                                            enabled = canMutate,
+                                            highlighted = true,
+                                            onClick = { vm.unfreezePackage(pkg) },
+                                            modifier = Modifier.testTag("btn_freeze_$pkg")
+                                        )
                                     }
-                                }
-                                if (isRestricted) {
-                                    OutlinedButton(
-                                        enabled = canMutate,
-                                        onClick = { vm.restrictAppBackground(pkg, false) },
-                                        modifier = Modifier.testTag("btn_restrict_$pkg")
-                                    ) {
-                                        Text(strings.btnUnrestrictBg)
+                                    if (isRestricted) {
+                                        GmailPillActionButton(
+                                            text = strings.btnUnrestrictBg,
+                                            enabled = canMutate,
+                                            highlighted = true,
+                                            onClick = { vm.restrictAppBackground(pkg, false) },
+                                            modifier = Modifier.testTag("btn_restrict_$pkg")
+                                        )
                                     }
                                 }
                             }
@@ -590,154 +643,182 @@ fun AppsScreen(
                     }
                 }
             }
+
             item {
-                KitKatCard(modifier = Modifier.testTag("app_context_groups_card")) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                Spacer(Modifier.height(12.dp))
+                GmailGroupedRow(
+                    position = GmailGroupPosition.SINGLE,
+                    modifier = Modifier.testTag("app_context_groups_card")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text(strings.sectionAppContextGroupsTitle, style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                text = strings.sectionAppContextGroupsDesc,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        TextButton(
-                            onClick = { showAppGroups = !showAppGroups },
-                            modifier = Modifier.testTag("btn_toggle_app_groups")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                if (showAppGroups) strings.btnHideAdvanced
-                                else "${strings.btnShowAdvanced} (${state.savedAppGroups.size})"
-                            )
-                        }
-                    }
-                    AnimatedVisibility(visible = showAppGroups) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            HorizontalDivider(color = ext.cardBorder)
-                            if (state.savedAppGroups.isEmpty()) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(strings.sectionAppContextGroupsTitle, style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    text = strings.appGroupEmpty,
+                                    text = strings.sectionAppContextGroupsDesc,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                            } else {
-                                state.savedAppGroups.forEach { group ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                            Text(
-                                                text = "${group.name} (${group.packages.size})",
-                                                style = MaterialTheme.typography.labelLarge
-                                            )
-                                            Text(
-                                                text = "${strings.appGroupContextLabel(group.context)} • ${group.packages.joinToString(", ")}",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            OutlinedButton(
-                                                enabled = !state.isBusy && (group.context == AppGroupContext.NOTIFY_KEEP_ALIVE || canMutate),
-                                                onClick = { vm.applyAppGroup(group) },
-                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                                modifier = Modifier.testTag("btn_apply_app_group_${group.id}")
-                                            ) {
-                                                Text(strings.btnApplyAppGroup)
+                            }
+                            TextButton(
+                                onClick = { showAppGroups = !showAppGroups },
+                                modifier = Modifier.testTag("btn_toggle_app_groups")
+                            ) {
+                                Text(
+                                    if (showAppGroups) strings.btnHideAdvanced
+                                    else "${strings.btnShowAdvanced} (${state.savedAppGroups.size})"
+                                )
+                            }
+                        }
+                        AnimatedVisibility(visible = showAppGroups) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                HorizontalDivider(color = ext.cardBorder)
+                                if (state.savedAppGroups.isEmpty()) {
+                                    Text(
+                                        text = strings.appGroupEmpty,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                } else {
+                                    state.savedAppGroups.forEach { group ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                                Text(
+                                                    text = "${group.name} (${group.packages.size})",
+                                                    style = MaterialTheme.typography.labelLarge
+                                                )
+                                                Text(
+                                                    text = "${strings.appGroupContextLabel(group.context)} • ${group.packages.joinToString(", ")}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
                                             }
-                                            TextButton(
-                                                onClick = { vm.deleteAppGroup(group.id) },
-                                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-                                                modifier = Modifier.testTag("btn_delete_app_group_${group.id}")
-                                            ) {
-                                                Text("✕")
+                                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                GmailPillActionButton(
+                                                    text = strings.btnApplyAppGroup,
+                                                    enabled = !state.isBusy && (group.context == AppGroupContext.NOTIFY_KEEP_ALIVE || canMutate),
+                                                    onClick = { vm.applyAppGroup(group) },
+                                                    modifier = Modifier.testTag("btn_apply_app_group_${group.id}")
+                                                )
+                                                TextButton(
+                                                    onClick = { vm.deleteAppGroup(group.id) },
+                                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                                                    modifier = Modifier.testTag("btn_delete_app_group_${group.id}")
+                                                ) {
+                                                    Text("✕")
+                                                }
                                             }
                                         }
                                     }
                                 }
-                            }
 
-                            HorizontalDivider(color = ext.cardBorder)
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                AppGroupContext.entries.forEach { ctxOption ->
-                                    FilterChip(
-                                        selected = groupContext == ctxOption,
-                                        onClick = { groupContext = ctxOption },
-                                        label = { Text(strings.appGroupContextLabel(ctxOption)) },
-                                        modifier = Modifier.testTag("app_group_ctx_${ctxOption.name}")
-                                    )
+                                HorizontalDivider(color = ext.cardBorder)
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    AppGroupContext.entries.forEach { ctxOption ->
+                                        val selected = groupContext == ctxOption
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = { groupContext = ctxOption },
+                                            shape = CircleShape,
+                                            colors = gmailFilterChipColors(),
+                                            border = FilterChipDefaults.filterChipBorder(
+                                                enabled = true,
+                                                selected = selected,
+                                                borderColor = ext.cardBorder,
+                                                selectedBorderColor = Color.Transparent
+                                            ),
+                                            label = { Text(strings.appGroupContextLabel(ctxOption)) },
+                                            modifier = Modifier.testTag("app_group_ctx_${ctxOption.name}")
+                                        )
+                                    }
                                 }
-                            }
-                            OutlinedTextField(
-                                value = groupNameInput,
-                                onValueChange = { groupNameInput = it },
-                                label = { Text(strings.appGroupNameHint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                singleLine = true,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("app_group_name_input")
-                            )
-                            val catalogChips = remember(groupContext) {
-                                val targetCat = if (groupContext == AppGroupContext.NOTIFY_KEEP_ALIVE) {
-                                    PopularAppCategory.MESSAGING_NOTIFY
-                                } else {
-                                    PopularAppCategory.BACKGROUND_BATTERY_HOG
+                                OutlinedTextField(
+                                    value = groupNameInput,
+                                    onValueChange = { groupNameInput = it },
+                                    label = { Text(strings.appGroupNameHint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("app_group_name_input")
+                                )
+                                val catalogChips = remember(groupContext) {
+                                    val targetCat = if (groupContext == AppGroupContext.NOTIFY_KEEP_ALIVE) {
+                                        PopularAppCategory.MESSAGING_NOTIFY
+                                    } else {
+                                        PopularAppCategory.BACKGROUND_BATTERY_HOG
+                                    }
+                                    PopularAppsCatalog.ENTRIES.filter { it.category == targetCat }.take(8)
                                 }
-                                PopularAppsCatalog.ENTRIES.filter { it.category == targetCat }.take(8)
-                            }
-                            val currentGroupSet = remember(groupPkgsInput) {
-                                groupPkgsInput.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-                            }
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                catalogChips.forEach { entry ->
-                                    val picked = entry.pkg in currentGroupSet
-                                    FilterChip(
-                                        selected = picked,
-                                        onClick = {
-                                            val updated = if (picked) currentGroupSet - entry.pkg else currentGroupSet + entry.pkg
-                                            groupPkgsInput = updated.joinToString(", ")
-                                        },
-                                        label = { Text(entry.label, maxLines = 1) },
-                                        modifier = Modifier.testTag("app_group_chip_${entry.pkg}")
-                                    )
+                                val currentGroupSet = remember(groupPkgsInput) {
+                                    groupPkgsInput.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
                                 }
-                            }
-                            OutlinedTextField(
-                                value = groupPkgsInput,
-                                onValueChange = { groupPkgsInput = it },
-                                label = { Text(strings.appGroupPkgsHint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                singleLine = true,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("app_group_pkgs_input")
-                            )
-                            Button(
-                                enabled = groupNameInput.isNotBlank() && groupPkgsInput.isNotBlank(),
-                                onClick = {
-                                    val pkgs = groupPkgsInput.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-                                    vm.saveAppGroup(groupNameInput, groupContext, pkgs)
-                                    groupNameInput = ""
-                                    groupPkgsInput = ""
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("btn_save_app_group")
-                            ) {
-                                Text(strings.btnSaveAppGroup)
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    catalogChips.forEach { entry ->
+                                        val picked = entry.pkg in currentGroupSet
+                                        FilterChip(
+                                            selected = picked,
+                                            onClick = {
+                                                val updated = if (picked) currentGroupSet - entry.pkg else currentGroupSet + entry.pkg
+                                                groupPkgsInput = updated.joinToString(", ")
+                                            },
+                                            shape = CircleShape,
+                                            colors = gmailFilterChipColors(),
+                                            border = FilterChipDefaults.filterChipBorder(
+                                                enabled = true,
+                                                selected = picked,
+                                                borderColor = ext.cardBorder,
+                                                selectedBorderColor = Color.Transparent
+                                            ),
+                                            label = { Text(entry.label, maxLines = 1) },
+                                            modifier = Modifier.testTag("app_group_chip_${entry.pkg}")
+                                        )
+                                    }
+                                }
+                                OutlinedTextField(
+                                    value = groupPkgsInput,
+                                    onValueChange = { groupPkgsInput = it },
+                                    label = { Text(strings.appGroupPkgsHint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("app_group_pkgs_input")
+                                )
+                                Button(
+                                    enabled = groupNameInput.isNotBlank() && groupPkgsInput.isNotBlank(),
+                                    shape = CircleShape,
+                                    onClick = {
+                                        val pkgs = groupPkgsInput.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+                                        vm.saveAppGroup(groupNameInput, groupContext, pkgs)
+                                        groupNameInput = ""
+                                        groupPkgsInput = ""
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("btn_save_app_group")
+                                ) {
+                                    Text(strings.btnSaveAppGroup)
+                                }
                             }
                         }
                     }

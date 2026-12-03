@@ -34,6 +34,11 @@ object PopularAppsCatalog {
         PopularAppEntry("com.slack", "Slack", PopularAppCategory.MESSAGING_NOTIFY),
         PopularAppEntry("com.mservice.momotransfer", "MoMo", PopularAppCategory.MESSAGING_NOTIFY),
         PopularAppEntry("com.vnid", "VNeID", PopularAppCategory.MESSAGING_NOTIFY),
+        PopularAppEntry("jp.naver.line.android", "LINE", PopularAppCategory.MESSAGING_NOTIFY),
+        PopularAppEntry("com.kakao.talk", "KakaoTalk", PopularAppCategory.MESSAGING_NOTIFY),
+        PopularAppEntry("com.tencent.mm", "WeChat", PopularAppCategory.MESSAGING_NOTIFY),
+        PopularAppEntry("org.thoughtcrime.securesms", "Signal", PopularAppCategory.MESSAGING_NOTIFY),
+        PopularAppEntry("vn.com.vng.zalopay", "ZaloPay", PopularAppCategory.MESSAGING_NOTIFY),
         PopularAppEntry("com.shopee.vn", "Shopee", PopularAppCategory.BACKGROUND_BATTERY_HOG),
         PopularAppEntry("com.lazada.android", "Lazada", PopularAppCategory.BACKGROUND_BATTERY_HOG),
         PopularAppEntry("vn.tiki.app.tikiandroid", "Tiki", PopularAppCategory.BACKGROUND_BATTERY_HOG),
@@ -59,6 +64,47 @@ object PopularAppsCatalog {
                 .ifEmpty { messaging.filter { it.pkg in DEFAULT_MESSAGING_FALLBACK } }
         }
     }
+
+    /**
+     * Automatically detects installed messaging, work, email, and important notification apps
+     * on the connected phone so Notification Delay Fix can whitelist them without manual input.
+     */
+    fun autoDetectNotificationPackages(
+        installedPackages: Set<String>,
+        thirdPartyPackages: Set<String> = emptySet(),
+        disabledPackages: Set<String> = emptySet()
+    ): Set<String> {
+        if (installedPackages.isEmpty()) return emptySet()
+        val blocked = disabledPackages + ENTRIES
+            .filter { it.category == PopularAppCategory.BACKGROUND_BATTERY_HOG }
+            .map { it.pkg }
+            .toSet()
+
+        val catalogMatches = ENTRIES
+            .asSequence()
+            .filter { it.category == PopularAppCategory.MESSAGING_NOTIFY }
+            .map { it.pkg }
+            .filter { it in installedPackages && it !in blocked }
+            .toSet()
+
+        val heuristicMatches = thirdPartyPackages
+            .asSequence()
+            .filter { it in installedPackages && it !in blocked }
+            .filter { pkg ->
+                val lower = pkg.lowercase()
+                AUTO_DETECT_NOTIFY_TOKENS.any { token -> lower.contains(token) }
+            }
+            .toSet()
+
+        return catalogMatches + heuristicMatches
+    }
+
+    private val AUTO_DETECT_NOTIFY_TOKENS = listOf(
+        "zalo", "messenger", "telegram", "whatsapp", "viber", "discord",
+        "teams", "outlook", "slack", "wechat", "tencent.mm", "kakao",
+        "signal", "securesms", "line.android", "momo", "zalopay", "vnid",
+        "vneid", "skype", "zoom", "gmail"
+    )
 
     private val DEFAULT_MESSAGING_FALLBACK = setOf(
         "com.zing.zalo",

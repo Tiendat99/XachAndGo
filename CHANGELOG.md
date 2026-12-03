@@ -2,6 +2,19 @@
 
 All notable changes to **Xach & Go** (`vn.xachandgo.adb`) are documented in this file.
 
+## [2.1.0] - 2026-12-03
+
+### Added
+- **Auto-Detection & Re-Optimization for Notification Delay Fix**:
+  - Added `PopularAppsCatalog.autoDetectNotificationPackages(...)` to automatically scan installed enabled apps (catalog messaging/work/wallet apps plus third-party messaging heuristics) whenever Wireless ADB syncs `pm list packages`.
+  - `MainViewModel` syncs newly discovered messaging apps into `selectedNotifPackages` (respecting user-toggled exclusions), verifies `dumpsys deviceidle whitelist` coverage for every detected app, and automatically re-runs Notification Delay Fix during 1-tap optimize or direct re-optimize whenever newly installed alert apps are missing from the whitelist.
+
+### Changed
+- **Launcher Icon & Unified Gmail-Density UI Alignment**:
+  - Refined the adaptive launcher, Material You monochrome, and header brand hand + Android robot icon geometry with plump rounded 5-finger contours, diagonal green gradient (`#34A853` -> `#1E8E3E` -> `#137333`) with no outer ring, and larger mint palm medallion cradling a friendly Android head strictly within the `33dp` safe zone.
+  - Polished the top bar (`#F6F8F7` light / `#101412` dark canvas matching the background without dividers), Home hero + unified Step 1/Step 2 surface + compact Step 3 card, Tweaks unified `GmailGroupedRow` + `GmailToggleSwitch` list + inline `60 / 90 / 120 / 144Hz` pills, and Apps inbox-density grouped rows + mint pill quick banners.
+  - Bumped `versionCode` to `8` and `versionName` to `"2.1.0"`.
+
 ## [2.0.0] - 2026-12-03
 
 ### Added

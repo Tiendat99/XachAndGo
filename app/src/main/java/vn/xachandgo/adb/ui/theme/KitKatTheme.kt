@@ -43,7 +43,7 @@ data class KitKatExtendedColors(
 
 private val LightKitKatExtended = KitKatExtendedColors(
     isDark = false,
-    headerContainer = Color(0xFFFFFFFF),
+    headerContainer = Color(0xFFF6F8F7),
     headerOnContainer = Color(0xFF1F2933),
     headerControlBg = Color(0xFFEFF3F0),
     holoCyan = Color(0xFF1E8E3E),
@@ -65,7 +65,7 @@ private val LightKitKatExtended = KitKatExtendedColors(
 
 private val DarkKitKatExtended = KitKatExtendedColors(
     isDark = true,
-    headerContainer = Color(0xFF141916),
+    headerContainer = Color(0xFF101412),
     headerOnContainer = Color(0xFFE8EFEA),
     headerControlBg = Color(0xFF202723),
     holoCyan = Color(0xFF81C995),

@@ -287,6 +287,18 @@ data class AppStrings(
         "Quick Restore All ($count apps)"
     }
 
+    fun notifAutoDetectedLabel(count: Int): String = if (language == AppLanguage.VI) {
+        if (count > 0) "Tự nhận diện $count app nhắn tin / thông báo trong máy" else "Tự nhận diện app thông báo khi kết nối ADB"
+    } else {
+        if (count > 0) "Auto-detected $count installed messaging & alert apps" else "Auto-detects installed alert apps once ADB connects"
+    }
+
+    fun btnReoptimizeNotif(count: Int): String = if (language == AppLanguage.VI) {
+        if (count > 0) "Tối ưu lại ($count app)" else "Tối ưu lại thông báo"
+    } else {
+        if (count > 0) "Re-optimize ($count apps)" else "Re-optimize Alerts"
+    }
+
     val sectionAppContextGroupsTitle: String
         get() = if (language == AppLanguage.VI) "Danh sách app theo ngữ cảnh" else "Contextual App Lists"
 

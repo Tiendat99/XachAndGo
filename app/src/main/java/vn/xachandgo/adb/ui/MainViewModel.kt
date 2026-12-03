@@ -34,6 +34,7 @@ import vn.xachandgo.adb.core.GitHubDriverLoader
 import vn.xachandgo.adb.core.GitHubUpdateChecker
 import vn.xachandgo.adb.core.OemDriver
 import vn.xachandgo.adb.core.OemDriverRepository
+import vn.xachandgo.adb.core.PopularAppsCatalog
 import vn.xachandgo.adb.core.ProfileParseResult
 import vn.xachandgo.adb.core.SafetyGate
 import vn.xachandgo.adb.core.SavedAppGroup
@@ -229,12 +230,18 @@ class MainViewModel(
         val clean = pkg.trim()
         if (clean.isEmpty()) return
         _uiState.update { cur ->
+            val excluded = readExcludedNotifPackages().toMutableSet()
             val next = if (clean in cur.selectedNotifPackages) {
+                excluded += clean
                 cur.selectedNotifPackages - clean
             } else {
+                excluded -= clean
                 cur.selectedNotifPackages + clean
             }
-            prefs.edit().putStringSet(KEY_NOTIF_PACKAGES, next).apply()
+            prefs.edit()
+                .putStringSet(KEY_NOTIF_PACKAGES, next)
+                .putStringSet(KEY_NOTIF_EXCLUDED_PACKAGES, excluded)
+                .apply()
             cur.copy(selectedNotifPackages = next)
         }
     }
@@ -372,6 +379,21 @@ class MainViewModel(
                         } else {
                             null
                         }
+                        val mergedNotifSelected = if (inventory != null) {
+                            syncAutoDetectedNotifPackages(inventory, _uiState.value)
+                        } else {
+                            _uiState.value.selectedNotifPackages
+                        }
+                        val notifInspectTargets = resolveNotificationTargets(
+                            device = dev,
+                            selectedNotifPackages = mergedNotifSelected,
+                            installedPackages = inventory?.allPackages ?: _uiState.value.installedPackages,
+                            thirdPartyPackages = inventory?.thirdPartyPackages ?: _uiState.value.thirdPartyPackages,
+                            disabledPackages = (inventory?.disabledPackages ?: _uiState.value.disabledPackages) + _uiState.value.uninstalledUser0Packages
+                        )
+                        if (notifInspectTargets.isNotEmpty()) {
+                            lastNotificationTargets = notifInspectTargets
+                        }
                         val inspected = if (adb.isSessionConnected) {
                             engine.inspectAppliedFeatures(
                                 dev,
@@ -405,6 +427,7 @@ class MainViewModel(
                                 frozenPackages = frozen,
                                 restrictedPackages = restricted,
                                 uninstalledUser0Packages = uninstalledU0,
+                                selectedNotifPackages = mergedNotifSelected,
                                 installedPackages = inventory?.allPackages ?: it.installedPackages,
                                 enabledPackages = inventory?.enabledPackages ?: it.enabledPackages,
                                 disabledPackages = inventory?.disabledPackages ?: it.disabledPackages,
@@ -469,7 +492,7 @@ class MainViewModel(
         val valid = parsed as PairingParseResult.Valid
         val port = valid.port
         val cleanCode = valid.code
-        if (operationMutex.isLocked || _uiState.value.isBusy) return
+        if (_uiState.value.isBusy) return
         viewModelScope.launch {
             operationMutex.withLock {
                 val lang = _uiState.value.language
@@ -517,7 +540,7 @@ class MainViewModel(
     }
 
     fun connectWirelessAdb(portText: String = "") {
-        if (operationMutex.isLocked || _uiState.value.isBusy) return
+        if (_uiState.value.isBusy) return
         viewModelScope.launch {
             operationMutex.withLock {
                 performConnectInternal(portText = portText, startStep = 0, totalSteps = 2)
@@ -572,6 +595,25 @@ class MainViewModel(
 
         val inventory = if (connected) engine.queryPackageInventory() else null
         val currentState = _uiState.value
+        val mergedNotifSelected = if (connected && inventory != null) {
+            syncAutoDetectedNotifPackages(inventory, currentState)
+        } else {
+            currentState.selectedNotifPackages
+        }
+        val notifInspectTargets = if (connected) {
+            resolveNotificationTargets(
+                device = currentState.device,
+                selectedNotifPackages = mergedNotifSelected,
+                installedPackages = inventory?.allPackages ?: currentState.installedPackages,
+                thirdPartyPackages = inventory?.thirdPartyPackages ?: currentState.thirdPartyPackages,
+                disabledPackages = (inventory?.disabledPackages ?: currentState.disabledPackages) + currentState.uninstalledUser0Packages
+            )
+        } else {
+            emptyList()
+        }
+        if (notifInspectTargets.isNotEmpty()) {
+            lastNotificationTargets = notifInspectTargets
+        }
         val inspection = if (connected) {
             engine.inspectAppliedFeatures(
                 device = currentState.device,
@@ -626,6 +668,7 @@ class MainViewModel(
                 operationProgress = null,
                 adbStatusMessage = buildAdbStatusText(connected, inventory?.allPackages?.size ?: 0, state.language),
                 diagnostics = diagnostics ?: state.diagnostics,
+                selectedNotifPackages = mergedNotifSelected,
                 installedPackages = inventory?.allPackages ?: emptySet(),
                 enabledPackages = inventory?.enabledPackages ?: emptySet(),
                 disabledPackages = inventory?.disabledPackages ?: emptySet(),
@@ -704,6 +747,17 @@ class MainViewModel(
                     )
                 }
                 val cur = _uiState.value
+                val mergedNotifSelected = syncAutoDetectedNotifPackages(inventory, cur)
+                val notifInspectTargets = resolveNotificationTargets(
+                    device = cur.device,
+                    selectedNotifPackages = mergedNotifSelected,
+                    installedPackages = inventory.allPackages,
+                    thirdPartyPackages = inventory.thirdPartyPackages,
+                    disabledPackages = inventory.disabledPackages + cur.uninstalledUser0Packages
+                )
+                if (notifInspectTargets.isNotEmpty()) {
+                    lastNotificationTargets = notifInspectTargets
+                }
                 val inspection = engine.inspectAppliedFeatures(
                     device = cur.device,
                     driver = cur.driver,
@@ -740,6 +794,7 @@ class MainViewModel(
                         frozenPackages = frozen,
                         restrictedPackages = restricted,
                         uninstalledUser0Packages = uninstalledU0,
+                        selectedNotifPackages = mergedNotifSelected,
                         installedPackages = inventory.allPackages,
                         enabledPackages = inventory.enabledPackages,
                         disabledPackages = inventory.disabledPackages,
@@ -778,7 +833,7 @@ class MainViewModel(
         extraNotifPackages: List<String>,
         includeArt: Boolean = false
     ) {
-        if (operationMutex.isLocked || _uiState.value.isBusy) return
+        if (_uiState.value.isBusy) return
         viewModelScope.launch {
             operationMutex.withLock {
                 val snapshotState = _uiState.value
@@ -817,10 +872,13 @@ class MainViewModel(
                     return@withLock
                 }
 
-                val notifTargets = buildList {
-                    if (dev.hasGms) add("com.google.android.gms")
-                    addAll(extraNotifPackages.map { it.trim() }.filter { it.isNotEmpty() })
-                }.distinct()
+                val notifTargets = resolveNotificationTargets(
+                    device = dev,
+                    selectedNotifPackages = extraNotifPackages,
+                    installedPackages = snapshotState.installedPackages,
+                    thirdPartyPackages = snapshotState.thirdPartyPackages,
+                    disabledPackages = snapshotState.disabledPackages + snapshotState.uninstalledUser0Packages
+                )
                 lastNotificationTargets = notifTargets
 
                 data class BatchStep(
@@ -845,9 +903,11 @@ class MainViewModel(
                     emptyList()
                 }
 
+            val hasUnwhitelistedNotif = notifTargets.any { it !in snapshotState.prioritizedPackages }
             val steps = buildList {
                 if (engine.needsNotificationFix(dev, driver) &&
-                    snapshotState.featureStatuses[FeatureId.NOTIFICATIONS]?.phase != ApplyPhase.APPLIED
+                    (snapshotState.featureStatuses[FeatureId.NOTIFICATIONS]?.phase != ApplyPhase.APPLIED ||
+                        hasUnwhitelistedNotif)
                 ) {
                     add(
                         BatchStep(
@@ -1187,7 +1247,7 @@ class MainViewModel(
      * 1-Tap safe batch debloat for all Recommended bloatware packages currently installed & active.
      */
     fun debloatAllRecommended() {
-        if (operationMutex.isLocked || _uiState.value.isBusy) return
+        if (_uiState.value.isBusy) return
         viewModelScope.launch {
             operationMutex.withLock {
                 val state = _uiState.value
@@ -1287,14 +1347,18 @@ class MainViewModel(
     }
 
     fun fixNotifications(extraPackages: List<String>) {
-        val targets = buildList {
-            if (_uiState.value.device.hasGms) add("com.google.android.gms")
-            addAll(extraPackages.map { it.trim() }.filter { it.isNotEmpty() })
-        }.distinct()
+        val cur = _uiState.value
+        val targets = resolveNotificationTargets(
+            device = cur.device,
+            selectedNotifPackages = extraPackages,
+            installedPackages = cur.installedPackages,
+            thirdPartyPackages = cur.thirdPartyPackages,
+            disabledPackages = cur.disabledPackages + cur.uninstalledUser0Packages
+        )
         lastNotificationTargets = targets
         runFeatureAction(
             featureId = FeatureId.NOTIFICATIONS,
-            label = "Chống trễ thông báo",
+            label = "Chống trễ thông báo (${targets.size} app)",
             successDetail = "${targets.size} ứng dụng"
         ) {
             engine.fixGmsNotifications(_uiState.value.device, _uiState.value.driver, targets)
@@ -1349,7 +1413,7 @@ class MainViewModel(
     }
 
     fun applyDriverTweak(tweak: DriverTweak) {
-        if (operationMutex.isLocked || _uiState.value.isBusy) return
+        if (_uiState.value.isBusy) return
         viewModelScope.launch {
             operationMutex.withLock {
                 val cur = _uiState.value
@@ -1658,7 +1722,7 @@ class MainViewModel(
     }
 
     fun rollbackAll() {
-        if (operationMutex.isLocked || _uiState.value.isBusy) return
+        if (_uiState.value.isBusy) return
         viewModelScope.launch {
             operationMutex.withLock {
                 val state = _uiState.value
@@ -2007,7 +2071,7 @@ class MainViewModel(
                 }
             }
             AppGroupContext.BATTERY_RESTRICT -> {
-                if (operationMutex.isLocked || _uiState.value.isBusy) return
+                if (_uiState.value.isBusy) return
                 viewModelScope.launch {
                     operationMutex.withLock {
                         val state = _uiState.value
@@ -2101,7 +2165,7 @@ class MainViewModel(
     }
 
     fun restoreAllManagedApps() {
-        if (operationMutex.isLocked || _uiState.value.isBusy) return
+        if (_uiState.value.isBusy) return
         viewModelScope.launch {
             operationMutex.withLock {
                 val state = _uiState.value
@@ -2232,7 +2296,7 @@ class MainViewModel(
     }
 
     fun importAndApplyProfile(jsonText: String, applyToDevice: Boolean = true) {
-        if (operationMutex.isLocked || _uiState.value.isBusy) return
+        if (_uiState.value.isBusy) return
         val state = _uiState.value
         val lang = state.language
         when (val parsed = ConfigProfileManager.parseAndValidate(jsonText, state.device, state.driver)) {
@@ -2462,7 +2526,7 @@ class MainViewModel(
         onSuccessMark: (() -> Unit)? = null,
         block: suspend () -> ShellResult
     ) {
-        if (operationMutex.isLocked || _uiState.value.isBusy) return
+        if (_uiState.value.isBusy) return
         viewModelScope.launch {
             operationMutex.withLock {
                 val lang = _uiState.value.language
@@ -2620,7 +2684,7 @@ class MainViewModel(
         refreshInventoryOnSuccess: Boolean = false,
         block: suspend () -> ShellResult
     ) {
-        if (operationMutex.isLocked || _uiState.value.isBusy) return
+        if (_uiState.value.isBusy) return
         viewModelScope.launch {
             operationMutex.withLock {
                 val lang = _uiState.value.language
@@ -2888,9 +2952,59 @@ class MainViewModel(
     private fun readSavedThemeMode(): ThemeMode =
         ThemeMode.fromCode(prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.code))
 
+    private fun syncAutoDetectedNotifPackages(
+        inventory: PackageInventory?,
+        curState: MainUiState
+    ): Set<String> {
+        if (inventory == null || inventory.allPackages.isEmpty()) {
+            return curState.selectedNotifPackages
+        }
+        val excluded = readExcludedNotifPackages()
+        val detected = PopularAppsCatalog.autoDetectNotificationPackages(
+            installedPackages = inventory.allPackages,
+            thirdPartyPackages = inventory.thirdPartyPackages,
+            disabledPackages = inventory.disabledPackages + curState.uninstalledUser0Packages
+        )
+        val activeExisting = curState.selectedNotifPackages.filter {
+            it in inventory.allPackages && it !in inventory.disabledPackages
+        }.toSet()
+        val merged = activeExisting + (detected - excluded)
+        if (merged != curState.selectedNotifPackages) {
+            prefs.edit().putStringSet(KEY_NOTIF_PACKAGES, merged).apply()
+        }
+        return merged
+    }
+
+    private fun resolveNotificationTargets(
+        device: DeviceInfo,
+        selectedNotifPackages: Collection<String>,
+        installedPackages: Set<String>,
+        thirdPartyPackages: Set<String>,
+        disabledPackages: Set<String>
+    ): List<String> = buildList<String> {
+        if (device.hasGms) add("com.google.android.gms")
+        selectedNotifPackages
+            .asSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .filter { installedPackages.isEmpty() || it in installedPackages }
+            .forEach(::add)
+        if (installedPackages.isNotEmpty()) {
+            PopularAppsCatalog.autoDetectNotificationPackages(
+                installedPackages = installedPackages,
+                thirdPartyPackages = thirdPartyPackages,
+                disabledPackages = disabledPackages
+            ).forEach(::add)
+        }
+    }.distinct()
+
     private fun readSavedNotifPackages(): Set<String> =
         prefs.getStringSet(KEY_NOTIF_PACKAGES, null)?.toSet()
             ?: setOf("com.zing.zalo", "com.facebook.orca")
+
+    private fun readExcludedNotifPackages(): Set<String> =
+        prefs.getStringSet(KEY_NOTIF_EXCLUDED_PACKAGES, null)?.toSet()
+            ?: emptySet()
 
     private fun readSavedIncludeArt(): Boolean =
         prefs.getBoolean(KEY_INCLUDE_ART, false)
@@ -2907,6 +3021,7 @@ class MainViewModel(
         private const val KEY_LANGUAGE = "app_language"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_NOTIF_PACKAGES = "selected_notif_packages"
+        private const val KEY_NOTIF_EXCLUDED_PACKAGES = "excluded_notif_packages"
         private const val KEY_SAVED_APP_GROUPS = "saved_app_groups"
         private const val KEY_INCLUDE_ART = "include_art_in_one_tap"
     }
