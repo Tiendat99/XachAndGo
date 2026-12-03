@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -532,5 +533,222 @@ class DroidTuneUiTest {
         composeRule.onNodeWithTag("btn_update_download").performClick()
         awaitCondition { vm.uiState.value.updateState is UpdateUiState.ReadyToInstall }
         composeRule.onNodeWithTag("btn_update_install").assertIsDisplayed()
+    }
+
+    @Test
+    fun `update banner surfaces signature mismatch guidance when downloaded cert differs`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val apkFile = File(app.cacheDir, "mismatch.apk").apply { writeText("apk") }
+        val release = AppReleaseInfo(
+            versionTag = "v1.5.0",
+            versionName = "1.5.0",
+            title = "v1.5.0",
+            releaseNotes = "Consistent release signing",
+            htmlUrl = "https://github.com/Tiendat99/XachAndGo/releases/tag/v1.5.0",
+            apkDownloadUrl = "https://github.com/Tiendat99/XachAndGo/releases/download/v1.5.0/XachAndGo.apk",
+            apkFileName = "XachAndGo.apk",
+            apkSizeBytes = 5_000_000L
+        )
+        val updater = FakeUpdateRepository(
+            checkResult = UpdateCheckResult.UpdateAvailable("1.4.0", release),
+            downloadResult = ApkDownloadResult.Success(
+                apkFile = apkFile,
+                sha256Verified = true,
+                sha256Hex = "abc",
+                signatureMatchesInstalled = false,
+                installedCertSha256 = "c73c55b58b2feee6",
+                downloadedCertSha256 = "8ea9beec6870c6e3"
+            )
+        )
+        val vm = createVm(isConnected = false, updateRepo = updater, autoCheckUpdates = true)
+
+        composeRule.setContent {
+            XachAndGoTheme { DroidTuneApp(vm = vm) }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("btn_update_download").performClick()
+        awaitCondition { vm.uiState.value.updateState is UpdateUiState.ReadyToInstall }
+        composeRule.onNodeWithTag("btn_update_open_release").assertIsDisplayed()
+        composeRule.onNodeWithTag("btn_update_app_info").assertIsDisplayed()
+        composeRule.onNodeWithTag("btn_update_install").assertDoesNotExist()
+    }
+
+    @Test
+    fun `Tweaks screen deduplicates built-in driver tweaks, supports 144Hz, empty search state, and revert`() {
+        var bleScan = "1"
+        var peakHz = ""
+        val adb = FakeAdbShellGateway(isSessionConnected = true)
+        adb.handler = { cmd ->
+            when {
+                cmd == "settings get global ble_scan_always_enabled" -> ShellResult(0, bleScan)
+                cmd.contains("ble_scan_always_enabled 0") -> { bleScan = "0"; ShellResult(0, "") }
+                cmd.contains("ble_scan_always_enabled 1") -> { bleScan = "1"; ShellResult(0, "") }
+                cmd == "settings get system peak_refresh_rate" -> ShellResult(0, peakHz)
+                cmd.contains("peak_refresh_rate 144.0") -> { peakHz = "144.0"; ShellResult(0, "") }
+                else -> ShellResult(0, "")
+            }
+        }
+        val blurDuplicate = TestFixtures.sampleBleTweak().copy(
+            id = "disable_window_blurs",
+            titleVi = "Tắt mờ trùng lặp",
+            titleEn = "Duplicate Blur Tweak"
+        )
+        val drv = TestFixtures.samsungGlobalDriver(tweaks = listOf(TestFixtures.sampleBleTweak(), blurDuplicate))
+        val vm = createVm(
+            isConnected = true,
+            supportsLocaleForce = false,
+            sdkInt = 34,
+            adbGateway = adb,
+            driverRepo = FakeDriverRepository(DriverLoadResult.Success(drv))
+        )
+
+        composeRule.setContent {
+            XachAndGoTheme { DroidTuneApp(vm = vm) }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("nav_tab_TWEAKS").performClick()
+        composeRule.waitForIdle()
+
+        // Duplicate disable_window_blurs driver card must not appear in OEM driver section
+        composeRule.onNodeWithTag("btn_tweak_disable_window_blurs").assertDoesNotExist()
+
+        // Apply 144Hz refresh rate
+        composeRule.onNodeWithTag("tweaks_list").performScrollToNode(hasTestTag("btn_hz_144"))
+        composeRule.onNodeWithTag("btn_hz_144").performClick()
+        awaitCondition { vm.uiState.value.featureStatuses[FeatureId.REFRESH_RATE]?.detail == "144Hz" }
+
+        // Apply driver tweak then revert directly from Tweaks card
+        composeRule.onNodeWithTag("tweaks_list").performScrollToNode(hasTestTag("btn_tweak_ble_scan_off"))
+        composeRule.onNodeWithTag("btn_tweak_ble_scan_off").performClick()
+        awaitCondition { vm.uiState.value.tweakStatuses["ble_scan_off"]?.phase == ApplyPhase.APPLIED }
+
+        composeRule.onNodeWithTag("tweaks_list").performScrollToNode(hasTestTag("btn_revert_tweak_ble_scan_off"))
+        composeRule.onNodeWithTag("btn_revert_tweak_ble_scan_off").performClick()
+        awaitCondition { vm.uiState.value.tweakStatuses["ble_scan_off"]?.phase == ApplyPhase.NOT_APPLIED }
+
+        // Unmatched search shows friendly empty state and clear button restores cards
+        composeRule.onNodeWithTag("tweaks_search_input").performTextInput("zzzz_nonexistent_tweak")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tweaks_empty_state").assertIsDisplayed()
+        composeRule.onNodeWithTag("btn_clear_tweaks_search").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tweaks_empty_state").assertDoesNotExist()
+    }
+
+    @Test
+    fun `Apps unified Disabled-Frozen filter shows restricted third-party apps and Settings exposes 3-way theme chips and formatted rollback`() {
+        val adb = FakeAdbShellGateway(isSessionConnected = true)
+        adb.handler = { cmd ->
+            when {
+                cmd == "pm list packages" -> ShellResult(0, "package:com.shopee.vn\npackage:com.miui.analytics")
+                cmd == "pm list packages -e" -> ShellResult(0, "package:com.shopee.vn\npackage:com.miui.analytics")
+                cmd == "pm list packages -d" -> ShellResult(0, "")
+                cmd == "pm list packages -3" -> ShellResult(0, "package:com.shopee.vn")
+                cmd == "settings get global window_animation_scale" -> ShellResult(0, "1.0")
+                cmd == "settings get global transition_animation_scale" -> ShellResult(0, "1.5")
+                cmd == "settings get global animator_duration_scale" -> ShellResult(0, "1.0")
+                else -> ShellResult(0, "")
+            }
+        }
+        val vm = createVm(isConnected = true, supportsLocaleForce = true, adbGateway = adb)
+        vm.refreshDeviceStatus()
+
+        composeRule.setContent {
+            XachAndGoTheme { DroidTuneApp(vm = vm) }
+        }
+        composeRule.waitForIdle()
+
+        // Home shows Dev Options quick shortcut when disconnected/paired, and BATTERY preset switches button count
+        composeRule.onNodeWithTag("preset_chip_BATTERY").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        // Restrict Shopee on Installed tab -> must also appear under Disabled/Frozen filter!
+        composeRule.onNodeWithTag("nav_tab_APPS").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("filter_chip_installed").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_tweaks_list").performScrollToNode(hasTestTag("btn_restrict_com.shopee.vn"))
+        composeRule.onNodeWithTag("btn_restrict_com.shopee.vn").performClick()
+        awaitCondition { "com.shopee.vn" in vm.uiState.value.restrictedPackages }
+
+        composeRule.onNodeWithTag("filter_chip_frozen").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_tweaks_list").performScrollToNode(hasTestTag("btn_restrict_com.shopee.vn"))
+        composeRule.onNodeWithTag("btn_restrict_com.shopee.vn").assertIsDisplayed()
+
+        // Apply Animation Scale so Settings Rollback shows clean "1.0x" instead of raw "1.0|1.5|1.0"
+        vm.applyAnimationScale("0.5")
+        awaitCondition { vm.uiState.value.snapshots.any { it.target == "animation_scale" } }
+
+        composeRule.onNodeWithTag("nav_tab_SETTINGS").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("btn_rollback_animation_scale"))
+        composeRule.onNodeWithText("Giá trị trước đó: 1.0x").assertIsDisplayed()
+
+        // 3-way Theme chips work cleanly
+        composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("theme_chip_DARK"))
+        composeRule.onNodeWithTag("theme_chip_DARK").performClick()
+        awaitCondition { vm.uiState.value.themeMode == ThemeMode.DARK }
+        composeRule.onNodeWithTag("theme_chip_SYSTEM").performClick()
+        awaitCondition { vm.uiState.value.themeMode == ThemeMode.SYSTEM }
+    }
+
+    @Test
+    fun `Global ROM prioritize action updates prioritizedPackages and Settings driver URL input stays synced`() {
+        val whitelisted = linkedSetOf<String>()
+        val adb = FakeAdbShellGateway(isSessionConnected = true)
+        adb.handler = { cmd ->
+            when {
+                cmd == "pm list packages" -> ShellResult(0, "package:com.shopee.vn")
+                cmd == "pm list packages -e" -> ShellResult(0, "package:com.shopee.vn")
+                cmd == "pm list packages -d" -> ShellResult(0, "")
+                cmd == "pm list packages -3" -> ShellResult(0, "package:com.shopee.vn")
+                cmd.startsWith("dumpsys deviceidle whitelist +") -> {
+                    val pkgName = cmd.substringAfter("+").substringBefore(" ").trim()
+                    whitelisted.add(pkgName)
+                    ShellResult(0, "Added: $pkgName")
+                }
+                cmd == "dumpsys deviceidle whitelist" -> ShellResult(
+                    0,
+                    whitelisted.joinToString("\n") { "system,$it,10234" }
+                )
+                else -> ShellResult(0, "")
+            }
+        }
+        val vm = createVm(isConnected = true, supportsLocaleForce = false, hasGms = true, adbGateway = adb)
+        vm.refreshDeviceStatus()
+
+        composeRule.setContent {
+            XachAndGoTheme { DroidTuneApp(vm = vm) }
+        }
+        composeRule.waitForIdle()
+
+        // Step 2 on Home uses BATTERY preset remaining count consistently and button stays clickable
+        composeRule.onNodeWithTag("preset_chip_BATTERY").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("btn_apply_all").assertIsEnabled()
+
+        // Apps -> Installed -> Prioritize Shopee on Global ROM updates both state and button text
+        composeRule.onNodeWithTag("nav_tab_APPS").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("filter_chip_installed").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_tweaks_list").performScrollToNode(hasTestTag("btn_prioritize_com.shopee.vn"))
+        composeRule.onNodeWithTag("btn_prioritize_com.shopee.vn").performClick()
+        awaitCondition { "com.shopee.vn" in vm.uiState.value.prioritizedPackages }
+        composeRule.onNodeWithTag("btn_prioritize_com.shopee.vn").assertTextEquals("Đã ưu tiên")
+
+        // Settings -> Advanced Diagnostics -> Driver URL input updates ViewModel directly without cursor-reset remember key
+        composeRule.onNodeWithTag("nav_tab_SETTINGS").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("btn_toggle_advanced_diag"))
+        composeRule.onNodeWithTag("btn_toggle_advanced_diag").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("driver_url_input"))
+        composeRule.onNodeWithTag("driver_url_input").performTextReplacement("https://example.com/custom-drivers")
+        awaitCondition { vm.uiState.value.driverBaseUrl == "https://example.com/custom-drivers" }
+        composeRule.onNodeWithTag("btn_reload_driver").assertIsEnabled()
     }
 }

@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,7 +65,15 @@ fun AppsScreen(
     val q = query.trim().lowercase()
     val canMutate = state.isAdbConnected && state.device.isYear2020OrNewer && !state.isBusy
 
-    val filteredBloat = remember(driver?.bloatware, q, filter, state.disabledPackages, state.frozenPackages) {
+    val filteredBloat = remember(
+        driver?.bloatware,
+        q,
+        filter,
+        state.installedPackages,
+        state.disabledPackages,
+        state.uninstalledUser0Packages,
+        state.frozenPackages
+    ) {
         driver?.bloatware.orEmpty().filter { item ->
             val matchesQuery = q.isEmpty() ||
                 item.label.lowercase().contains(q) ||
@@ -73,11 +82,51 @@ fun AppsScreen(
             val matchesFilter = when (filter) {
                 AppsTabFilter.RECOMMENDED -> item.removal.equals("Recommended", ignoreCase = true)
                 AppsTabFilter.ALL_DRIVER -> true
-                AppsTabFilter.DISABLED_FROZEN -> item.pkg in state.disabledPackages || item.pkg in state.frozenPackages
+                AppsTabFilter.DISABLED_FROZEN ->
+                    item.pkg in state.disabledPackages ||
+                        item.pkg in state.uninstalledUser0Packages ||
+                        item.pkg in state.frozenPackages
                 AppsTabFilter.ALL_INSTALLED -> false
             }
             matchesQuery && matchesFilter
-        }
+        }.sortedWith(
+            compareBy<BloatwareEntry> { item ->
+                val isRemoved = item.pkg in state.disabledPackages ||
+                    item.pkg in state.uninstalledUser0Packages ||
+                    item.pkg in state.frozenPackages
+                val isInstalled = state.installedPackages.isEmpty() ||
+                    item.pkg in state.installedPackages ||
+                    item.pkg in state.uninstalledUser0Packages
+                when {
+                    isInstalled && !isRemoved -> 0
+                    isRemoved -> 1
+                    else -> 2
+                }
+            }.thenByDescending { it.removal.equals("Recommended", ignoreCase = true) }
+        )
+    }
+
+    val extraManagedPackages = remember(
+        driver?.bloatware,
+        state.disabledPackages,
+        state.uninstalledUser0Packages,
+        state.frozenPackages,
+        state.restrictedPackages,
+        q,
+        filter
+    ) {
+        if (filter != AppsTabFilter.DISABLED_FROZEN) return@remember emptyList<String>()
+        val driverPkgs = driver?.bloatware.orEmpty().map { it.pkg }.toSet()
+        (state.disabledPackages + state.uninstalledUser0Packages + state.frozenPackages + state.restrictedPackages)
+            .asSequence()
+            .filter { it !in driverPkgs }
+            .filter { pkg ->
+                q.isEmpty() ||
+                    pkg.lowercase().contains(q) ||
+                    PopularAppsCatalog.displayNameFor(pkg).lowercase().contains(q)
+            }
+            .sortedBy { PopularAppsCatalog.displayNameFor(it).lowercase() }
+            .toList()
     }
 
     val filteredInstalled = remember(
@@ -121,12 +170,24 @@ fun AppsScreen(
                     overflow = TextOverflow.Ellipsis
                 )
             },
+            trailingIcon = if (query.isNotEmpty()) {
+                {
+                    TextButton(
+                        onClick = { query = "" },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.testTag("btn_clear_apps_search")
+                    ) {
+                        Text("✕")
+                    }
+                }
+            } else null,
             singleLine = true,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("debloat_search_input")
         )
 
+        val managedCount = (state.disabledPackages + state.uninstalledUser0Packages + state.frozenPackages + state.restrictedPackages).size
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -136,7 +197,10 @@ fun AppsScreen(
             FilterChip(
                 selected = filter == AppsTabFilter.RECOMMENDED,
                 onClick = { filter = AppsTabFilter.RECOMMENDED },
-                label = { Text(strings.filterRecommended) },
+                label = {
+                    val recTotal = state.recommendedDebloatTotalCount
+                    Text(if (recTotal > 0) "${strings.filterRecommended} ($recTotal)" else strings.filterRecommended)
+                },
                 modifier = Modifier.testTag("filter_chip_recommended")
             )
             FilterChip(
@@ -154,7 +218,10 @@ fun AppsScreen(
             FilterChip(
                 selected = filter == AppsTabFilter.DISABLED_FROZEN,
                 onClick = { filter = AppsTabFilter.DISABLED_FROZEN },
-                label = { Text("${strings.filterDisabled} / ${strings.filterFrozen}") },
+                label = {
+                    val base = "${strings.filterDisabled} / ${strings.filterFrozen}"
+                    Text(if (managedCount > 0) "$base ($managedCount)" else base)
+                },
                 modifier = Modifier.testTag("filter_chip_frozen")
             )
         }
@@ -317,7 +384,7 @@ fun AppsScreen(
                         Text(strings.debloatNoDriver, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("debloat_no_driver"))
                     }
                 }
-            } else if (filteredBloat.isEmpty()) {
+            } else if (filteredBloat.isEmpty() && extraManagedPackages.isEmpty()) {
                 item {
                     KitKatCard {
                         Text(strings.debloatEmptyFilter, style = MaterialTheme.typography.bodyMedium)
@@ -326,12 +393,16 @@ fun AppsScreen(
             } else {
                 itemsIndexed(filteredBloat, key = { idx, item -> "${idx}_${item.pkg}" }) { _, item ->
                     val isDisabled = item.pkg in state.disabledPackages
-                    val isInstalled = state.installedPackages.isEmpty() || item.pkg in state.installedPackages
-                    val isActive = isInstalled && !isDisabled
+                    val isUninstalledU0 = item.pkg in state.uninstalledUser0Packages
+                    val isDisabledOrRemoved = isDisabled || isUninstalledU0
+                    val isInstalled = state.installedPackages.isEmpty() ||
+                        item.pkg in state.installedPackages ||
+                        isUninstalledU0
+                    val isActive = isInstalled && !isDisabledOrRemoved
                     val isFrozen = item.pkg in state.frozenPackages
                     val isRecommended = item.removal.equals("Recommended", ignoreCase = true)
 
-                    KitKatCard(accentColor = if (isDisabled || isFrozen) ext.successContent else null) {
+                    KitKatCard(accentColor = if (isDisabledOrRemoved || isFrozen) ext.successContent else null) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -352,9 +423,14 @@ fun AppsScreen(
                                 )
                             }
                             StatusPill(
-                                text = strings.tierLabel(item.removal),
-                                containerColor = if (isRecommended) ext.successContainer else ext.warningContainer,
-                                contentColor = if (isRecommended) ext.successContent else ext.warningContent
+                                text = when {
+                                    isUninstalledU0 -> strings.badgeUninstalledUser0
+                                    isDisabled -> strings.btnDisabledApp
+                                    isFrozen -> strings.btnFrozenApp
+                                    else -> strings.tierLabel(item.removal)
+                                },
+                                containerColor = if (isDisabledOrRemoved || isFrozen || isRecommended) ext.successContainer else ext.warningContainer,
+                                contentColor = if (isDisabledOrRemoved || isFrozen || isRecommended) ext.successContent else ext.warningContent
                             )
                         }
                         if (item.desc.isNotBlank()) {
@@ -368,7 +444,7 @@ fun AppsScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            if (isDisabled) {
+                            if (isDisabledOrRemoved) {
                                 OutlinedButton(
                                     enabled = canMutate,
                                     onClick = { vm.reEnablePackage(item.pkg) },
@@ -391,11 +467,84 @@ fun AppsScreen(
                                     )
                                 }
                                 OutlinedButton(
-                                    enabled = canMutate && isActive && !isFrozen,
-                                    onClick = { vm.freezeItem(item) },
+                                    enabled = canMutate && isActive,
+                                    onClick = {
+                                        if (isFrozen) {
+                                            vm.unfreezePackage(item.pkg)
+                                        } else {
+                                            vm.freezeItem(item)
+                                        }
+                                    },
                                     modifier = Modifier.testTag("btn_freeze_${item.pkg}")
                                 ) {
-                                    Text(if (isFrozen) strings.btnFrozenApp else strings.btnFreezeApp)
+                                    Text(if (isFrozen) strings.btnUnfreezeApp else strings.btnFreezeApp)
+                                }
+                            }
+                        }
+                    }
+                }
+                if (extraManagedPackages.isNotEmpty()) {
+                    items(extraManagedPackages, key = { "extra_$it" }) { pkg ->
+                        val displayName = PopularAppsCatalog.displayNameFor(pkg)
+                        val isDisabled = pkg in state.disabledPackages || pkg in state.uninstalledUser0Packages
+                        val isFrozen = pkg in state.frozenPackages
+                        val isRestricted = pkg in state.restrictedPackages
+                        KitKatCard(accentColor = ext.holoCyan) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                    Text(displayName, style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        text = pkg,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                StatusPill(
+                                    text = when {
+                                        isFrozen -> strings.btnFrozenApp
+                                        isRestricted -> strings.badgeRestrictedApp
+                                        else -> strings.btnDisabledApp
+                                    },
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (isDisabled) {
+                                    OutlinedButton(
+                                        enabled = canMutate,
+                                        onClick = { vm.reEnablePackage(pkg) },
+                                        modifier = Modifier.testTag("btn_enable_$pkg")
+                                    ) {
+                                        Text(strings.btnEnableBack)
+                                    }
+                                }
+                                if (isFrozen) {
+                                    OutlinedButton(
+                                        enabled = canMutate,
+                                        onClick = { vm.unfreezePackage(pkg) },
+                                        modifier = Modifier.testTag("btn_freeze_$pkg")
+                                    ) {
+                                        Text(strings.btnUnfreezeApp)
+                                    }
+                                }
+                                if (isRestricted) {
+                                    OutlinedButton(
+                                        enabled = canMutate,
+                                        onClick = { vm.restrictAppBackground(pkg, false) },
+                                        modifier = Modifier.testTag("btn_restrict_$pkg")
+                                    ) {
+                                        Text(strings.btnUnrestrictBg)
+                                    }
                                 }
                             }
                         }

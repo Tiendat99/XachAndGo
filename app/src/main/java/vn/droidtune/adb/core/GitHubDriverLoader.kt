@@ -150,7 +150,9 @@ class GitHubDriverLoader(
             if (item.optString("region").equals(regionName, ignoreCase = true)) {
                 return item
             }
-            if (regionFallback == null) regionFallback = item
+            if (regionFallback == null || item.optString("region").equals("GLOBAL", ignoreCase = true)) {
+                regionFallback = item
+            }
         }
         return regionFallback ?: genericFallback
     }
@@ -279,6 +281,8 @@ private object DefaultDriverHttpFetcher : DriverHttpFetcher {
             connectTimeout = 8000
             readTimeout = 8000
             requestMethod = "GET"
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "XachAndGo-Android")
         }
         try {
             if (conn.responseCode in 200..299) {

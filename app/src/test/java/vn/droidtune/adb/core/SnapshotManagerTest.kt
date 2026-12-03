@@ -56,4 +56,16 @@ class SnapshotManagerTest {
         )
         badPath.deleteRecursively()
     }
+
+    @Test
+    fun `recovers gracefully from corrupt snapshot JSON file`() {
+        val file = File(context.filesDir, "rollback_snapshots.json")
+        file.writeText("{not_valid_json")
+        assertTrue(manager.loadAll().isEmpty())
+
+        val entry = SnapshotEntry("u0_1", "package_uninstall_user0", "com.vivo.browser", "installed", 500L)
+        assertTrue(manager.record(entry))
+        assertEquals(1, manager.loadAll().size)
+        assertEquals("package_uninstall_user0", manager.loadAll().single().type)
+    }
 }

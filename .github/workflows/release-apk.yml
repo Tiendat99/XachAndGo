@@ -34,15 +34,22 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Decode release keystore if provided
+      - name: Decode release keystore (required for tag releases)
         env:
           KEYSTORE_B64: ${{ secrets.DROIDTUNE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.DROIDTUNE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.DROIDTUNE_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.DROIDTUNE_KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > release-keystore.jks
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > release-keystore.jks
+            test -s release-keystore.jks
             echo "DROIDTUNE_KEYSTORE_PATH=$GITHUB_WORKSPACE/release-keystore.jks" >> "$GITHUB_ENV"
+          elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            echo "::error::Missing required release signing secrets (DROIDTUNE_KEYSTORE_BASE64, DROIDTUNE_KEYSTORE_PASSWORD, DROIDTUNE_KEY_ALIAS, DROIDTUNE_KEY_PASSWORD). Refusing to publish a v* release with an ephemeral debug keystore because it breaks in-app updates."
+            exit 1
           else
-            echo "No DROIDTUNE_KEYSTORE_BASE64 secret found; release APK will use debug signing."
+            echo "::warning::Signing secrets not configured; workflow_dispatch dry-run will use debug signing."
           fi
 
       - name: Test & Build Release APK
@@ -60,7 +67,27 @@ jobs:
           test "$SIZE_BYTES" -lt 52428800
           cp "$RELEASE_APK" "XachAndGo.apk"
           sha256sum "XachAndGo.apk" > "XachAndGo.apk.sha256"
-          rm -f release-keystore.jks
+
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          CERT_OUTPUT=$("$APKSIGNER" verify --print-certs "XachAndGo.apk")
+          echo "$CERT_OUTPUT"
+          if [[ "${{ github.ref }}" == refs/tags/v* ]] && echo "$CERT_OUTPUT" | grep -q "CN=Android Debug"; then
+            echo "::error::Release APK is signed with Android Debug certificate on a tag release! Aborting to prevent signature conflicts."
+            exit 1
+          fi
+          CERT_SHA256=$(echo "$CERT_OUTPUT" | grep -m1 "certificate SHA-256 digest:" | awk '{print $NF}')
+          APK_SHA256=$(awk '{print $1}' "XachAndGo.apk.sha256")
+          {
+            echo "### Verification & Signing Info"
+            echo "- **APK SHA-256**: \`${APK_SHA256}\`"
+            echo "- **Signing Certificate SHA-256**: \`${CERT_SHA256}\`"
+            echo ""
+            echo "> **Upgrading from v1.4.0 or earlier?** Older GitHub releases prior to v1.5.0 used ephemeral CI debug certificates. Uninstall the old build once before installing v1.5.0; all v1.5.0+ releases share this permanent signing key for seamless in-app updates."
+          } > release-notes-header.md
+
+      - name: Scrub temporary release keystore
+        if: always()
+        run: rm -f release-keystore.jks
 
       - name: Upload release artifact
         uses: actions/upload-artifact@v4
@@ -74,6 +101,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          body_path: release-notes-header.md
           files: |
             XachAndGo.apk
             XachAndGo.apk.sha256

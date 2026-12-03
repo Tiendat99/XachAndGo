@@ -117,6 +117,11 @@ class LocalAdbProtocolAndStreamTest {
         assertEquals("Tiếng Việt mượt mà\nDòng hai", res.output)
         assertFalse(res.output.contains("\r"))
         assertFalse(res.output.contains("__XG_"))
+
+        val longCmd = "echo " + "a".repeat(220)
+        val longRes = session.exec(longCmd)
+        assertTrue(longRes.isSuccess)
+        assertFalse(longRes.output.contains("__XG_"))
     }
 
     @Test

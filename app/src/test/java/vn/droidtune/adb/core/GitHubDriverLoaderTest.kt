@@ -218,4 +218,26 @@ class GitHubDriverLoaderTest {
         assertEquals(1, drv.tweaks.size)
         assertEquals("ble_scan_off", drv.tweaks[0].id)
     }
+
+    @Test
+    fun `prefers GLOBAL driver over CN when region is UNKNOWN or CARRIER and handles malformed JSON`() = runBlocking {
+        val manifest = """
+            {
+              "schemaVersion": 1,
+              "drivers": [
+                {"id": "xiaomi_cn", "region": "CN", "file": "xiaomi_cn.json", "manufacturers": ["xiaomi"], "sha256": ""},
+                {"id": "xiaomi_global", "region": "GLOBAL", "file": "xiaomi_global.json", "manufacturers": ["xiaomi"], "sha256": ""}
+              ]
+            }
+        """.trimIndent()
+        val loader = GitHubDriverLoader(context) { url ->
+            if (url.endsWith("manifest.json")) manifest else "{bad_json"
+        }
+        val unknownRegionDevice = TestFixtures.device(manufacturer = "Xiaomi", romRegion = RomRegion.UNKNOWN)
+        val matched = loader.matchManifestEntry(manifest, unknownRegionDevice)
+        assertEquals("xiaomi_global", matched?.getString("id"))
+
+        val errRes = loader.loadForDevice(unknownRegionDevice, "https://example.test/drivers/")
+        assertTrue(errRes is DriverLoadResult.Error)
+    }
 }

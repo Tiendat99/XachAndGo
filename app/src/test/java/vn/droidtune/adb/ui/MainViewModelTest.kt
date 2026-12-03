@@ -652,4 +652,127 @@ class MainViewModelTest {
         assertFalse(err.message.contains("\n"))
         assertTrue(err.technicalDetails.contains("Line 3 failure detail"))
     }
+
+    @Test
+    fun `Issue 1 vivo CN debloat falls back to uninstall-user0, reports real SecurityException reason, and restores cleanly`() {
+        val uninstalled = mutableSetOf<String>()
+        adb.isSessionConnected = true
+        adb.handler = { cmd ->
+            when {
+                cmd == "pm list packages" -> {
+                    val active = listOf("com.vivo.browser", "com.bbk.iqoo.logsystem").filter { it !in uninstalled }
+                    ShellResult(0, active.joinToString("\n") { "package:$it" })
+                }
+                cmd == "pm list packages -e" -> {
+                    val active = listOf("com.vivo.browser", "com.bbk.iqoo.logsystem").filter { it !in uninstalled }
+                    ShellResult(0, active.joinToString("\n") { "package:$it" })
+                }
+                cmd == "pm list packages -d" -> ShellResult(0, "")
+                cmd.startsWith("pm disable-user --user 0 ") ->
+                    ShellResult(0, "\nException occurred while executing 'disable-user':\njava.lang.SecurityException: Cannot disable package no root permission")
+                cmd == "pm uninstall -k --user 0 com.vivo.browser" -> {
+                    uninstalled += "com.vivo.browser"
+                    ShellResult(0, "Success")
+                }
+                cmd == "pm uninstall -k --user 0 com.bbk.iqoo.logsystem" ->
+                    ShellResult(1, "", "Failure [DELETE_FAILED_INTERNAL_ERROR]")
+                cmd == "pm suspend --user 0 com.bbk.iqoo.logsystem" ->
+                    ShellResult(0, "\nException occurred while executing 'suspend':\njava.lang.SecurityException: Cannot suspend protected daemon no root permission")
+                cmd == "cmd package install-existing com.vivo.browser" -> {
+                    uninstalled -= "com.vivo.browser"
+                    ShellResult(0, "Package com.vivo.browser installed")
+                }
+                else -> ShellResult(0, "")
+            }
+        }
+
+        val vivoDriver = TestFixtures.xiaomiCnDriver().copy(
+            id = "vivo_cn",
+            brand = "vivo / iQOO (OriginOS CN)",
+            bloatware = listOf(
+                vn.droidtune.adb.core.BloatwareEntry("com.vivo.browser", "vivo Browser (Nội địa)", "Recommended", "Browser"),
+                vn.droidtune.adb.core.BloatwareEntry("com.bbk.iqoo.logsystem", "iQOO Log System", "Recommended", "Log")
+            )
+        )
+        val vm = MainViewModel(
+            application = app,
+            adb = adb,
+            driverLoader = FakeDriverRepository(DriverLoadResult.Success(vivoDriver)),
+            snapshotManager = snapshots,
+            initialDevice = TestFixtures.device(manufacturer = "vivo", model = "V2361A", sdkInt = 36, firstApiLevel = 34),
+            autoLoadDriver = true
+        )
+        awaitCondition { vm.uiState.value.driver != null }
+        vm.refreshDeviceStatus()
+        awaitCondition { !vm.uiState.value.isBusy && vm.uiState.value.installedPackages.isNotEmpty() }
+
+        vm.debloatAllRecommended()
+        awaitCondition { !vm.uiState.value.isBusy && vm.uiState.value.activeError != null }
+
+        assertTrue("com.vivo.browser" in vm.uiState.value.uninstalledUser0Packages)
+        assertEquals(50, vm.uiState.value.debloatRecommendedPercent)
+        val errMsg = vm.uiState.value.activeError!!.message
+        assertFalse("Error message must not end with colon only: $errMsg", errMsg.trim().endsWith(":"))
+        assertTrue("Error message must include SecurityException or vivo hint: $errMsg", errMsg.contains("SecurityException") || errMsg.contains("vivo/OriginOS"))
+
+        vm.rollbackAll()
+        awaitCondition { !vm.uiState.value.isBusy && vm.uiState.value.snapshots.isEmpty() }
+        assertTrue(vm.uiState.value.uninstalledUser0Packages.isEmpty())
+    }
+
+    @Test
+    fun `fixed performance rollback resets FIXED_PERFORMANCE status and notif-ART preferences persist`() {
+        var bleScan = "1"
+        adb.isSessionConnected = true
+        adb.handler = { cmd ->
+            when {
+                cmd == "settings get global ble_scan_always_enabled" -> ShellResult(0, bleScan)
+                cmd.contains("ble_scan_always_enabled 0") -> { bleScan = "0"; ShellResult(0, "") }
+                cmd.contains("ble_scan_always_enabled 1") -> { bleScan = "1"; ShellResult(0, "") }
+                else -> ShellResult(0, "")
+            }
+        }
+        val vm = MainViewModel(
+            application = app,
+            adb = adb,
+            driverLoader = FakeDriverRepository(DriverLoadResult.Success(TestFixtures.samsungGlobalDriver())),
+            snapshotManager = snapshots,
+            initialDevice = TestFixtures.device(manufacturer = "samsung", romRegion = RomRegion.GLOBAL, sdkInt = 34),
+            autoLoadDriver = true
+        )
+        awaitCondition { vm.uiState.value.driver != null }
+
+        // Preset pending count reflects BATTERY extras even when compared to RECOMMENDED
+        val recPending = vm.uiState.value.pendingCountForPreset(OptimizationPreset.RECOMMENDED, false)
+        val batPending = vm.uiState.value.pendingCountForPreset(OptimizationPreset.BATTERY, false)
+        assertTrue("Expected BATTERY preset to have more items than RECOMMENDED", batPending > recPending)
+
+        // Apply Fixed Performance then rollback -> status must return to NOT_APPLIED
+        vm.applyFixedPerformance(true)
+        awaitCondition { !vm.uiState.value.isBusy && vm.uiState.value.featureStatuses[FeatureId.FIXED_PERFORMANCE]?.phase == ApplyPhase.APPLIED }
+        val perfSnap = vm.uiState.value.snapshots.single { it.type == "power_fixed_perf" }
+        vm.rollback(perfSnap)
+        awaitCondition { !vm.uiState.value.isBusy && vm.uiState.value.featureStatuses[FeatureId.FIXED_PERFORMANCE]?.phase == ApplyPhase.NOT_APPLIED }
+
+        // Apply driver tweak then revert via revertDriverTweak
+        vm.applyDriverTweak(TestFixtures.sampleBleTweak())
+        awaitCondition { !vm.uiState.value.isBusy && vm.uiState.value.tweakStatuses["ble_scan_off"]?.phase == ApplyPhase.APPLIED }
+        vm.revertDriverTweak("ble_scan_off")
+        awaitCondition { !vm.uiState.value.isBusy && vm.uiState.value.tweakStatuses["ble_scan_off"]?.phase == ApplyPhase.NOT_APPLIED }
+        assertEquals("1", bleScan)
+
+        // Notification packages & includeArt persist across VM restarts
+        vm.toggleNotifPackage("org.telegram.messenger")
+        vm.toggleIncludeArtInOneTap()
+        val reloaded = MainViewModel(
+            application = app,
+            adb = adb,
+            driverLoader = FakeDriverRepository(DriverLoadResult.Success(TestFixtures.samsungGlobalDriver())),
+            snapshotManager = snapshots,
+            initialDevice = TestFixtures.device(manufacturer = "samsung", romRegion = RomRegion.GLOBAL, sdkInt = 34),
+            autoLoadDriver = false
+        )
+        assertTrue("org.telegram.messenger" in reloaded.uiState.value.selectedNotifPackages)
+        assertTrue(reloaded.uiState.value.includeArtInOneTap)
+    }
 }

@@ -101,16 +101,18 @@ public final class SafeAdbStreamOpener {
             throw e;
         }
 
-        long deadline = System.currentTimeMillis() + Math.max(1000L, timeoutMs);
+        long timeoutNanos = Math.max(1000L, timeoutMs) * 1_000_000L;
+        long deadlineNanos = System.nanoTime() + timeoutNanos;
         synchronized (stream) {
             while (!stream.isClosed() && !writeReady.get()) {
-                long remaining = deadline - System.currentTimeMillis();
-                if (remaining <= 0L) {
+                long remainingNanos = deadlineNanos - System.nanoTime();
+                if (remainingNanos <= 0L) {
                     openedStreams.remove(localId);
                     stream.notifyClose(false);
                     throw new SocketTimeoutException("Timed out waiting for ADB stream open: " + destination);
                 }
-                stream.wait(remaining);
+                long waitMs = Math.max(1L, (remainingNanos + 999_999L) / 1_000_000L);
+                stream.wait(waitMs);
             }
         }
 

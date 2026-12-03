@@ -2,6 +2,27 @@
 
 All notable changes to **Xach & Go** (`vn.droidtune.adb`) are documented in this file.
 
+## [1.5.0] - 2026-12-03
+
+### Fixed
+- **Release Signing Consistency & In-App Update Conflict Detection**:
+  - Enforced mandatory release keystore secrets (`DROIDTUNE_KEYSTORE_BASE64`, `DROIDTUNE_KEYSTORE_PASSWORD`, `DROIDTUNE_KEY_ALIAS`, `DROIDTUNE_KEY_PASSWORD`) in `.github/workflows/release-apk.yml` for `v*` tag releases, preventing ephemeral CI debug keys from breaking upgrades between GitHub releases.
+  - Added `apksigner` verification and automatic signing certificate SHA-256 fingerprint publishing to GitHub Release notes, plus fail-closed release signing credential checks in `app/build.gradle.kts`.
+  - Added in-app APK signing certificate compatibility inspection (`GitHubUpdateChecker.inspectInstalledAndArchiveSigning`) and clear mismatch guidance (`AppUpdateBanner` & `SettingsRestoreScreen`) when an installed build uses a different signing key.
+- **GitHub Issue #1 — 3-Stage Reversible Debloat Fallback (`OptimizationEngine`)**:
+  - Added automatic fail-closed fallback from `pm disable-user --user 0` -> `pm uninstall -k --user 0` (`package_uninstall_user0`, reversible via `cmd package install-existing`) -> `pm suspend --user 0` when OEM ROMs (OriginOS, ColorOS, MagicOS, HyperOS) throw `SecurityException`.
+  - Improved `normalizeShellFailure` and `buildFriendlyError` to extract specific root-cause error lines and added OEM hints for vivo/iQOO, HONOR, Samsung, Lenovo, Meizu, and ZTE.
+- **ADB Session & Concurrency Hardening**:
+  - Ordered `hideAdbForBanking` to write `development_settings_enabled 0` before `adb_enabled 0`, preventing `adbd` shutdown from aborting the setting update.
+  - Used monotonic `System.nanoTime()` in `SafeAdbStreamOpener`, guarded `LocalAdbManager` pair/connect flows with a `Mutex`, added `stty columns 32768` in `PersistentAdbShellSession`, fixed `DeviceInspector` Nubia/vivo CN region detection, and reset `fixedPerfAppliedThisSession` on `power_fixed_perf` rollback.
+
+### Changed
+- Bumped `versionCode` to `6` and `versionName` to `"1.5.0"`.
+- Polished 4-tab Compose UI: deduplicated built-in driver tweak cards, added `144Hz` refresh rate option, smart bloatware sorting, unified Disabled/Frozen/Restricted filter, 3-way `ThemeMode` (`System`/`Light`/`Dark`), persisted notification/ART preferences, preset-aware pending counts, and human-readable rollback values across all 11 snapshot types.
+- Updated `README.md`, `README.vi.md`, `docs/ARCHITECTURE.md`, and `CHANGELOG.md`.
+
+> **Upgrade Note:** Releases prior to `v1.5.0` on GitHub used ephemeral CI debug certificates. Uninstall `v1.4.0` or earlier once before installing `v1.5.0`; all `v1.5.0+` releases share the same persistent signing certificate for seamless in-app updates.
+
 ## [1.4.0] - 2026-12-02
 
 ### Added

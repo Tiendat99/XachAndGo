@@ -170,6 +170,54 @@ class AppUpdateCheckerTest {
         assertTrue((tamperedRes as ApkDownloadResult.Error).message.contains("SHA-256"))
     }
 
+    @Test
+    fun `compareSigningDigests detects matching, rotated, mismatched, and wrong-package APKs`() {
+        val matching = GitHubUpdateChecker.compareSigningDigests(
+            installedPackage = "vn.droidtune.adb",
+            archivePackage = "vn.droidtune.adb",
+            installedDigests = setOf("8ea9beec"),
+            archiveDigests = setOf("8ea9beec")
+        )
+        assertTrue(matching.matches)
+        assertFalse(matching.packageMismatch)
+
+        val rotatedHistory = GitHubUpdateChecker.compareSigningDigests(
+            installedPackage = "vn.droidtune.adb",
+            archivePackage = "vn.droidtune.adb",
+            installedDigests = setOf("oldcert11", "newcert22"),
+            archiveDigests = setOf("newcert22")
+        )
+        assertTrue(rotatedHistory.matches)
+
+        val mismatchedCert = GitHubUpdateChecker.compareSigningDigests(
+            installedPackage = "vn.droidtune.adb",
+            archivePackage = "vn.droidtune.adb",
+            installedDigests = setOf("c73c55b58b2f"),
+            archiveDigests = setOf("8ea9beec6870")
+        )
+        assertFalse(mismatchedCert.matches)
+        assertFalse(mismatchedCert.packageMismatch)
+        assertEquals("c73c55b58b2f", mismatchedCert.installedCertSha256)
+        assertEquals("8ea9beec6870", mismatchedCert.downloadedCertSha256)
+
+        val wrongPackage = GitHubUpdateChecker.compareSigningDigests(
+            installedPackage = "vn.droidtune.adb",
+            archivePackage = "com.evil.spoof",
+            installedDigests = setOf("8ea9beec"),
+            archiveDigests = setOf("8ea9beec")
+        )
+        assertFalse(wrongPackage.matches)
+        assertTrue(wrongPackage.packageMismatch)
+
+        val unavailableArchiveCerts = GitHubUpdateChecker.compareSigningDigests(
+            installedPackage = "vn.droidtune.adb",
+            archivePackage = "vn.droidtune.adb",
+            installedDigests = setOf("8ea9beec"),
+            archiveDigests = emptySet()
+        )
+        assertTrue(unavailableArchiveCerts.matches)
+    }
+
     private class FakeUpdateHttpClient(
         private val textResponse: HttpTextResponse,
         private val downloadBytes: ByteArray? = null

@@ -101,7 +101,7 @@ fun HomeScreen(
     val appliedCount = state.appliedOptimizationCount
     val totalCount = state.totalOptimizationCount
     val canApplyGeneral = state.isAdbConnected && state.device.isYear2020OrNewer && !state.isBusy
-    val remaining = (totalCount - appliedCount).coerceAtLeast(0)
+    val presetRemaining = state.pendingCountForPreset(state.selectedPreset, includeArtInOneTap)
 
     Column(
         modifier = Modifier
@@ -196,6 +196,16 @@ fun HomeScreen(
                         contentColor = ext.errorContent,
                         modifier = Modifier.testTag("device_year_status")
                     )
+                } else if (state.driverError) {
+                    Spacer(Modifier.width(8.dp))
+                    TextButton(
+                        onClick = { vm.loadDriver() },
+                        enabled = !state.isBusy,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.testTag("btn_home_retry_driver")
+                    ) {
+                        Text(strings.btnRetryProfile, style = MaterialTheme.typography.labelSmall)
+                    }
                 }
             }
 
@@ -209,10 +219,11 @@ fun HomeScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     diag.batteryLevel?.let { lvl ->
+                        val isWarm = diag.batteryTempC != null && diag.batteryTempC >= 40.0
                         StatusPill(
                             text = strings.healthBatteryLabel(lvl, diag.batteryTempC),
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            containerColor = if (isWarm) ext.warningContainer else MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = if (isWarm) ext.warningContent else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     diag.freeStorageGb?.let { freeGb ->
@@ -234,6 +245,20 @@ fun HomeScreen(
                         containerColor = if (state.activeDnsHost.isNotBlank()) ext.successContainer else MaterialTheme.colorScheme.surfaceVariant,
                         contentColor = if (state.activeDnsHost.isNotBlank()) ext.successContent else MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (state.activeRefreshRateLabel.isNotBlank()) {
+                        StatusPill(
+                            text = state.activeRefreshRateLabel,
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                    if (state.activeDensityLabel.isNotBlank()) {
+                        StatusPill(
+                            text = state.activeDensityLabel,
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }
@@ -337,15 +362,28 @@ fun HomeScreen(
                     }
                 }
 
-                TextButton(
-                    onClick = { showManualPair = !showManualPair },
-                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
-                    modifier = Modifier.testTag("btn_toggle_manual_pair")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = if (showManualPair) "▲ ${strings.btnHideManualPair}" else "▼ ${strings.btnToggleManualPair}",
-                        style = MaterialTheme.typography.labelLarge
-                    )
+                    TextButton(
+                        onClick = { showManualPair = !showManualPair },
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                        modifier = Modifier.testTag("btn_toggle_manual_pair")
+                    ) {
+                        Text(
+                            text = if (showManualPair) "▲ ${strings.btnHideManualPair}" else "▼ ${strings.btnToggleManualPair}",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                    TextButton(
+                        onClick = { vn.droidtune.adb.openDeveloperSettingsSafely(ctx) },
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                        modifier = Modifier.testTag("btn_open_dev_options_quick")
+                    ) {
+                        Text(strings.btnOpenDevOptions, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
 
                 AnimatedVisibility(visible = showManualPair) {
@@ -362,7 +400,7 @@ fun HomeScreen(
                                 },
                                 label = { Text(strings.labelPairPort, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("pair_port_input")
@@ -392,11 +430,7 @@ fun HomeScreen(
                                 Text(strings.btnPairAndConnect, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             OutlinedButton(
-                                onClick = {
-                                    runCatching {
-                                        ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
-                                    }
-                                },
+                                onClick = { vn.droidtune.adb.openDeveloperSettingsSafely(ctx) },
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("btn_open_dev_options")
@@ -438,12 +472,13 @@ fun HomeScreen(
         }
 
         // 3. Step 2: Friendly Preset Selection & 1-Tap Optimize
+        val isSelectedPresetDone = presetRemaining == 0 && totalCount > 0
         KitKatCard(
-            accentColor = if (appliedPercent >= 100 && totalCount > 0) ext.successContent else ext.holoCyan
+            accentColor = if (isSelectedPresetDone) ext.successContent else ext.holoCyan
         ) {
             StepHeaderRow(
                 title = strings.stepOptimizeTitle,
-                done = appliedPercent >= 100 && totalCount > 0
+                done = isSelectedPresetDone
             )
 
             Text(
@@ -500,7 +535,7 @@ fun HomeScreen(
                     )
                 },
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = if (appliedPercent >= 100 && totalCount > 0) {
+                    containerColor = if (presetRemaining == 0 && totalCount > 0) {
                         ext.successContent
                     } else {
                         MaterialTheme.colorScheme.primary
@@ -512,15 +547,15 @@ fun HomeScreen(
                     .testTag("btn_apply_all")
             ) {
                 Icon(
-                    imageVector = if (appliedPercent >= 100 && totalCount > 0) KitKatIcons.CheckCircle else KitKatIcons.SpeedBolt,
+                    imageVector = if (presetRemaining == 0 && totalCount > 0) KitKatIcons.CheckCircle else KitKatIcons.SpeedBolt,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = when {
-                        appliedPercent >= 100 && totalCount > 0 -> strings.btnApplyAllDone
-                        state.isAdbConnected && remaining > 0 -> strings.btnApplyAllRemaining(remaining)
+                        presetRemaining == 0 && totalCount > 0 -> strings.btnApplyAllDone
+                        state.isAdbConnected && presetRemaining > 0 -> strings.btnApplyAllRemaining(presetRemaining)
                         else -> strings.btnApplyAllOneTap
                     },
                     maxLines = 1,
@@ -735,31 +770,46 @@ private fun ChecklistRow(
         ApplyPhase.FAILED -> ext.errorContent
         else -> MaterialTheme.colorScheme.outline
     }
-    Row(
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 3.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(8.dp)
-                .clip(CircleShape)
-                .background(dotColor)
-        )
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
-        FeatureStatusBadge(
-            status = status,
-            strings = strings,
-            modifier = if (badgeTag != null) Modifier.testTag(badgeTag) else Modifier
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(dotColor)
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            FeatureStatusBadge(
+                status = status,
+                strings = strings,
+                modifier = if (badgeTag != null) Modifier.testTag(badgeTag) else Modifier
+            )
+        }
+        if (status.phase == ApplyPhase.FAILED && status.detail.isNotBlank()) {
+            Text(
+                text = status.detail.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty(),
+                style = MaterialTheme.typography.labelSmall,
+                color = ext.errorContent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 16.dp)
+            )
+        }
     }
 }

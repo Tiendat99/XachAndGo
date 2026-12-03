@@ -9,6 +9,8 @@ import io.github.muntashirakon.adb.AdbStream
 import io.github.muntashirakon.adb.SafeAdbStreamOpener
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayInputStream
@@ -106,6 +108,8 @@ class LocalAdbManager internal constructor(
     @Volatile
     private var intentionallyDisconnected = false
 
+    private val connectionMutex = Mutex()
+
     @Volatile
     private var lastConnectHost: String? = prefs.getString(KEY_LAST_HOST, null)
 
@@ -161,34 +165,36 @@ class LocalAdbManager internal constructor(
         pairingCode: String,
         host: String?
     ): Result<Boolean> = withContext(Dispatchers.IO) {
-        val cleanCode = pairingCode.trim()
-        val discoveredHost = existingDiscoveryOrNull()?.state?.value?.pairingEndpoint?.host
-        val candidates = listOfNotNull(
-            host?.let { LocalEndpointSelector.stripIpv6Zone(it) }?.takeIf { it.isNotBlank() },
-            discoveredHost?.takeIf { it.isNotBlank() },
-            "127.0.0.1"
-        ).distinct()
+        connectionMutex.withLock {
+            val cleanCode = pairingCode.trim()
+            val discoveredHost = existingDiscoveryOrNull()?.state?.value?.pairingEndpoint?.host
+            val candidates = listOfNotNull(
+                host?.let { LocalEndpointSelector.stripIpv6Zone(it) }?.takeIf { it.isNotBlank() },
+                discoveredHost?.takeIf { it.isNotBlank() },
+                "127.0.0.1"
+            ).distinct()
 
-        var lastError: Throwable? = null
-        for (candidate in candidates) {
-            val attempt = runCatching { pair(candidate, port, cleanCode) }
-            if (attempt.isSuccess && attempt.getOrDefault(false)) {
-                lastConnectHost = candidate
-                prefs.edit()
-                    .putBoolean(KEY_HAS_PAIRED, true)
-                    .putString(KEY_LAST_HOST, candidate)
-                    .apply()
-                return@withContext Result.success(true)
+            var lastError: Throwable? = null
+            for (candidate in candidates) {
+                val attempt = runCatching { pair(candidate, port, cleanCode) }
+                if (attempt.isSuccess && attempt.getOrDefault(false)) {
+                    lastConnectHost = candidate
+                    prefs.edit()
+                        .putBoolean(KEY_HAS_PAIRED, true)
+                        .putString(KEY_LAST_HOST, candidate)
+                        .apply()
+                    return@withLock Result.success(true)
+                }
+                lastError = attempt.exceptionOrNull()
+                // Only try next candidate host if the socket refused/failed to connect to this IP.
+                if (lastError != null && !isNetworkConnectFailure(lastError)) {
+                    break
+                }
             }
-            lastError = attempt.exceptionOrNull()
-            // Only try next candidate host if the socket refused/failed to connect to this IP.
-            if (lastError != null && !isNetworkConnectFailure(lastError)) {
-                break
-            }
+            val mapped = lastError?.let { mapException(it) }
+                ?: AdbFailureException(AdbErrorKind.UNKNOWN, "Ghép đôi thất bại.")
+            Result.failure(mapped)
         }
-        val mapped = lastError?.let { mapException(it) }
-            ?: AdbFailureException(AdbErrorKind.UNKNOWN, "Ghép đôi thất bại.")
-        Result.failure(mapped)
     }
 
     override suspend fun connectLocal(port: Int?): Result<Boolean> =
@@ -202,41 +208,43 @@ class LocalAdbManager internal constructor(
         port: Int? = null,
         host: String? = null
     ): Result<Boolean> = withContext(Dispatchers.IO) {
-        intentionallyDisconnected = false
+        connectionMutex.withLock {
+            intentionallyDisconnected = false
 
-        // Verify if an existing connection is genuinely responsive; otherwise reset stale socket
-        // so AbsAdbConnectionManager.connect() never returns false on a dead handle.
-        if (super.isConnected()) {
-            val alive = withTimeoutOrNull(1500L) {
-                runCatching { persistentShell.exec("echo __XG_PING__") }
-                    .getOrNull()?.let { it.isSuccess && it.output.contains("__XG_PING__") } == true
-            } == true
-            if (alive) {
-                return@withContext Result.success(true)
+            // Verify if an existing connection is genuinely responsive; otherwise reset stale socket
+            // so AbsAdbConnectionManager.connect() never returns false on a dead handle.
+            if (super.isConnected()) {
+                val alive = withTimeoutOrNull(1500L) {
+                    runCatching { persistentShell.exec("echo __XG_PING__") }
+                        .getOrNull()?.let { it.isSuccess && it.output.contains("__XG_PING__") } == true
+                } == true
+                if (alive) {
+                    return@withLock Result.success(true)
+                }
+                resetConnectionAndShell()
             }
-            resetConnectionAndShell()
-        }
 
-        val outcome = runCatching {
-            if (port != null && port > 0) {
-                connectWithCandidates(host ?: lastConnectHost, port)
-            } else {
-                connectAutoDiscovered(context.applicationContext)
+            val outcome = runCatching {
+                if (port != null && port > 0) {
+                    connectWithCandidates(host ?: lastConnectHost, port)
+                } else {
+                    connectAutoDiscovered(context.applicationContext)
+                }
             }
-        }
 
-        if (outcome.isSuccess && outcome.getOrDefault(false) && super.isConnected()) {
-            prefs.edit().putBoolean(KEY_HAS_PAIRED, true).apply()
-            return@withContext Result.success(true)
-        }
+            if (outcome.isSuccess && outcome.getOrDefault(false) && super.isConnected()) {
+                prefs.edit().putBoolean(KEY_HAS_PAIRED, true).apply()
+                return@withLock Result.success(true)
+            }
 
-        val err = outcome.exceptionOrNull()
-        val mapped = err?.let { mapException(it) }
-            ?: AdbFailureException(
-                AdbErrorKind.TIMEOUT,
-                "Không tìm thấy dịch vụ Gỡ lỗi không dây đang bật trên máy."
-            )
-        Result.failure(mapped)
+            val err = outcome.exceptionOrNull()
+            val mapped = err?.let { mapException(it) }
+                ?: AdbFailureException(
+                    AdbErrorKind.TIMEOUT,
+                    "Không tìm thấy dịch vụ Gỡ lỗi không dây đang bật trên máy."
+                )
+            Result.failure(mapped)
+        }
     }
 
     override suspend fun exec(command: String): ShellResult = withContext(Dispatchers.IO) {
@@ -375,16 +383,17 @@ class LocalAdbManager internal constructor(
         return false
     }
 
-    private suspend fun attemptSilentReconnect(): Boolean {
-        if (intentionallyDisconnected) return false
+    private suspend fun attemptSilentReconnect(): Boolean = connectionMutex.withLock {
+        if (intentionallyDisconnected) return@withLock false
+        if (super.isConnected()) return@withLock true
         val endpoint = existingDiscoveryOrNull()?.state?.value?.connectEndpoint
         if (endpoint != null) {
             val ok = runCatching { connectWithCandidates(endpoint.host, endpoint.port) }.getOrDefault(false)
-            if (ok && super.isConnected()) return true
+            if (ok && super.isConnected()) return@withLock true
         }
-        val port = lastConnectPort ?: return false
+        val port = lastConnectPort ?: return@withLock false
         val ok = runCatching { connectWithCandidates(lastConnectHost, port) }.getOrDefault(false)
-        return ok && super.isConnected()
+        ok && super.isConnected()
     }
 
     private fun rememberConnectedEndpoint(host: String, port: Int) {

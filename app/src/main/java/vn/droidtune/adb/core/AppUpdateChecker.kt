@@ -1,6 +1,9 @@
 package vn.droidtune.adb.core
 
 import android.content.Context
+import android.content.pm.PackageManager
+import android.content.pm.SigningInfo
+import android.os.Build
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -32,7 +35,14 @@ sealed interface UpdateCheckResult {
 }
 
 sealed interface ApkDownloadResult {
-    data class Success(val apkFile: File, val sha256Verified: Boolean, val sha256Hex: String) : ApkDownloadResult
+    data class Success(
+        val apkFile: File,
+        val sha256Verified: Boolean,
+        val sha256Hex: String,
+        val signatureMatchesInstalled: Boolean = true,
+        val installedCertSha256: String? = null,
+        val downloadedCertSha256: String? = null
+    ) : ApkDownloadResult
     data class Error(val message: String) : ApkDownloadResult
 }
 
@@ -72,7 +82,8 @@ class GitHubUpdateChecker(
     private val httpClient: UpdateHttpClient = DefaultUpdateHttpClient
 ) : AppUpdateRepository {
 
-    private val updatesDir = File(context.applicationContext.cacheDir, "updates").apply { mkdirs() }
+    private val appContext = context.applicationContext
+    private val updatesDir = File(appContext.cacheDir, "updates").apply { mkdirs() }
 
     override suspend fun checkForUpdate(
         currentVersion: String,
@@ -182,11 +193,23 @@ class GitHubUpdateChecker(
             tempFile.copyTo(targetFile, overwrite = true)
             tempFile.delete()
         }
+        val signingCheck = runCatching {
+            inspectInstalledAndArchiveSigning(appContext, targetFile)
+        }.getOrDefault(ApkSigningComparison(matches = true))
+        if (signingCheck.packageMismatch) {
+            targetFile.delete()
+            return@withContext ApkDownloadResult.Error(
+                "Lỗi bảo mật: File APK tải về không đúng mã gói ứng dụng (${appContext.packageName})."
+            )
+        }
         onProgress(1f)
         ApkDownloadResult.Success(
             apkFile = targetFile,
             sha256Verified = verified,
-            sha256Hex = actualSha
+            sha256Hex = actualSha,
+            signatureMatchesInstalled = signingCheck.matches,
+            installedCertSha256 = signingCheck.installedCertSha256,
+            downloadedCertSha256 = signingCheck.downloadedCertSha256
         )
     }
 
@@ -300,6 +323,89 @@ class GitHubUpdateChecker(
                 }
             }
             return md.digest().joinToString("") { "%02x".format(it) }
+        }
+
+        internal data class ApkSigningComparison(
+            val matches: Boolean,
+            val packageMismatch: Boolean = false,
+            val installedCertSha256: String? = null,
+            val downloadedCertSha256: String? = null
+        )
+
+        internal fun compareSigningDigests(
+            installedPackage: String,
+            archivePackage: String?,
+            installedDigests: Set<String>,
+            archiveDigests: Set<String>
+        ): ApkSigningComparison {
+            if (!archivePackage.isNullOrBlank() && archivePackage != installedPackage) {
+                return ApkSigningComparison(
+                    matches = false,
+                    packageMismatch = true,
+                    installedCertSha256 = installedDigests.firstOrNull(),
+                    downloadedCertSha256 = archiveDigests.firstOrNull()
+                )
+            }
+            if (installedDigests.isEmpty() || archiveDigests.isEmpty()) {
+                return ApkSigningComparison(
+                    matches = true,
+                    installedCertSha256 = installedDigests.firstOrNull(),
+                    downloadedCertSha256 = archiveDigests.firstOrNull()
+                )
+            }
+            val matches = installedDigests.intersect(archiveDigests).isNotEmpty()
+            return ApkSigningComparison(
+                matches = matches,
+                installedCertSha256 = installedDigests.firstOrNull(),
+                downloadedCertSha256 = archiveDigests.firstOrNull()
+            )
+        }
+
+        internal fun inspectInstalledAndArchiveSigning(context: Context, apkFile: File): ApkSigningComparison {
+            val pm = context.packageManager
+            val installedInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageInfo(
+                    context.packageName,
+                    PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+            }
+            val installedDigests = extractSigningSha256Digests(installedInfo?.signingInfo)
+            val archiveInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageArchiveInfo(
+                    apkFile.absolutePath,
+                    PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
+            } ?: return ApkSigningComparison(
+                matches = true,
+                installedCertSha256 = installedDigests.firstOrNull()
+            )
+            val archiveDigests = extractSigningSha256Digests(archiveInfo.signingInfo)
+            return compareSigningDigests(
+                installedPackage = context.packageName,
+                archivePackage = archiveInfo.packageName,
+                installedDigests = installedDigests,
+                archiveDigests = archiveDigests
+            )
+        }
+
+        private fun extractSigningSha256Digests(signingInfo: SigningInfo?): Set<String> {
+            if (signingInfo == null) return emptySet()
+            val signers = buildList {
+                signingInfo.apkContentsSigners?.let { addAll(it) }
+                signingInfo.signingCertificateHistory?.let { addAll(it) }
+            }
+            if (signers.isEmpty()) return emptySet()
+            val md = MessageDigest.getInstance("SHA-256")
+            return signers.map { sig ->
+                md.reset()
+                md.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+            }.toSet()
         }
 
         fun formatSizeMb(bytes: Long): String {

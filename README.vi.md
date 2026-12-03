@@ -119,11 +119,11 @@ Toàn bộ 15 driver profile được khai báo tại [`drivers/manifest.json`](
    - Đọc trực tiếp danh sách gói từ `pm list packages` (`-e`, `-d`, `-3`) để hiển thị đúng trạng thái **Tắt / Đã tắt / Chưa cài / Đã đóng băng**.
 4. **Tinh chỉnh hệ thống, Màn hình, Tinh chỉnh OEM & Chế độ Ngân hàng**
    - **Private DNS**: Chọn nhanh AdGuard DNS (`dns.adguard-dns.com`) hoặc Cloudflare (`security.cloudflare-dns.com`) chặn quảng cáo không tốn pin.
-   - **Màn hình & Chuyển động**: **Hoạt ảnh `0.5x`**, **Tần số quét** (`60/90/120Hz` qua `min_refresh_rate` / `peak_refresh_rate`), **Tắt làm mờ GPU** (`disable_window_blurs`), và **DPI màn hình** (`wm density` giới hạn an toàn `120..640`).
+   - **Màn hình & Chuyển động**: **Hoạt ảnh `0.5x`**, **Tần số quét** (`60/90/120/144Hz` qua `min_refresh_rate` / `peak_refresh_rate`), **Tắt làm mờ GPU** (`disable_window_blurs`), và **DPI màn hình** (`wm density` giới hạn an toàn `120..640`).
    - **Hiệu năng, Pin & Mạng**: **Dọn Cache toàn máy** (`pm trim-caches`), **Ngủ sâu Doze nhanh** (`device_config put device_idle`), **Hiệu năng cố định** (Android 11+ / SDK 30+), **Tắt RAM ảo / RAM Plus** (`ram_expand_size`), **Captive Portal**, **ART Dexopt** (`cmd package bg-dexopt-job`), và **các `tweaks[]` riêng của từng hãng** trong driver JSON.
-   - **Ép Tiếng Việt (`vi-VN`) & Chế độ Ngân hàng / VNeID**: Chỉ mở nút ép `vi-VN` khi `driver.supportsLocaleForce == true` (ROM CN); nút **Tự đóng ADB & Kết thúc** tắt `adb_enabled=0`, `development_settings_enabled=0` rồi ngắt phiên ADB cục bộ.
+   - **Ép Tiếng Việt (`vi-VN`) & Chế độ Ngân hàng / VNeID**: Chỉ mở nút ép `vi-VN` khi `driver.supportsLocaleForce == true` (ROM CN); nút **Tự đóng ADB & Kết thúc** tắt `development_settings_enabled=0` rồi `adb_enabled=0` trước khi ngắt phiên ADB cục bộ.
 5. **Hoàn tác 1 chạm & Cài đặt (`Rollback` & `Settings`)**
-   - Lưu snapshot đầy đủ cho 10 loại thao tác (`package_disable`, `package_suspend`, `setting_global`, `setting_system`, `tweak_settings`, `setting_refresh_rate`, `wm_density`, `power_fixed_perf`, `app_standby`, `device_config_doze`) với nút **Khôi phục tất cả** 1 chạm, đổi ngôn ngữ VI/EN, giao diện Sáng/Tối/Hệ thống, kiểm tra cập nhật từ GitHub (`GitHubUpdateChecker`), và xuất báo cáo chẩn đoán / tạo Issue GitHub (`DiagnosticReportBuilder`).
+   - Lưu snapshot đầy đủ cho 11 loại thao tác (`package_disable`, `package_uninstall_user0`, `package_suspend`, `setting_global`, `setting_system`, `tweak_settings`, `setting_refresh_rate`, `wm_density`, `power_fixed_perf`, `app_standby`, `device_config_doze`) với nút **Khôi phục tất cả** 1 chạm, đổi ngôn ngữ VI/EN, giao diện Sáng/Tối/Hệ thống, kiểm tra cập nhật từ GitHub kèm kiểm tra SHA-256 & chữ ký APK (`GitHubUpdateChecker`), và xuất báo cáo chẩn đoán / tạo Issue GitHub (`DiagnosticReportBuilder`).
 
 ---
 
@@ -131,6 +131,8 @@ Toàn bộ 15 driver profile được khai báo tại [`drivers/manifest.json`](
 
 1. Tải trực tiếp file APK hoàn chỉnh bằng nút **[Tải APK mới nhất](https://github.com/Tiendat99/XachAndGo/releases/latest/download/XachAndGo.apk)** ở đầu trang (hoặc xem mã kiểm tra SHA-256 tại [GitHub Releases](https://github.com/Tiendat99/XachAndGo/releases/latest)).
 2. Cài đặt lên điện thoại / máy tính bảng Android 10+ ra mắt từ 2020 trở lên (`first_api_level >= 29`).
+   > [!NOTE]
+   > **Khi nâng cấp từ bản v1.4.0 trở xuống:** Các bản GitHub Release trước `v1.5.0` được ký bằng debug keystore tạm thời trên CI nên có chữ ký khác nhau. Nếu gặp lỗi xung đột chữ ký khi lên `v1.5.0`, hãy bấm Khôi phục (nếu cần), gỡ bản cũ một lần rồi cài bản `v1.5.0`. Từ `v1.5.0` trở đi, mọi bản phát hành đều dùng chung một chữ ký cố định để cập nhật trực tiếp trong app.
 3. Ở tab **Tổng quan**:
    - Kiểm tra thông số sức khỏe máy (pin, bộ nhớ, RAM trống, DNS) và driver OEM đã nạp.
    - Bấm **Mở Tùy chọn nhà phát triển** -> bật **Gỡ lỗi không dây** (*Wireless Debugging*).
@@ -182,7 +184,7 @@ chmod +x gradlew
   ```bash
   python3 scripts/validate_drivers.py --sync
   ```
-- **Ký Release APK**: Sao chép [`keystore.properties.example`](keystore.properties.example) thành `keystore.properties` (đã gitignore) khi build local, hoặc cấu hình GitHub Secrets (`DROIDTUNE_KEYSTORE_BASE64`, `DROIDTUNE_KEYSTORE_PASSWORD`, `DROIDTUNE_KEY_ALIAS`, `DROIDTUNE_KEY_PASSWORD`) để `.github/workflows/release-apk.yml` tự build & phát hành khi push tag `v*`.
+- **Ký Release APK**: Sao chép [`keystore.properties.example`](keystore.properties.example) thành `keystore.properties` (đã gitignore) khi build local, và cấu hình đầy đủ 4 GitHub Secrets (`DROIDTUNE_KEYSTORE_BASE64`, `DROIDTUNE_KEYSTORE_PASSWORD`, `DROIDTUNE_KEY_ALIAS`, `DROIDTUNE_KEY_PASSWORD`) trùng với keystore đó. Workflow `.github/workflows/release-apk.yml` bắt buộc phải có đủ 4 secret khi push tag `v*` (fail-closed) và kiểm tra lại bằng `apksigner` để đảm bảo mọi bản Release dùng chung một chữ ký duy nhất.
 
 ---
 

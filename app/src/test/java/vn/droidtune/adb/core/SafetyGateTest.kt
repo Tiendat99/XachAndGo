@@ -1,5 +1,6 @@
 package vn.droidtune.adb.core
 
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import vn.droidtune.adb.testutil.TestFixtures
@@ -313,5 +314,26 @@ class SafetyGateTest {
         assertTrue(SafetyGate.evaluate(SafeActionType.SYSTEM_SETTING_TWEAK, sdk29Device, null, true, tweak = blurTweak) is SafetyDecision.Blocked)
         val evilTweak = blurTweak.copy(settings = listOf(DriverTweakSetting("global", "adb_enabled", "0")))
         assertTrue(SafetyGate.evaluate(SafeActionType.SYSTEM_SETTING_TWEAK, sdk33Device, null, true, tweak = evilTweak) is SafetyDecision.Blocked)
+    }
+
+    @Test
+    fun `validates 144Hz boundary, rollback values, and empty tweak settings`() {
+        val sdk34 = TestFixtures.device(sdkInt = 34)
+        val drv = TestFixtures.xiaomiCnDriver()
+
+        assertTrue(SafetyGate.evaluate(SafeActionType.REFRESH_RATE, sdk34, drv, true, targetValue = "144.0|144.0") is SafetyDecision.Allowed)
+        assertTrue(SafetyGate.evaluate(SafeActionType.REFRESH_RATE, sdk34, drv, true, targetValue = "240.0|240.0") is SafetyDecision.Allowed)
+        assertTrue(SafetyGate.evaluate(SafeActionType.REFRESH_RATE, sdk34, drv, true, targetValue = "241.0|241.0") is SafetyDecision.Blocked)
+        assertTrue(SafetyGate.evaluate(SafeActionType.REFRESH_RATE, sdk34, drv, true, targetValue = "23.0|23.0") is SafetyDecision.Blocked)
+
+        assertTrue(SafetyGate.isValidRollbackSettingValue("enabled"))
+        assertTrue(SafetyGate.isValidRollbackSettingValue("0.5"))
+        assertFalse(SafetyGate.isValidRollbackSettingValue(""))
+        assertFalse(SafetyGate.isValidRollbackSettingValue("Setting not found"))
+        assertFalse(SafetyGate.isValidRollbackSettingValue("1; rm -rf /"))
+
+        val emptyTweak = DriverTweak("empty", "system", "T", "T", "", "", 29, true, emptyList())
+        assertTrue(SafetyGate.evaluate(SafeActionType.APPLY_DRIVER_TWEAK, sdk34, drv, true, tweak = emptyTweak) is SafetyDecision.Blocked)
+        assertTrue(SafetyGate.evaluate(SafeActionType.SYSTEM_SETTING_TWEAK, sdk34, drv, true, tweak = emptyTweak) is SafetyDecision.Blocked)
     }
 }

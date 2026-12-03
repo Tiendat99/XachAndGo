@@ -158,7 +158,7 @@ class PersistentAdbShellSession(
         activeStream = fresh
         try {
             val initNonce = generateNonce()
-            val initCmd = "stty -echo 2>/dev/null; PS1=''; printf '\\n__XG_INIT_%s__\\n' '$initNonce'\n"
+            val initCmd = "stty columns 32768 2>/dev/null; stty -echo 2>/dev/null; PS1=''; printf '\\n__XG_INIT_%s__\\n' '$initNonce'\n"
             fresh.outputStream.write(initCmd.toByteArray(StandardCharsets.UTF_8))
             fresh.outputStream.flush()
 

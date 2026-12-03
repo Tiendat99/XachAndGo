@@ -65,6 +65,10 @@ class WirelessPairingNotificationService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_REPLY_PAIRING -> {
+                WirelessPairingBridge.setNotificationRunning(true)
+                if (discoveryObserverJob == null) {
+                    startMdnsObservation()
+                }
                 startForegroundCompat(buildNotification())
                 val replyText = RemoteInput.getResultsFromIntent(intent)
                     ?.getCharSequence(KEY_PAIRING_REPLY)
@@ -122,7 +126,7 @@ class WirelessPairingNotificationService : Service() {
         updateNotification()
 
         serviceScope.launch {
-            val endpoint = latestPairingEndpoint
+            val endpoint = latestPairingEndpoint ?: adbManager.discoveryGateway.state.value.pairingEndpoint
             val ok = controller.submitNotificationReply(
                 replyText = replyText,
                 discoveredPort = endpoint?.port,

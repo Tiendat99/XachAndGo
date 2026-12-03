@@ -463,4 +463,127 @@ class OptimizationEngineTest {
         assertTrue(progressEvents.size >= 4)
         assertEquals(0, progressEvents.first().first)
     }
+
+    @Test
+    fun `disableBloatwareSafe falls back to reversible uninstall-user0 and suspend when disable-user throws SecurityException (Issue #1)`() = runBlocking {
+        adb.handler = { cmd ->
+            when {
+                cmd.startsWith("pm disable-user --user 0 ") ->
+                    ShellResult(0, "\nException occurred while executing 'disable-user':\njava.lang.SecurityException: Cannot disable com.vivo.browser no root permission")
+                cmd == "pm uninstall -k --user 0 com.vivo.browser" ->
+                    ShellResult(0, "Success")
+                cmd == "pm uninstall -k --user 0 com.bbk.iqoo.logsystem" ->
+                    ShellResult(1, "", "Failure [DELETE_FAILED_INTERNAL_ERROR]")
+                cmd == "pm suspend --user 0 com.bbk.iqoo.logsystem" ->
+                    ShellResult(0, "Package com.bbk.iqoo.logsystem new suspended state: true")
+                cmd == "cmd package install-existing com.vivo.browser" ->
+                    ShellResult(1, "", "Unknown command: install-existing")
+                cmd == "pm install-existing com.vivo.browser" ->
+                    ShellResult(0, "Package com.vivo.browser installed for user: 0")
+                else -> ShellResult(0, "")
+            }
+        }
+        val dev = TestFixtures.device(manufacturer = "vivo", model = "V2361A", sdkInt = 36, romRegion = RomRegion.CN)
+        val drv = TestFixtures.xiaomiCnDriver()
+
+        val browserEntry = BloatwareEntry("com.vivo.browser", "vivo Browser", "Recommended", "Browser")
+        val browserRes = engine.disableBloatwareSafe(dev, drv, browserEntry)
+        assertTrue("Expected uninstall -k --user 0 fallback to succeed", browserRes.isSuccess)
+        val u0Snap = snapshots.loadAll().single { it.target == "com.vivo.browser" }
+        assertEquals("package_uninstall_user0", u0Snap.type)
+
+        val logEntry = BloatwareEntry("com.bbk.iqoo.logsystem", "iQOO Log", "Recommended", "Log")
+        val logRes = engine.disableBloatwareSafe(dev, drv, logEntry)
+        assertTrue("Expected pm suspend fallback to succeed", logRes.isSuccess)
+        val suspSnap = snapshots.loadAll().single { it.target == "com.bbk.iqoo.logsystem" }
+        assertEquals("package_suspend", suspSnap.type)
+
+        // Rollback uninstall-user0 via install-existing (including pm fallback) and unsuspend
+        assertTrue(engine.rollback(u0Snap).isSuccess)
+        assertTrue(adb.executedCommands.contains("cmd package install-existing com.vivo.browser"))
+        assertTrue(adb.executedCommands.contains("pm install-existing com.vivo.browser"))
+        assertTrue(engine.rollback(suspSnap).isSuccess)
+        assertTrue(adb.executedCommands.contains("pm unsuspend --user 0 com.bbk.iqoo.logsystem"))
+        assertTrue(snapshots.loadAll().isEmpty())
+    }
+
+    @Test
+    fun `hideAdbForBanking disables developer options before adb_enabled and normalizeShellFailure picks real error line`() = runBlocking {
+        val dev = TestFixtures.device(sdkInt = 35)
+        val drv = TestFixtures.xiaomiCnDriver()
+
+        val bankRes = engine.hideAdbForBanking(dev, drv)
+        assertTrue(bankRes.isSuccess)
+        val devIdx = adb.executedCommands.indexOf("settings put global development_settings_enabled 0")
+        val adbIdx = adb.executedCommands.indexOf("settings put global adb_enabled 0")
+        assertTrue("development_settings_enabled 0 must run before adb_enabled 0", devIdx in 0 until adbIdx)
+
+        // Reconnect and verify normalizeShellFailure extracts SecurityException over generic wrapper line
+        adb.isSessionConnected = true
+        adb.handler = {
+            ShellResult(0, "\nException occurred while executing 'disable-user':\njava.lang.SecurityException: Cannot disable com.foo no root permission\n\tat android.os.Binder")
+        }
+        val failRes = engine.disableBloatwareSafe(
+            dev,
+            drv,
+            BloatwareEntry("com.foo.bar", "Foo", "Recommended", "Desc")
+        )
+        assertFalse(failRes.isSuccess)
+        assertTrue("Expected real SecurityException line, got: ${failRes.error}", failRes.error.contains("SecurityException"))
+    }
+
+    @Test
+    fun `tweak snapshot sanitizes Setting not found and 144Hz plus formatted animation scale inspect cleanly`() = runBlocking {
+        var peakHz = "144.0"
+        adb.handler = { cmd ->
+            when {
+                cmd == "settings get global ble_scan_always_enabled" -> ShellResult(0, "Setting not found")
+                cmd == "settings get system min_refresh_rate" -> ShellResult(0, "144.0")
+                cmd == "settings get system peak_refresh_rate" -> ShellResult(0, peakHz)
+                cmd.contains("delete system peak_refresh_rate") -> { peakHz = ""; ShellResult(0, "") }
+                cmd.startsWith("settings get global window_animation_scale") -> ShellResult(0, "0.500000")
+                cmd.startsWith("settings get global transition_animation_scale") -> ShellResult(0, "0.500000")
+                cmd.startsWith("settings get global animator_duration_scale") -> ShellResult(0, "0.500000")
+                else -> ShellResult(0, "")
+            }
+        }
+        val dev = TestFixtures.device(sdkInt = 35)
+        val drv = TestFixtures.xiaomiCnDriver(tweaks = listOf(TestFixtures.sampleBleTweak()))
+
+        assertTrue(engine.applyDriverTweak(dev, drv, TestFixtures.sampleBleTweak()).isSuccess)
+        val bleSnap = snapshots.loadAll().single { it.target == "ble_scan_off" }
+        assertTrue(engine.rollback(bleSnap).isSuccess)
+        assertTrue(adb.executedCommands.contains("settings delete global ble_scan_always_enabled"))
+
+        assertTrue(engine.setRefreshRate(dev, drv, "144.0", "144.0").isSuccess)
+        val inspected = engine.inspectAppliedFeatures(dev, drv, emptyList())
+        assertEquals("144Hz", inspected.featureStatuses[FeatureId.REFRESH_RATE]?.detail)
+        assertEquals("0.5x", inspected.featureStatuses[FeatureId.ANIMATION_SCALE]?.detail)
+
+        // "0" / "0" refresh rate resets cleanly via delete
+        assertTrue(engine.setRefreshRate(dev, drv, "0", "0").isSuccess)
+        assertTrue(adb.executedCommands.contains("settings delete system peak_refresh_rate"))
+    }
+
+    @Test
+    fun `inspectAppliedFeatures tracks whitelistedPackages on Global GMS devices even when needsNotificationFix is false`() = runBlocking {
+        adb.handler = { cmd ->
+            when (cmd) {
+                "dumpsys deviceidle whitelist" -> ShellResult(0, "system,com.shopee.vn,10234")
+                else -> ShellResult(0, "")
+            }
+        }
+        val globalDev = TestFixtures.device(
+            manufacturer = "samsung",
+            model = "SM-S928B",
+            sdkInt = 35,
+            romRegion = RomRegion.GLOBAL,
+            hasGms = true
+        )
+        val globalDrv = TestFixtures.samsungGlobalDriver()
+
+        val inspected = engine.inspectAppliedFeatures(globalDev, globalDrv, emptyList())
+        assertTrue("Global GMS device must inspect whitelist", "com.shopee.vn" in inspected.whitelistedPackages)
+        assertEquals(ApplyPhase.UNAVAILABLE, inspected.featureStatuses[FeatureId.NOTIFICATIONS]?.phase)
+    }
 }

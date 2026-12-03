@@ -17,8 +17,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -136,22 +139,20 @@ fun DroidTuneApp(
     onToggleNotificationPairing: ((Context, Boolean, AppLanguage) -> Unit)? = null
 ) {
     val state by vm.uiState.collectAsState()
+    val systemDark = isSystemInDarkTheme()
+    val isDarkTheme = when (state.themeMode) {
+        ThemeMode.SYSTEM -> systemDark
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
 
-    val body: @Composable () -> Unit = {
+    XachAndGoTheme(darkTheme = isDarkTheme) {
         DroidTuneAppContent(
             vm = vm,
             state = state,
             notificationPermissionChecker = notificationPermissionChecker,
             onToggleNotificationPairing = onToggleNotificationPairing
         )
-    }
-
-    if (state.themeMode == ThemeMode.SYSTEM) {
-        body()
-    } else {
-        XachAndGoTheme(darkTheme = state.themeMode == ThemeMode.DARK) {
-            body()
-        }
     }
 }
 
@@ -193,9 +194,9 @@ private fun DroidTuneAppContent(
     var currentTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
     var showBugDialog by remember { mutableStateOf(false) }
     var localFeedback by remember { mutableStateOf<String?>(null) }
-    var selectedNotifPkgs by rememberSaveable { mutableStateOf(setOf("com.zing.zalo", "com.facebook.orca")) }
-    var customNotifInput by rememberSaveable { mutableStateOf("") }
-    var includeArtInOneTap by rememberSaveable { mutableStateOf(false) }
+    val selectedNotifPkgs = state.selectedNotifPackages
+    val customNotifInput = state.customNotifInput
+    val includeArtInOneTap = state.includeArtInOneTap
 
     val startNotifPairingAction = {
         if (onToggleNotificationPairing != null) {
@@ -205,9 +206,7 @@ private fun DroidTuneAppContent(
                 ctx,
                 WirelessPairingNotificationService.startIntent(ctx, state.language)
             )
-            runCatching {
-                ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
-            }
+            openDeveloperSettingsSafely(ctx)
         }
         vm.notifyNotificationPairingStarted()
     }
@@ -227,7 +226,11 @@ private fun DroidTuneAppContent(
             if (onToggleNotificationPairing != null) {
                 onToggleNotificationPairing(ctx, false, state.language)
             } else {
-                ctx.startService(WirelessPairingNotificationService.stopIntent(ctx))
+                runCatching {
+                    ctx.startService(WirelessPairingNotificationService.stopIntent(ctx))
+                }.onFailure {
+                    vn.droidtune.adb.adb.WirelessPairingBridge.setNotificationRunning(false)
+                }
             }
         } else if (!notificationPermissionChecker(ctx) &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
@@ -336,6 +339,15 @@ private fun DroidTuneAppContent(
                             containerColor = pillBg,
                             contentColor = Color.White,
                             dotColor = pillDot,
+                            onClick = if (!state.isAdbConnected && !state.isBusy) {
+                                {
+                                    if (state.hasPairedPreviously || state.discoveredConnectPort != null) {
+                                        vm.connectWirelessAdb()
+                                    } else {
+                                        currentTab = MainTab.HOME
+                                    }
+                                }
+                            } else null,
                             modifier = Modifier.testTag("adb_status_pill")
                         )
                     }
@@ -451,30 +463,40 @@ private fun DroidTuneAppContent(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     // Compact non-blocking status slot (progress OR compact 2-line error OR 1-line update)
-                    state.operationProgress?.let { opProgress ->
-                        OperationProgressBanner(progress = opProgress)
+                    AnimatedVisibility(
+                        visible = state.operationProgress != null,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically()
+                    ) {
+                        state.operationProgress?.let { opProgress ->
+                            OperationProgressBanner(progress = opProgress)
+                        }
                     }
 
-                    state.activeError?.let { errorInfo ->
-                        ErrorAlertBanner(
-                            error = errorInfo,
-                            strings = strings,
-                            onReportGithub = { showBugDialog = true },
-                            onDismiss = { vm.clearError() },
-                            onQuickFix = { action ->
-                                when (action) {
-                                    ErrorSuggestedAction.OPEN_DEV_OPTIONS -> runCatching {
-                                        ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+                    AnimatedVisibility(
+                        visible = state.activeError != null,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically()
+                    ) {
+                        state.activeError?.let { errorInfo ->
+                            ErrorAlertBanner(
+                                error = errorInfo,
+                                strings = strings,
+                                onReportGithub = { showBugDialog = true },
+                                onDismiss = { vm.clearError() },
+                                onQuickFix = { action ->
+                                    when (action) {
+                                        ErrorSuggestedAction.OPEN_DEV_OPTIONS -> openDeveloperSettingsSafely(ctx)
+                                        ErrorSuggestedAction.OPEN_PAIRING -> {
+                                            currentTab = MainTab.HOME
+                                            vm.clearError()
+                                        }
+                                        ErrorSuggestedAction.RELOAD_DRIVER -> vm.loadDriver()
+                                        ErrorSuggestedAction.NONE -> Unit
                                     }
-                                    ErrorSuggestedAction.OPEN_PAIRING -> {
-                                        currentTab = MainTab.HOME
-                                        vm.clearError()
-                                    }
-                                    ErrorSuggestedAction.RELOAD_DRIVER -> vm.loadDriver()
-                                    ErrorSuggestedAction.NONE -> Unit
                                 }
-                            }
-                        )
+                            )
+                        }
                     }
 
                     if (state.operationProgress == null && state.activeError == null) {
@@ -498,7 +520,9 @@ private fun DroidTuneAppContent(
                                         localFeedback = strings.updateInstallPermissionNeeded
                                     }
                                 },
-                                onDismiss = { vm.dismissUpdateBanner() }
+                                onDismiss = { vm.dismissUpdateBanner() },
+                                onOpenBrowser = { openUrlInBrowser(ctx, it) },
+                                onOpenAppInfo = { openAppDetailsSettings(ctx) }
                             )
                         }
                     }
@@ -525,17 +549,11 @@ private fun DroidTuneAppContent(
                                 strings = strings,
                                 vm = vm,
                                 selectedNotifPackages = selectedNotifPkgs,
-                                onToggleNotifPackage = { pkg ->
-                                    selectedNotifPkgs = if (pkg in selectedNotifPkgs) {
-                                        selectedNotifPkgs - pkg
-                                    } else {
-                                        selectedNotifPkgs + pkg
-                                    }
-                                },
+                                onToggleNotifPackage = { pkg -> vm.toggleNotifPackage(pkg) },
                                 customNotifInput = customNotifInput,
-                                onCustomNotifInputChange = { customNotifInput = it },
+                                onCustomNotifInputChange = { vm.setCustomNotifInput(it) },
                                 includeArtInOneTap = includeArtInOneTap,
-                                onToggleIncludeArt = { includeArtInOneTap = !includeArtInOneTap }
+                                onToggleIncludeArt = { vm.toggleIncludeArtInOneTap() }
                             )
                             MainTab.APPS -> AppsScreen(
                                 state = state,
@@ -561,7 +579,8 @@ private fun DroidTuneAppContent(
                                     if (!installDownloadedApk(ctx, apk)) {
                                         localFeedback = strings.updateInstallPermissionNeeded
                                     }
-                                }
+                                },
+                                onOpenAppInfo = { openAppDetailsSettings(ctx) }
                             )
                         }
                     }
@@ -618,6 +637,32 @@ private fun shareDiagnosticReport(context: Context, report: String) {
             }
         }
         context.startActivity(Intent.createChooser(intent, "Xach & Go"))
+    }
+}
+
+internal fun openDeveloperSettingsSafely(context: Context) {
+    runCatching {
+        context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+    }.onFailure {
+        runCatching {
+            context.startActivity(Intent(Settings.ACTION_SETTINGS))
+        }
+    }
+}
+
+private fun openAppDetailsSettings(context: Context) {
+    runCatching {
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:${context.packageName}")
+        ).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+    }.onFailure {
+        runCatching {
+            context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
     }
 }
 

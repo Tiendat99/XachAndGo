@@ -117,6 +117,7 @@ object DeviceInspector {
         if (id.contains("vivo") || id.contains("iqoo")) {
             if (vivoCountry == "no") return RomRegion.CN
             if (vivoCountry == "yes") return RomRegion.GLOBAL
+            if (localeRegion == "CN") return RomRegion.CN
         }
 
         if (id.contains("samsung")) {
@@ -149,7 +150,7 @@ object DeviceInspector {
 
         if (id.contains("zte") || id.contains("nubia") || id.contains("redmagic")) {
             val nubiaRom = propReader("ro.build.nubia.rom.code").uppercase()
-            if (localeRegion == "CN" || nubiaRom.contains("CN") || nubiaRom.isNotBlank()) {
+            if (localeRegion == "CN" || nubiaRom.contains("CN")) {
                 return RomRegion.CN
             }
             return RomRegion.GLOBAL

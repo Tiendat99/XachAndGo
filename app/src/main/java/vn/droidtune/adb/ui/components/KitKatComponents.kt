@@ -392,13 +392,10 @@ fun StatusPill(
     containerColor: Color,
     contentColor: Color,
     modifier: Modifier = Modifier,
-    dotColor: Color? = null
+    dotColor: Color? = null,
+    onClick: (() -> Unit)? = null
 ) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(999.dp),
-        color = containerColor
-    ) {
+    val content: @Composable () -> Unit = {
         Row(
             modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -419,6 +416,56 @@ fun StatusPill(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+        }
+    }
+    if (onClick != null) {
+        Surface(
+            modifier = modifier,
+            onClick = onClick,
+            shape = RoundedCornerShape(999.dp),
+            color = containerColor,
+            content = content
+        )
+    } else {
+        Surface(
+            modifier = modifier,
+            shape = RoundedCornerShape(999.dp),
+            color = containerColor,
+            content = content
+        )
+    }
+}
+
+@Composable
+fun SelectableTweakButton(
+    text: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalKitKatColors.current
+    if (selected) {
+        Button(
+            enabled = enabled,
+            onClick = onClick,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = ext.successContent,
+                contentColor = Color.White
+            ),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            modifier = modifier
+        ) {
+            Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    } else {
+        OutlinedButton(
+            enabled = enabled,
+            onClick = onClick,
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            modifier = modifier
+        ) {
+            Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -688,6 +735,8 @@ fun AppUpdateBanner(
     onDownload: (vn.droidtune.adb.core.AppReleaseInfo) -> Unit,
     onInstall: (java.io.File) -> Unit,
     onDismiss: () -> Unit,
+    onOpenBrowser: (String) -> Unit = {},
+    onOpenAppInfo: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val ext = LocalKitKatColors.current
@@ -768,39 +817,73 @@ fun AppUpdateBanner(
             }
         }
         is UpdateUiState.ReadyToInstall -> {
+            val mismatch = !updateState.signatureMatchesInstalled
             Surface(
                 modifier = modifier
                     .fillMaxWidth()
                     .testTag("update_banner"),
                 shape = MaterialTheme.shapes.medium,
-                color = ext.successContainer,
-                border = BorderStroke(1.dp, ext.successContent)
+                color = if (mismatch) ext.errorContainer else ext.successContainer,
+                border = BorderStroke(1.dp, if (mismatch) ext.errorContent else ext.successContent)
             ) {
                 Column(
                     modifier = Modifier.padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    val accent = if (mismatch) ext.errorContent else ext.successContent
                     Text(
-                        text = strings.updateReadyInstall,
+                        text = if (mismatch) strings.updateSignatureConflictTitle else strings.updateReadyInstall,
                         style = MaterialTheme.typography.titleSmall,
-                        color = ext.successContent
+                        color = accent
                     )
-                    if (updateState.sha256Verified) {
+                    if (mismatch) {
+                        Text(
+                            text = strings.updateSignatureConflictDesc,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = accent
+                        )
+                        strings.updateCertPairLabel(
+                            updateState.installedCertSha256,
+                            updateState.downloadedCertSha256
+                        )?.let { pairLabel ->
+                            Text(
+                                text = pairLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = accent
+                            )
+                        }
+                    } else if (updateState.sha256Verified) {
                         Text(
                             text = strings.updateShaVerifiedBadge,
                             style = MaterialTheme.typography.bodySmall,
-                            color = ext.successContent
+                            color = accent
                         )
                     }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Button(
-                            onClick = { onInstall(updateState.apkFile) },
-                            modifier = Modifier.testTag("btn_update_install")
-                        ) {
-                            Text(strings.updateReadyInstall)
+                        if (mismatch) {
+                            val releaseUrl = updateState.release.htmlUrl.ifBlank { updateState.release.apkDownloadUrl }
+                            Button(
+                                onClick = { onOpenBrowser(releaseUrl) },
+                                modifier = Modifier.testTag("btn_update_open_release")
+                            ) {
+                                Text(strings.updateOpenBrowser)
+                            }
+                            OutlinedButton(
+                                onClick = onOpenAppInfo,
+                                modifier = Modifier.testTag("btn_update_app_info")
+                            ) {
+                                Text(strings.updateOpenAppInfo)
+                            }
+                        } else {
+                            Button(
+                                onClick = { onInstall(updateState.apkFile) },
+                                modifier = Modifier.testTag("btn_update_install")
+                            ) {
+                                Text(strings.updateReadyInstall)
+                            }
                         }
                         TextButton(onClick = onDismiss) {
                             Text(strings.updateDismiss)

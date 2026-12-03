@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -70,10 +71,10 @@ fun SettingsRestoreScreen(
     onCopyLogs: () -> Unit,
     onShareLogs: () -> Unit,
     onOpenBrowser: (String) -> Unit,
-    onInstallApk: (File) -> Unit
+    onInstallApk: (File) -> Unit,
+    onOpenAppInfo: () -> Unit = {}
 ) {
     val ext = LocalKitKatColors.current
-    var driverUrl by remember(state.driverBaseUrl) { mutableStateOf(state.driverBaseUrl) }
     var showAdvancedDiagnostics by rememberSaveable { mutableStateOf(false) }
 
     LazyColumn(
@@ -139,7 +140,7 @@ fun SettingsRestoreScreen(
                                 style = MaterialTheme.typography.titleSmall
                             )
                             Text(
-                                text = strings.rollbackOldValue(snap.previousValue),
+                                text = strings.formatSnapshotPreviousValue(snap),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -182,29 +183,35 @@ fun SettingsRestoreScreen(
                     }
                 }
                 HorizontalDivider(color = ext.cardBorder)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(strings.labelThemeSetting, style = MaterialTheme.typography.titleSmall)
-                    OutlinedButton(
-                        onClick = { vm.toggleThemeMode(currentlyDark = ext.isDark) },
-                        modifier = Modifier.testTag("btn_theme_toggle")
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
-                            imageVector = if (ext.isDark) KitKatIcons.SunLight else KitKatIcons.MoonDark,
+                            imageVector = if (ext.isDark) KitKatIcons.MoonDark else KitKatIcons.SunLight,
                             contentDescription = strings.toggleThemeDesc,
                             modifier = Modifier.size(16.dp)
                         )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            when (state.themeMode) {
+                        Text(strings.labelThemeSetting, style = MaterialTheme.typography.titleSmall)
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        ThemeMode.entries.forEach { mode ->
+                            val label = when (mode) {
                                 ThemeMode.SYSTEM -> strings.themeSystemLabel
                                 ThemeMode.LIGHT -> strings.themeLightLabel
                                 ThemeMode.DARK -> strings.themeDarkLabel
                             }
-                        )
+                            FilterChip(
+                                selected = state.themeMode == mode,
+                                onClick = { vm.setThemeMode(mode) },
+                                label = { Text(label) },
+                                modifier = Modifier.testTag("theme_chip_${mode.name}")
+                            )
+                        }
                     }
                 }
             }
@@ -317,7 +324,17 @@ fun SettingsRestoreScreen(
                             color = ext.holoCyan
                         )
                     }
-                    is UpdateUiState.ReadyToInstall -> Text(strings.updateReadyInstall, style = MaterialTheme.typography.bodySmall, color = ext.successContent)
+                    is UpdateUiState.ReadyToInstall -> {
+                        if (!upd.signatureMatchesInstalled) {
+                            Text(strings.updateSignatureConflictTitle, style = MaterialTheme.typography.titleSmall, color = ext.errorContent)
+                            Text(strings.updateSignatureConflictDesc, style = MaterialTheme.typography.bodySmall, color = ext.errorContent)
+                            strings.updateCertPairLabel(upd.installedCertSha256, upd.downloadedCertSha256)?.let { pairLabel ->
+                                Text(pairLabel, style = MaterialTheme.typography.labelSmall, color = ext.errorContent)
+                            }
+                        } else {
+                            Text(strings.updateReadyInstall, style = MaterialTheme.typography.bodySmall, color = ext.successContent)
+                        }
+                    }
                     UpdateUiState.Idle -> Unit
                 }
                 FlowRow(
@@ -345,8 +362,18 @@ fun SettingsRestoreScreen(
                             }
                         }
                         is UpdateUiState.ReadyToInstall -> {
-                            Button(onClick = { onInstallApk(upd.apkFile) }) {
-                                Text(strings.updateReadyInstall)
+                            if (!upd.signatureMatchesInstalled) {
+                                val releaseUrl = upd.release.htmlUrl.ifBlank { upd.release.apkDownloadUrl }
+                                Button(onClick = { onOpenBrowser(releaseUrl) }) {
+                                    Text(strings.updateOpenBrowser)
+                                }
+                                OutlinedButton(onClick = onOpenAppInfo) {
+                                    Text(strings.updateOpenAppInfo)
+                                }
+                            } else {
+                                Button(onClick = { onInstallApk(upd.apkFile) }) {
+                                    Text(strings.updateReadyInstall)
+                                }
                             }
                         }
                         else -> Unit
@@ -383,11 +410,8 @@ fun SettingsRestoreScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         HorizontalDivider(color = ext.cardBorder)
                         OutlinedTextField(
-                            value = driverUrl,
-                            onValueChange = {
-                                driverUrl = it
-                                vm.updateDriverBaseUrl(it)
-                            },
+                            value = state.driverBaseUrl,
+                            onValueChange = { vm.updateDriverBaseUrl(it) },
                             label = { Text(strings.labelDriverSourceUrl) },
                             singleLine = true,
                             modifier = Modifier
@@ -395,7 +419,8 @@ fun SettingsRestoreScreen(
                                 .testTag("driver_url_input")
                         )
                         OutlinedButton(
-                            onClick = { vm.loadDriver(driverUrl) },
+                            onClick = { vm.loadDriver(state.driverBaseUrl) },
+                            enabled = !state.isBusy,
                             modifier = Modifier.testTag("btn_reload_driver")
                         ) {
                             Text(strings.btnReloadDriver)

@@ -136,4 +136,44 @@ class DeviceInspectorTest {
         assertEquals(34, fallbackSdk.firstApiLevel)
         assertTrue(fallbackSdk.isYear2020OrNewer)
     }
+
+    @Test
+    fun `detectRegion does not misclassify Global Nubia-RedMagic ROMs as CN and supports vivo-OEM fallbacks`() {
+        assertEquals(
+            RomRegion.GLOBAL,
+            DeviceInspector.detectRegion("nubia", "REDMAGIC") {
+                if (it == "ro.build.nubia.rom.code") "GLOBAL_EEA" else ""
+            }
+        )
+        assertEquals(
+            RomRegion.CN,
+            DeviceInspector.detectRegion("nubia", "REDMAGIC") {
+                if (it == "ro.build.nubia.rom.code") "CN_V5" else ""
+            }
+        )
+        assertEquals(
+            RomRegion.CN,
+            DeviceInspector.detectRegion("vivo", "iQOO") {
+                if (it == "ro.product.locale.region") "CN" else ""
+            }
+        )
+        assertEquals(
+            RomRegion.CN,
+            DeviceInspector.detectRegion("Xiaomi", "Redmi") {
+                if (it == "ro.boot.hwc") "CN" else ""
+            }
+        )
+        assertEquals(
+            RomRegion.CN,
+            DeviceInspector.detectRegion("OPPO", "OnePlus") {
+                if (it == "persist.sys.oplus.region") "CN" else ""
+            }
+        )
+        assertEquals(
+            RomRegion.CN,
+            DeviceInspector.detectRegion("HONOR", "HONOR") {
+                if (it == "msc.config.country") "CN" else ""
+            }
+        )
+    }
 }

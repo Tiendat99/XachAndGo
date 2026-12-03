@@ -119,11 +119,11 @@ All 15 driver profiles live in [`drivers/manifest.json`](drivers/manifest.json) 
    - Reads live package status (`pm list packages`, `-e`, `-d`, `-3`) to show **Enabled / Disabled / Not installed / Frozen** accurately.
 4. **System & Display Tweaks, OEM Driver Tweaks & Banking Mode**
    - **Private DNS**: 1-tap AdGuard DNS (`dns.adguard-dns.com`) or Cloudflare Security (`security.cloudflare-dns.com`) with zero local VPN battery overhead.
-   - **Display & Motion**: **Animation Scale `0.5x`**, **Refresh Rate** (`60/90/120Hz` via `min_refresh_rate` / `peak_refresh_rate`), **Disable GPU Window Blurs** (`disable_window_blurs`), and **Display DPI** (`wm density` validated within `120..640`).
+   - **Display & Motion**: **Animation Scale `0.5x`**, **Refresh Rate** (`60/90/120/144Hz` via `min_refresh_rate` / `peak_refresh_rate`), **Disable GPU Window Blurs** (`disable_window_blurs`), and **Display DPI** (`wm density` validated within `120..640`).
    - **Performance, Battery & Network**: **Trim App Caches** (`pm trim-caches`), **Fast Doze** (`device_config put device_idle`), **Fixed Performance Mode** (Android 11+ / SDK 30+), **Virtual RAM / RAM Plus Off** (`ram_expand_size`), **Captive Portal** mode, **ART Optimization** (`cmd package bg-dexopt-job`), and **OEM-specific `tweaks[]`** from the matched driver JSON.
-   - **Force Locale `vi-VN` & Banking Mode**: Writes `settings put system system_locales vi-VN` (enabled only when `driver.supportsLocaleForce == true`), and toggles `adb_enabled=0` + `development_settings_enabled=0` before cleanly closing the local ADB session for Banking / VNeID apps.
+   - **Force Locale `vi-VN` & Banking Mode**: Writes `settings put system system_locales vi-VN` (enabled only when `driver.supportsLocaleForce == true`), and toggles `development_settings_enabled=0` then `adb_enabled=0` before cleanly closing the local ADB session for Banking / VNeID apps.
 5. **1-Tap Snapshot Rollback & Settings**
-   - Persists snapshots across 10 reversible types (`package_disable`, `package_suspend`, `setting_global`, `setting_system`, `tweak_settings`, `setting_refresh_rate`, `wm_density`, `power_fixed_perf`, `app_standby`, `device_config_doze`) with 1-tap **Restore All**, EN/VI language switch, Light/Dark/System theme toggle, GitHub release update check (`GitHubUpdateChecker`), and diagnostic report / GitHub issue export (`DiagnosticReportBuilder`).
+   - Persists snapshots across 11 reversible types (`package_disable`, `package_uninstall_user0`, `package_suspend`, `setting_global`, `setting_system`, `tweak_settings`, `setting_refresh_rate`, `wm_density`, `power_fixed_perf`, `app_standby`, `device_config_doze`) with 1-tap **Restore All**, EN/VI language switch, Light/Dark/System theme toggle, GitHub release update check with SHA-256 + signing certificate verification (`GitHubUpdateChecker`), and diagnostic report / GitHub issue export (`DiagnosticReportBuilder`).
 
 ---
 
@@ -131,6 +131,8 @@ All 15 driver profiles live in [`drivers/manifest.json`](drivers/manifest.json) 
 
 1. Download the ready-to-install APK directly using the **[Download Latest APK](https://github.com/Tiendat99/XachAndGo/releases/latest/download/XachAndGo.apk)** button above (or pick a version + SHA-256 checksum from [GitHub Releases](https://github.com/Tiendat99/XachAndGo/releases/latest)).
 2. Install the APK on an Android 10+ device launched in 2020 or newer (`first_api_level >= 29`).
+   > [!NOTE]
+   > **Upgrading from v1.4.0 or earlier:** GitHub releases prior to `v1.5.0` were signed with ephemeral CI debug keys. If Android reports a package signature conflict when updating to `v1.5.0`, restore any tweaks you want to revert, uninstall the older build once, and install `v1.5.0`. All `v1.5.0+` releases share a consistent release signature for seamless in-app updates.
 3. On the **Home** (`Tổng quan`) tab:
    - Verify your detected device info, health telemetry (battery, storage, RAM, DNS), and loaded OEM driver.
    - Tap **Open Developer Options** (`Mở Tùy chọn nhà phát triển`) -> enable **Wireless Debugging** (*Gỡ lỗi không dây*).
@@ -184,7 +186,7 @@ chmod +x gradlew
   ```bash
   python3 scripts/validate_drivers.py --sync
   ```
-- **Release Signing**: Copy [`keystore.properties.example`](keystore.properties.example) to `keystore.properties` (gitignored) locally, or configure GitHub Secrets (`DROIDTUNE_KEYSTORE_BASE64`, `DROIDTUNE_KEYSTORE_PASSWORD`, `DROIDTUNE_KEY_ALIAS`, `DROIDTUNE_KEY_PASSWORD`) for `.github/workflows/release-apk.yml` when pushing a `v*` tag.
+- **Release Signing**: Copy [`keystore.properties.example`](keystore.properties.example) to `keystore.properties` (gitignored) locally, and configure all 4 GitHub Secrets (`DROIDTUNE_KEYSTORE_BASE64`, `DROIDTUNE_KEYSTORE_PASSWORD`, `DROIDTUNE_KEY_ALIAS`, `DROIDTUNE_KEY_PASSWORD`) matching the same keystore. `.github/workflows/release-apk.yml` requires these secrets fail-closed on `v*` tag pushes and verifies the release signature with `apksigner` so all releases share one permanent signing certificate.
 
 ---
 

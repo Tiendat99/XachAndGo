@@ -51,7 +51,14 @@ import vn.droidtune.adb.ui.TweakCategoryFilter
 import vn.droidtune.adb.ui.components.FeatureStatusBadge
 import vn.droidtune.adb.ui.components.KitKatCard
 import vn.droidtune.adb.ui.components.KitKatSectionHeader
+import vn.droidtune.adb.ui.components.SelectableTweakButton
 import vn.droidtune.adb.ui.theme.LocalKitKatColors
+
+private val BUILTIN_COVERED_TWEAK_IDS = setOf(
+    "disable_window_blurs",
+    "captive_portal_off",
+    "ram_plus_off"
+)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -86,19 +93,40 @@ fun TweaksScreen(
     }
 
     val filteredDriverTweaks = remember(state.applicableTweaks, selectedCategory, q, state.language) {
-        state.applicableTweaks.filter { tweak ->
-            val mappedCat = when (tweak.category.lowercase()) {
-                "battery" -> TweakCategoryFilter.BATTERY_BACKGROUND
-                "performance", "display" -> TweakCategoryFilter.DISPLAY_SMOOTH
-                "privacy" -> TweakCategoryFilter.PRIVACY_NETWORK
-                else -> TweakCategoryFilter.BATTERY_BACKGROUND
+        state.applicableTweaks
+            .filter { it.id !in BUILTIN_COVERED_TWEAK_IDS }
+            .filter { tweak ->
+                val mappedCat = when (tweak.category.lowercase()) {
+                    "battery" -> TweakCategoryFilter.BATTERY_BACKGROUND
+                    "performance", "display" -> TweakCategoryFilter.DISPLAY_SMOOTH
+                    "privacy" -> TweakCategoryFilter.PRIVACY_NETWORK
+                    else -> TweakCategoryFilter.BATTERY_BACKGROUND
+                }
+                val catOk = selectedCategory == TweakCategoryFilter.ALL || selectedCategory == mappedCat
+                val title = if (state.language == AppLanguage.VI) tweak.titleVi else tweak.titleEn
+                val desc = if (state.language == AppLanguage.VI) tweak.descVi else tweak.descEn
+                catOk && (q.isEmpty() || title.lowercase().contains(q) || desc.lowercase().contains(q) || tweak.id.lowercase().contains(q))
             }
-            val catOk = selectedCategory == TweakCategoryFilter.ALL || selectedCategory == mappedCat
-            val title = if (state.language == AppLanguage.VI) tweak.titleVi else tweak.titleEn
-            val desc = if (state.language == AppLanguage.VI) tweak.descVi else tweak.descEn
-            catOk && (q.isEmpty() || title.lowercase().contains(q) || desc.lowercase().contains(q) || tweak.id.lowercase().contains(q))
-        }
     }
+
+    val showDnsCard = matches(TweakCategoryFilter.PRIVACY_NETWORK, strings.featDnsTitle, strings.featDnsDesc, "dns", "adguard", "cloudflare", "quad9", "quảng cáo")
+    val showAnimCard = matches(TweakCategoryFilter.DISPLAY_SMOOTH, strings.featAnimTitle, strings.featAnimDesc, "0.5x", "animation", "hiệu ứng", "mượt")
+    val showRefreshCard = matches(TweakCategoryFilter.DISPLAY_SMOOTH, strings.featRefreshTitle, strings.featRefreshDesc, "hz", "144hz", "120hz", "90hz", "60hz", "tần số quét", "refresh")
+    val showBlurCard = state.device.sdkInt >= 31 && matches(TweakCategoryFilter.DISPLAY_SMOOTH, strings.featBlurTitle, strings.featBlurDesc, "blur", "mờ", "gpu")
+    val showDensityCard = matches(TweakCategoryFilter.DISPLAY_SMOOTH, strings.featDensityTitle, strings.featDensityDesc, "dpi", "density", "chữ")
+    val showTrimCard = matches(TweakCategoryFilter.BATTERY_BACKGROUND, strings.featTrimCacheTitle, strings.featTrimCacheDesc, "cache", "bộ nhớ đệm", "dọn")
+    val showDozeCard = state.device.sdkInt >= 30 && matches(TweakCategoryFilter.BATTERY_BACKGROUND, strings.featDozeTitle, strings.featDozeDesc, "doze", "pin", "ngủ sâu")
+    val showRamPlusCard = matches(TweakCategoryFilter.BATTERY_BACKGROUND, strings.featRamPlusTitle, strings.featRamPlusDesc, "ram", "ảo", "swap")
+    val showFixedPerfCard = state.device.sdkInt >= 30 && matches(TweakCategoryFilter.DISPLAY_SMOOTH, strings.featFixedPerfTitle, strings.featFixedPerfDesc, "game", "hiệu năng", "cpu", "performance")
+    val showArtCard = matches(TweakCategoryFilter.DISPLAY_SMOOTH, strings.featArtTitle, strings.featArtDesc, "art", "biên dịch", "mượt")
+    val showCaptiveCard = matches(TweakCategoryFilter.PRIVACY_NETWORK, strings.featCaptiveTitle, strings.featCaptiveDesc, "wifi", "captive", "cổng")
+    val showNotifCard = showNotifFeature && matches(TweakCategoryFilter.NOTIFICATIONS, strings.featNotifTitle, strings.featNotifDesc, "zalo", "messenger", "gms", "thông báo", "notification")
+    val showLocaleCard = showLocaleFeature && matches(TweakCategoryFilter.CN_BANKING, strings.featLocaleTitle, strings.featLocaleDesc, "tiếng việt", "locale", "vi-vn")
+    val showBankingCard = matches(TweakCategoryFilter.CN_BANKING, strings.featBankingTitle, strings.featBankingDesc, "ngân hàng", "vneid", "adb", "bank")
+    val hasAnyVisibleCard = showNotifCard || showDnsCard || showAnimCard || showRefreshCard ||
+        showBlurCard || showDensityCard || showTrimCard || showDozeCard || showRamPlusCard ||
+        showFixedPerfCard || showArtCard || showCaptiveCard || showLocaleCard || showBankingCard ||
+        filteredDriverTweaks.isNotEmpty()
 
     val popularMessaging = remember(state.installedPackages) {
         PopularAppsCatalog.messagingAppsOnDevice(state.installedPackages)
@@ -114,6 +142,17 @@ fun TweaksScreen(
             value = searchQuery,
             onValueChange = { searchQuery = it },
             label = { Text(strings.tweaksSearchHint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            trailingIcon = if (searchQuery.isNotEmpty()) {
+                {
+                    TextButton(
+                        onClick = { searchQuery = "" },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.testTag("btn_clear_tweaks_search")
+                    ) {
+                        Text("✕")
+                    }
+                }
+            } else null,
             singleLine = true,
             modifier = Modifier
                 .fillMaxWidth()
@@ -151,8 +190,20 @@ fun TweaksScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(bottom = 20.dp)
         ) {
+            if (!hasAnyVisibleCard) {
+                item {
+                    KitKatCard(modifier = Modifier.testTag("tweaks_empty_state")) {
+                        Text(
+                            text = strings.tweaksEmptyFilter,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
             // 1. Notifications (only when supported on this ROM)
-            if (showNotifFeature && matches(TweakCategoryFilter.NOTIFICATIONS, strings.featNotifTitle, strings.featNotifDesc, "zalo", "messenger", "gms", "thông báo", "notification")) {
+            if (showNotifCard) {
                 item {
                     val status = state.featureStatuses[FeatureId.NOTIFICATIONS] ?: FeatureStatus()
                     TweakCard(
@@ -219,6 +270,14 @@ fun TweaksScreen(
                                     onClick = {
                                         runCatching {
                                             ctx.startActivity(Intent().setComponent(ComponentName.unflattenFromString(comp)))
+                                        }.onFailure {
+                                            runCatching {
+                                                ctx.startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                                            }.onFailure {
+                                                runCatching {
+                                                    ctx.startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))
+                                                }
+                                            }
                                         }
                                     }
                                 ) {
@@ -231,9 +290,10 @@ fun TweaksScreen(
             }
 
             // 2. Private DNS
-            if (matches(TweakCategoryFilter.PRIVACY_NETWORK, strings.featDnsTitle, strings.featDnsDesc, "dns", "adguard", "cloudflare", "quad9", "quảng cáo")) {
+            if (showDnsCard) {
                 item {
                     val status = state.featureStatuses[FeatureId.PRIVATE_DNS] ?: FeatureStatus()
+                    val activeHost = state.activeDnsHost.lowercase()
                     TweakCard(
                         title = strings.featDnsTitle,
                         description = strings.featDnsDesc,
@@ -244,27 +304,27 @@ fun TweaksScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Button(
+                            SelectableTweakButton(
+                                text = strings.btnDnsAdguard,
+                                selected = activeHost == "dns.adguard-dns.com",
                                 enabled = canApplyGeneral,
                                 onClick = { vm.applyPrivateDns("dns.adguard-dns.com") },
                                 modifier = Modifier.testTag("btn_dns_adguard")
-                            ) {
-                                Text(strings.btnDnsAdguard)
-                            }
-                            OutlinedButton(
+                            )
+                            SelectableTweakButton(
+                                text = strings.btnDnsCloudflare,
+                                selected = activeHost == "security.cloudflare-dns.com",
                                 enabled = canApplyGeneral,
                                 onClick = { vm.applyPrivateDns("security.cloudflare-dns.com") },
                                 modifier = Modifier.testTag("btn_dns_cloudflare")
-                            ) {
-                                Text(strings.btnDnsCloudflare)
-                            }
-                            OutlinedButton(
+                            )
+                            SelectableTweakButton(
+                                text = strings.btnDnsQuad9,
+                                selected = activeHost == "dns.quad9.net",
                                 enabled = canApplyGeneral,
                                 onClick = { vm.applyPrivateDns("dns.quad9.net") },
                                 modifier = Modifier.testTag("btn_dns_quad9")
-                            ) {
-                                Text(strings.btnDnsQuad9)
-                            }
+                            )
                             TextButton(
                                 enabled = canApplyGeneral,
                                 onClick = { vm.applyPrivateDns("") },
@@ -300,9 +360,10 @@ fun TweaksScreen(
             }
 
             // 3. Animation Scale
-            if (matches(TweakCategoryFilter.DISPLAY_SMOOTH, strings.featAnimTitle, strings.featAnimDesc, "0.5x", "animation", "hiệu ứng", "mượt")) {
+            if (showAnimCard) {
                 item {
                     val status = state.featureStatuses[FeatureId.ANIMATION_SCALE] ?: FeatureStatus()
+                    val scaleVal = state.activeAnimationScale.toDoubleOrNull()
                     TweakCard(
                         title = strings.featAnimTitle,
                         description = strings.featAnimDesc,
@@ -313,20 +374,20 @@ fun TweaksScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Button(
+                            SelectableTweakButton(
+                                text = strings.btnAnimFast,
+                                selected = status.phase == ApplyPhase.APPLIED && scaleVal == 0.5,
                                 enabled = canApplyGeneral,
                                 onClick = { vm.applyAnimationScale("0.5") },
                                 modifier = Modifier.testTag("btn_anim_scale")
-                            ) {
-                                Text(strings.btnAnimFast)
-                            }
-                            OutlinedButton(
+                            )
+                            SelectableTweakButton(
+                                text = strings.featAnimInstant,
+                                selected = status.phase == ApplyPhase.APPLIED && scaleVal == 0.0,
                                 enabled = canApplyGeneral,
                                 onClick = { vm.applyAnimationScale("0.0") },
                                 modifier = Modifier.testTag("btn_anim_instant")
-                            ) {
-                                Text(strings.featAnimInstant)
-                            }
+                            )
                             TextButton(
                                 enabled = canApplyGeneral,
                                 onClick = { vm.applyAnimationScale("1.0") },
@@ -340,9 +401,10 @@ fun TweaksScreen(
             }
 
             // 4. Display Refresh Rate
-            if (matches(TweakCategoryFilter.DISPLAY_SMOOTH, strings.featRefreshTitle, strings.featRefreshDesc, "hz", "120hz", "90hz", "60hz", "tần số quét", "refresh")) {
+            if (showRefreshCard) {
                 item {
                     val status = state.featureStatuses[FeatureId.REFRESH_RATE] ?: FeatureStatus()
+                    val activeHz = state.activeRefreshRateLabel.lowercase()
                     TweakCard(
                         title = strings.featRefreshTitle,
                         description = strings.featRefreshDesc,
@@ -353,27 +415,34 @@ fun TweaksScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Button(
+                            SelectableTweakButton(
+                                text = strings.btnRefresh144,
+                                selected = activeHz.startsWith("144"),
+                                enabled = canApplyGeneral,
+                                onClick = { vm.applyRefreshRate("144.0", "144.0") },
+                                modifier = Modifier.testTag("btn_hz_144")
+                            )
+                            SelectableTweakButton(
+                                text = strings.btnRefresh120,
+                                selected = activeHz.startsWith("120"),
                                 enabled = canApplyGeneral,
                                 onClick = { vm.applyRefreshRate("120.0", "120.0") },
                                 modifier = Modifier.testTag("btn_hz_120")
-                            ) {
-                                Text(strings.btnRefresh120)
-                            }
-                            OutlinedButton(
+                            )
+                            SelectableTweakButton(
+                                text = strings.btnRefresh90,
+                                selected = activeHz.startsWith("90"),
                                 enabled = canApplyGeneral,
                                 onClick = { vm.applyRefreshRate("90.0", "90.0") },
                                 modifier = Modifier.testTag("btn_hz_90")
-                            ) {
-                                Text(strings.btnRefresh90)
-                            }
-                            OutlinedButton(
+                            )
+                            SelectableTweakButton(
+                                text = strings.btnRefresh60,
+                                selected = activeHz.startsWith("60"),
                                 enabled = canApplyGeneral,
                                 onClick = { vm.applyRefreshRate("60.0", "60.0") },
                                 modifier = Modifier.testTag("btn_hz_60")
-                            ) {
-                                Text(strings.btnRefresh60)
-                            }
+                            )
                             TextButton(
                                 enabled = canApplyGeneral,
                                 onClick = { vm.applyRefreshRate("default", "default") },
@@ -387,7 +456,7 @@ fun TweaksScreen(
             }
 
             // 5. Window Blurs (Android 12+)
-            if (state.device.sdkInt >= 31 && matches(TweakCategoryFilter.DISPLAY_SMOOTH, strings.featBlurTitle, strings.featBlurDesc, "blur", "mờ", "gpu")) {
+            if (showBlurCard) {
                 item {
                     val status = state.featureStatuses[FeatureId.DISABLE_WINDOW_BLURS] ?: FeatureStatus()
                     TweakCard(
@@ -400,13 +469,13 @@ fun TweaksScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Button(
+                            SelectableTweakButton(
+                                text = strings.btnBlurDisable,
+                                selected = status.phase == ApplyPhase.APPLIED,
                                 enabled = canApplyGeneral,
                                 onClick = { vm.applyWindowBlurs(true) },
                                 modifier = Modifier.testTag("btn_blur_disable")
-                            ) {
-                                Text(strings.btnBlurDisable)
-                            }
+                            )
                             OutlinedButton(
                                 enabled = canApplyGeneral,
                                 onClick = { vm.applyWindowBlurs(false) },
@@ -420,7 +489,7 @@ fun TweaksScreen(
             }
 
             // 6. Display Density (DPI)
-            if (matches(TweakCategoryFilter.DISPLAY_SMOOTH, strings.featDensityTitle, strings.featDensityDesc, "dpi", "density", "chữ")) {
+            if (showDensityCard) {
                 item {
                     val status = state.featureStatuses[FeatureId.DISPLAY_DENSITY] ?: FeatureStatus()
                     val phys = state.diagnostics?.physicalDensity ?: 440
@@ -463,7 +532,7 @@ fun TweaksScreen(
             }
 
             // 7. Trim App Caches
-            if (matches(TweakCategoryFilter.BATTERY_BACKGROUND, strings.featTrimCacheTitle, strings.featTrimCacheDesc, "cache", "bộ nhớ đệm", "dọn")) {
+            if (showTrimCard) {
                 item {
                     val status = state.featureStatuses[FeatureId.TRIM_CACHES] ?: FeatureStatus()
                     TweakCard(
@@ -484,7 +553,7 @@ fun TweaksScreen(
             }
 
             // 8. Aggressive Doze (Android 11+)
-            if (state.device.sdkInt >= 30 && matches(TweakCategoryFilter.BATTERY_BACKGROUND, strings.featDozeTitle, strings.featDozeDesc, "doze", "pin", "ngủ sâu")) {
+            if (showDozeCard) {
                 item {
                     val status = state.featureStatuses[FeatureId.AGGRESSIVE_DOZE] ?: FeatureStatus()
                     TweakCard(
@@ -497,13 +566,13 @@ fun TweaksScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Button(
+                            SelectableTweakButton(
+                                text = strings.btnDozeAggressive,
+                                selected = status.phase == ApplyPhase.APPLIED,
                                 enabled = canApplyGeneral,
                                 onClick = { vm.applyAggressiveDoze(true) },
                                 modifier = Modifier.testTag("btn_doze_aggressive")
-                            ) {
-                                Text(strings.btnDozeAggressive)
-                            }
+                            )
                             OutlinedButton(
                                 enabled = canApplyGeneral,
                                 onClick = { vm.applyAggressiveDoze(false) },
@@ -517,7 +586,7 @@ fun TweaksScreen(
             }
 
             // 9. Virtual RAM / RAM Plus
-            if (matches(TweakCategoryFilter.BATTERY_BACKGROUND, strings.featRamPlusTitle, strings.featRamPlusDesc, "ram", "ảo", "swap")) {
+            if (showRamPlusCard) {
                 item {
                     val status = state.featureStatuses[FeatureId.RAM_PLUS_OFF] ?: FeatureStatus()
                     TweakCard(
@@ -530,13 +599,13 @@ fun TweaksScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            OutlinedButton(
+                            SelectableTweakButton(
+                                text = strings.btnRamPlusOff,
+                                selected = status.phase == ApplyPhase.APPLIED,
                                 enabled = canApplyGeneral,
                                 onClick = { vm.applyRamExpandSize("0") },
                                 modifier = Modifier.testTag("btn_ram_plus_off")
-                            ) {
-                                Text(strings.btnRamPlusOff)
-                            }
+                            )
                             TextButton(
                                 enabled = canApplyGeneral,
                                 onClick = { vm.applyRamExpandSize("4096") },
@@ -550,7 +619,7 @@ fun TweaksScreen(
             }
 
             // 10. Fixed Performance Mode (Gaming, Android 11+)
-            if (state.device.sdkInt >= 30 && matches(TweakCategoryFilter.DISPLAY_SMOOTH, strings.featFixedPerfTitle, strings.featFixedPerfDesc, "game", "hiệu năng", "cpu", "performance")) {
+            if (showFixedPerfCard) {
                 item {
                     val status = state.featureStatuses[FeatureId.FIXED_PERFORMANCE] ?: FeatureStatus()
                     TweakCard(
@@ -563,13 +632,13 @@ fun TweaksScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            OutlinedButton(
+                            SelectableTweakButton(
+                                text = strings.btnFixedPerfOn,
+                                selected = status.phase == ApplyPhase.APPLIED,
                                 enabled = canApplyGeneral,
                                 onClick = { vm.applyFixedPerformance(true) },
                                 modifier = Modifier.testTag("btn_fixed_perf_on")
-                            ) {
-                                Text(strings.btnFixedPerfOn)
-                            }
+                            )
                             TextButton(
                                 enabled = canApplyGeneral,
                                 onClick = { vm.applyFixedPerformance(false) },
@@ -583,7 +652,7 @@ fun TweaksScreen(
             }
 
             // 11. ART App Compilation
-            if (matches(TweakCategoryFilter.DISPLAY_SMOOTH, strings.featArtTitle, strings.featArtDesc, "art", "biên dịch", "mượt")) {
+            if (showArtCard) {
                 item {
                     val status = state.featureStatuses[FeatureId.ART_DEXOPT] ?: FeatureStatus()
                     TweakCard(
@@ -615,7 +684,7 @@ fun TweaksScreen(
             }
 
             // 12. Captive Portal Probe
-            if (matches(TweakCategoryFilter.PRIVACY_NETWORK, strings.featCaptiveTitle, strings.featCaptiveDesc, "wifi", "captive", "cổng")) {
+            if (showCaptiveCard) {
                 item {
                     val status = state.featureStatuses[FeatureId.CAPTIVE_PORTAL_OFF] ?: FeatureStatus()
                     TweakCard(
@@ -628,13 +697,13 @@ fun TweaksScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            OutlinedButton(
+                            SelectableTweakButton(
+                                text = strings.btnCaptiveOff,
+                                selected = status.phase == ApplyPhase.APPLIED,
                                 enabled = canApplyGeneral,
                                 onClick = { vm.applyCaptivePortalMode("0") },
                                 modifier = Modifier.testTag("btn_captive_off")
-                            ) {
-                                Text(strings.btnCaptiveOff)
-                            }
+                            )
                             TextButton(
                                 enabled = canApplyGeneral,
                                 onClick = { vm.applyCaptivePortalMode("1") },
@@ -648,7 +717,7 @@ fun TweaksScreen(
             }
 
             // 13. CN Locale Force & Banking Hide ADB
-            if (showLocaleFeature && matches(TweakCategoryFilter.CN_BANKING, strings.featLocaleTitle, strings.featLocaleDesc, "tiếng việt", "locale", "vi-vn")) {
+            if (showLocaleCard) {
                 item {
                     val status = state.featureStatuses[FeatureId.FORCE_LOCALE_VI] ?: FeatureStatus()
                     TweakCard(
@@ -668,7 +737,7 @@ fun TweaksScreen(
                 }
             }
 
-            if (matches(TweakCategoryFilter.CN_BANKING, strings.featBankingTitle, strings.featBankingDesc, "ngân hàng", "vneid", "adb", "bank")) {
+            if (showBankingCard) {
                 item {
                     val status = state.featureStatuses[FeatureId.BANKING_HIDE_ADB] ?: FeatureStatus()
                     TweakCard(
@@ -713,12 +782,27 @@ fun TweaksScreen(
                         if (desc.isNotBlank()) {
                             Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        OutlinedButton(
-                            enabled = canApplyGeneral && status.phase != ApplyPhase.APPLIED,
-                            onClick = { vm.applyDriverTweak(tweak) },
-                            modifier = Modifier.testTag("btn_tweak_${tweak.id}")
+                        val hasSnap = state.snapshots.any { it.type == "tweak_settings" && it.target == tweak.id }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text(if (status.phase == ApplyPhase.APPLIED) strings.badgeApplied else strings.btnApplySingle)
+                            OutlinedButton(
+                                enabled = canApplyGeneral && status.phase != ApplyPhase.APPLIED,
+                                onClick = { vm.applyDriverTweak(tweak) },
+                                modifier = Modifier.testTag("btn_tweak_${tweak.id}")
+                            ) {
+                                Text(if (status.phase == ApplyPhase.APPLIED) strings.badgeApplied else strings.btnApplySingle)
+                            }
+                            if (status.phase == ApplyPhase.APPLIED && hasSnap) {
+                                TextButton(
+                                    enabled = canApplyGeneral,
+                                    onClick = { vm.revertDriverTweak(tweak.id) },
+                                    modifier = Modifier.testTag("btn_revert_tweak_${tweak.id}")
+                                ) {
+                                    Text(strings.btnRevertTweak)
+                                }
+                            }
                         }
                     }
                 }

@@ -55,6 +55,7 @@ class DiagnosticReportBuilderTest {
         val fullReport = DiagnosticReportBuilder.buildFullReport(state, "Lỗi khi kết nối lại")
         assertTrue(fullReport.contains("23127PN0CC"))
         assertTrue(fullReport.contains("xiaomi_cn"))
+        assertTrue(fullReport.contains("uninstalledU0="))
         assertTrue(fullReport.contains("PRIVATE_DNS: APPLIED"))
         assertTrue(fullReport.contains("ANIMATION_SCALE: FAILED"))
         assertFalse(fullReport.contains("123456"))

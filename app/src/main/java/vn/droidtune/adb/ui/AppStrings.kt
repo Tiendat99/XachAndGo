@@ -250,6 +250,45 @@ data class AppStrings(
     val btnShowAdvanced: String,
     val btnHideAdvanced: String
 ) {
+    val btnRefresh144: String
+        get() = if (language == AppLanguage.VI) "144Hz Siêu mượt" else "144Hz Ultra"
+    val tweaksEmptyFilter: String
+        get() = if (language == AppLanguage.VI) {
+            "Không tìm thấy tinh chỉnh nào khớp từ khóa hoặc bộ lọc."
+        } else {
+            "No tweaks match your search or category filter."
+        }
+    val btnRevertTweak: String
+        get() = if (language == AppLanguage.VI) "Khôi phục" else "Revert"
+    val badgeUninstalledUser0: String
+        get() = if (language == AppLanguage.VI) "Đã gỡ an toàn" else "Removed (U0)"
+    val badgeRestrictedApp: String
+        get() = if (language == AppLanguage.VI) "Hạn chế nền" else "BG Restricted"
+    val clearSearchDesc: String
+        get() = if (language == AppLanguage.VI) "Xóa tìm kiếm" else "Clear search"
+    val btnRetryProfile: String
+        get() = if (language == AppLanguage.VI) "Thử tải lại hồ sơ" else "Retry profile"
+    val updateSignatureConflictTitle: String
+        get() = if (language == AppLanguage.VI) "Xung đột chữ ký APK" else "APK Signature Mismatch"
+    val updateSignatureConflictDesc: String
+        get() = if (language == AppLanguage.VI) {
+            "Bản mới dùng chữ ký khác bản đang cài (thường do bản cũ ký bằng khóa debug/local). Hãy Khôi phục thay đổi nếu cần, gỡ bản cũ rồi cài bản mới từ trang Release để đồng bộ chữ ký."
+        } else {
+            "This release uses a different signing key than your installed build (older debug/local build). Restore tweaks if needed, uninstall the old app, then install the new APK from Releases."
+        }
+    val updateOpenAppInfo: String
+        get() = if (language == AppLanguage.VI) "Mở thông tin app để gỡ" else "App Info (Uninstall)"
+
+    fun updateCertPairLabel(installedHex: String?, downloadedHex: String?): String? {
+        val inst = installedHex?.takeIf { it.isNotBlank() }?.take(12) ?: return null
+        val dl = downloadedHex?.takeIf { it.isNotBlank() }?.take(12) ?: return null
+        return if (language == AppLanguage.VI) {
+            "Chữ ký đang cài: $inst… • Bản mới: $dl…"
+        } else {
+            "Installed cert: $inst… • New cert: $dl…"
+        }
+    }
+
     fun romRegionLabel(region: RomRegion): String = when (language) {
         AppLanguage.VI -> when (region) {
             RomRegion.CN -> "Nội địa Trung Quốc"
@@ -285,6 +324,7 @@ data class AppStrings(
     fun snapshotTypeLabel(type: String): String = when (language) {
         AppLanguage.VI -> when (type) {
             "package_disable" -> "Tắt ứng dụng"
+            "package_uninstall_user0" -> "Gỡ an toàn (User 0)"
             "package_suspend" -> "Đóng băng ứng dụng"
             "setting_global" -> "Cài đặt hệ thống"
             "setting_system" -> "Ngôn ngữ hệ thống"
@@ -298,6 +338,7 @@ data class AppStrings(
         }
         AppLanguage.EN -> when (type) {
             "package_disable" -> "Disabled App"
+            "package_uninstall_user0" -> "Removed (User 0)"
             "package_suspend" -> "Frozen App"
             "setting_global" -> "Global Setting"
             "setting_system" -> "System Setting"
@@ -313,7 +354,7 @@ data class AppStrings(
 
     fun friendlySnapshotTitle(type: String, target: String): String = when (language) {
         AppLanguage.VI -> when (type) {
-            "package_disable", "package_suspend", "app_standby" ->
+            "package_disable", "package_uninstall_user0", "package_suspend", "app_standby" ->
                 vn.droidtune.adb.core.PopularAppsCatalog.displayNameFor(target)
             "setting_global" -> when (target) {
                 "private_dns" -> "DNS riêng tư chặn quảng cáo"
@@ -329,7 +370,7 @@ data class AppStrings(
                 .replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
         }
         AppLanguage.EN -> when (type) {
-            "package_disable", "package_suspend", "app_standby" ->
+            "package_disable", "package_uninstall_user0", "package_suspend", "app_standby" ->
                 vn.droidtune.adb.core.PopularAppsCatalog.displayNameFor(target)
             "setting_global" -> when (target) {
                 "private_dns" -> "Private DNS"
@@ -344,6 +385,65 @@ data class AppStrings(
             else -> target.replace('_', ' ')
                 .replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
         }
+    }
+
+    fun formatSnapshotPreviousValue(snap: vn.droidtune.adb.core.SnapshotEntry): String {
+        val raw = snap.previousValue.trim()
+        val isVi = language == AppLanguage.VI
+        val formatted = when (snap.type) {
+            "package_disable" -> if (isVi) "Đang bật" else "Enabled"
+            "package_uninstall_user0" -> if (isVi) "Đã cài đặt" else "Installed"
+            "package_suspend" -> if (isVi) "Đang hoạt động" else "Active"
+            "app_standby" -> if (isVi) "Chạy nền bình thường" else "Active standby"
+            "power_fixed_perf" -> if (isVi) "Tắt (Mặc định)" else "Off (Default)"
+            "wm_density" -> if (raw.equals("reset", ignoreCase = true) || raw.isBlank()) {
+                if (isVi) "Mặc định gốc" else "Stock default"
+            } else {
+                "${raw}dpi"
+            }
+            "setting_global" -> when (snap.target) {
+                "private_dns" -> {
+                    val parts = raw.split("|", limit = 2)
+                    val mode = parts.getOrNull(0).orEmpty()
+                    val host = parts.getOrNull(1).orEmpty()
+                    if (mode == "hostname" && host.isNotBlank()) host
+                    else if (isVi) "Mặc định (Tự động)" else "Default (Auto)"
+                }
+                "animation_scale" -> {
+                    val first = raw.split("|").firstOrNull()?.takeIf { it.isNotBlank() && it != "null" } ?: "1.0"
+                    "${first}x"
+                }
+                else -> raw
+            }
+            "setting_refresh_rate" -> {
+                val peak = raw.split("|").getOrNull(1)?.trim().orEmpty()
+                if (peak.isBlank() || peak == "null") {
+                    if (isVi) "Mặc định" else "Default"
+                } else {
+                    "${peak.substringBefore('.')}Hz"
+                }
+            }
+            "device_config_doze" -> {
+                val inactive = raw.split("|").getOrNull(1)?.trim().orEmpty()
+                if (inactive.isBlank() || inactive == "null") {
+                    if (isVi) "Mặc định hệ thống" else "System default"
+                } else {
+                    inactive
+                }
+            }
+            "tweak_settings" -> {
+                val pairs = raw.split(";;").filter { it.isNotBlank() }.mapNotNull { rec ->
+                    val p = rec.split("|", limit = 3)
+                    val k = p.getOrNull(1)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    val v = p.getOrNull(2)?.takeIf { it.isNotBlank() && it != "null" }
+                        ?: if (isVi) "mặc định" else "default"
+                    "$k=$v"
+                }
+                pairs.joinToString(", ")
+            }
+            else -> raw
+        }
+        return rollbackOldValue(formatted)
     }
 
     fun phaseBadgeLabel(phase: ApplyPhase): String = when (phase) {

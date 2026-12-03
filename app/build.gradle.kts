@@ -35,6 +35,27 @@ val resolvedStoreFile = when {
     else -> null
 }
 val isUsingLocalTestKeystore = resolvedStoreFile == localTestKeystore && localTestKeystore.exists()
+val resolvedStorePassword = keystoreProps.getProperty("storePassword")?.takeIf { it.isNotBlank() }
+    ?: System.getenv("DROIDTUNE_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
+    ?: if (isUsingLocalTestKeystore) "droidtune-local-test" else null
+val resolvedKeyAlias = keystoreProps.getProperty("keyAlias")?.takeIf { it.isNotBlank() }
+    ?: System.getenv("DROIDTUNE_KEY_ALIAS")?.takeIf { it.isNotBlank() }
+    ?: if (isUsingLocalTestKeystore) "droidtune-test" else null
+val resolvedKeyPassword = keystoreProps.getProperty("keyPassword")?.takeIf { it.isNotBlank() }
+    ?: System.getenv("DROIDTUNE_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+    ?: if (isUsingLocalTestKeystore) "droidtune-local-test" else null
+
+if (resolvedStoreFile != null && !resolvedStoreFile.exists()) {
+    throw GradleException("Configured release keystore file does not exist: ${resolvedStoreFile.absolutePath}")
+}
+if (resolvedStoreFile != null && !isUsingLocalTestKeystore &&
+    (resolvedStorePassword == null || resolvedKeyAlias == null || resolvedKeyPassword == null)
+) {
+    throw GradleException(
+        "Incomplete release signing credentials for ${resolvedStoreFile.name}. " +
+            "Provide storePassword, keyAlias, and keyPassword via keystore.properties or DROIDTUNE_KEYSTORE_* env vars."
+    )
+}
 
 android {
     namespace = "vn.droidtune.adb"
@@ -44,8 +65,8 @@ android {
         applicationId = "vn.droidtune.adb"
         minSdk = 29
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.4.0"
+        versionCode = 6
+        versionName = "1.5.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Configure your GitHub raw driver repository URL via -PDROIDTUNE_DRIVER_BASE_URL=... or here
@@ -65,15 +86,9 @@ android {
         if (resolvedStoreFile != null && resolvedStoreFile.exists()) {
             create("release") {
                 storeFile = resolvedStoreFile
-                storePassword = keystoreProps.getProperty("storePassword")
-                    ?: System.getenv("DROIDTUNE_KEYSTORE_PASSWORD")
-                    ?: if (isUsingLocalTestKeystore) "droidtune-local-test" else ""
-                keyAlias = keystoreProps.getProperty("keyAlias")
-                    ?: System.getenv("DROIDTUNE_KEY_ALIAS")
-                    ?: if (isUsingLocalTestKeystore) "droidtune-test" else ""
-                keyPassword = keystoreProps.getProperty("keyPassword")
-                    ?: System.getenv("DROIDTUNE_KEY_PASSWORD")
-                    ?: if (isUsingLocalTestKeystore) "droidtune-local-test" else ""
+                storePassword = resolvedStorePassword
+                keyAlias = resolvedKeyAlias
+                keyPassword = resolvedKeyPassword
             }
         }
     }

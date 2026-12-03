@@ -183,7 +183,8 @@ class OptimizationEngine(
         onProgress?.invoke(doneInspectSteps, totalInspectSteps, "Notifications & Whitelist")
         val cleanTargets = notificationTargets.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         val needsNotif = needsNotificationFix(device, driver)
-        val whitelisted = if (needsNotif) {
+        val shouldCheckWhitelist = needsNotif || device.hasGms || driver?.gmsCapable == true
+        val whitelisted = if (shouldCheckWhitelist) {
             val whitelistRaw = adb.exec("dumpsys deviceidle whitelist")
             if (whitelistRaw.isSuccess) parseWhitelistPackages(whitelistRaw.output) else emptySet()
         } else {
@@ -238,17 +239,21 @@ class OptimizationEngine(
         }
 
         val scaleNums = listOf(winScale, transScale, animScale).mapNotNull { it.toDoubleOrNull() }
+        val formattedScale = scaleNums.firstOrNull()?.let { num ->
+            val formatted = if (num % 1.0 == 0.0) "${num.toInt()}.0" else num.toBigDecimal().stripTrailingZeros().toPlainString()
+            "${formatted}x"
+        }.orEmpty()
         val animStatus = if (scaleNums.size == 3 && scaleNums.all { it <= 0.5 }) {
             FeatureStatus(
                 phase = ApplyPhase.APPLIED,
-                detail = "${winScale}x",
+                detail = formattedScale.ifBlank { "${winScale}x" },
                 verifiedFromDevice = true,
                 updatedAtMs = now
             )
         } else {
             FeatureStatus(
                 phase = ApplyPhase.NOT_APPLIED,
-                detail = if (winScale.isNotBlank()) "${winScale}x" else "",
+                detail = formattedScale.ifBlank { if (winScale.isNotBlank()) "${winScale}x" else "" },
                 verifiedFromDevice = true,
                 updatedAtMs = now
             )
@@ -521,21 +526,59 @@ class OptimizationEngine(
             SafetyDecision.Allowed -> Unit
         }
 
-        val snap = SnapshotEntry(
-            id = "disable_${entry.pkg}",
+        val cleanPkg = entry.pkg.trim()
+        val snapDisable = SnapshotEntry(
+            id = "disable_$cleanPkg",
             type = "package_disable",
-            target = entry.pkg,
+            target = cleanPkg,
             previousValue = "enabled",
             timestamp = System.currentTimeMillis()
         )
-        if (!snapshots.record(snap)) {
+        if (!snapshots.record(snapDisable)) {
             return ShellResult(-1, "", "Không thể lưu Snapshot hoàn tác. Đã hủy thao tác để đảm bảo an toàn.")
         }
-        val res = normalizeShellFailure(adb.exec("pm disable-user --user 0 ${entry.pkg}"))
-        if (!res.isSuccess) {
-            snapshots.remove(snap)
+        val disableRes = normalizeShellFailure(adb.exec("pm disable-user --user 0 $cleanPkg"))
+        if (disableRes.isSuccess) {
+            return disableRes
         }
-        return res
+        snapshots.remove(snapDisable)
+
+        // Fallback 1 (Issue #1 fix): Many OEM ROMs (OriginOS, ColorOS, MagicOS) throw SecurityException
+        // on `pm disable-user` without root, while allowing reversible `pm uninstall -k --user 0`.
+        if (isDisableOrFreezeDenied(disableRes)) {
+            val snapUninstall = SnapshotEntry(
+                id = "uninstall_u0_$cleanPkg",
+                type = "package_uninstall_user0",
+                target = cleanPkg,
+                previousValue = "installed",
+                timestamp = System.currentTimeMillis()
+            )
+            if (!snapshots.record(snapUninstall)) {
+                return ShellResult(-1, "", "Không thể lưu Snapshot hoàn tác. Đã hủy thao tác để đảm bảo an toàn.")
+            }
+            val uninstallRes = normalizeShellFailure(adb.exec("pm uninstall -k --user 0 $cleanPkg"))
+            if (uninstallRes.isSuccess) {
+                return uninstallRes
+            }
+            snapshots.remove(snapUninstall)
+
+            // Fallback 2: If OEM hard-locks user-0 uninstall too, suspend the package non-destructively.
+            val snapSuspend = SnapshotEntry(
+                id = "suspend_$cleanPkg",
+                type = "package_suspend",
+                target = cleanPkg,
+                previousValue = "unsuspended",
+                timestamp = System.currentTimeMillis()
+            )
+            if (snapshots.record(snapSuspend)) {
+                val suspendRes = normalizeShellFailure(adb.exec("pm suspend --user 0 $cleanPkg"))
+                if (suspendRes.isSuccess) {
+                    return suspendRes
+                }
+                snapshots.remove(snapSuspend)
+            }
+        }
+        return disableRes
     }
 
     /**
@@ -702,10 +745,11 @@ class OptimizationEngine(
         val previousEncoded = tweak.settings.map { s ->
             val ns = s.namespace.trim()
             val key = s.key.trim()
-            val prev = normalizeSettingValue(adb.exec("settings get $ns $key").output)
+            val rawPrev = normalizeSettingValue(adb.exec("settings get $ns $key").output)
                 .replace(";", ",")
                 .replace("|", "/")
-            "$ns|$key|$prev"
+            val safePrev = if (rawPrev.isNotBlank() && SafetyGate.isValidRollbackSettingValue(rawPrev)) rawPrev else ""
+            "$ns|$key|$safePrev"
         }.joinToString(";;")
 
         val snap = SnapshotEntry(
@@ -745,8 +789,8 @@ class OptimizationEngine(
         val res = normalizeShellFailure(
             adb.execBatch(
                 listOf(
-                    "settings put global adb_enabled 0",
-                    "settings put global development_settings_enabled 0"
+                    "settings put global development_settings_enabled 0",
+                    "settings put global adb_enabled 0"
                 )
             )
         )
@@ -852,7 +896,13 @@ class OptimizationEngine(
             return ShellResult(-1, "", "Không thể lưu Snapshot hoàn tác.")
         }
 
-        val isReset = cleanMin.isEmpty() || cleanMin.equals("default", ignoreCase = true) || cleanPeak.equals("default", ignoreCase = true)
+        val isReset = cleanMin.isEmpty() ||
+            cleanMin.equals("default", ignoreCase = true) ||
+            cleanPeak.equals("default", ignoreCase = true) ||
+            cleanMin == "0" ||
+            cleanMin == "0.0" ||
+            cleanPeak == "0" ||
+            cleanPeak == "0.0"
         val cmds = if (isReset) {
             listOf(
                 "settings delete system min_refresh_rate",
@@ -1067,6 +1117,14 @@ class OptimizationEngine(
                     normalizeShellFailure(adb.exec("pm enable ${entry.target}"))
                 }
             }
+            "package_uninstall_user0" -> {
+                if (!SafetyGate.isValidPackageName(entry.target)) {
+                    ShellResult(-1, "", "Tên gói hoàn tác không hợp lệ.")
+                } else {
+                    val primary = normalizeShellFailure(adb.exec("cmd package install-existing ${entry.target}"))
+                    if (primary.isSuccess) primary else normalizeShellFailure(adb.exec("pm install-existing ${entry.target}"))
+                }
+            }
             "package_suspend" -> {
                 if (!SafetyGate.isValidPackageName(entry.target)) {
                     ShellResult(-1, "", "Tên gói hoàn tác không hợp lệ.")
@@ -1227,26 +1285,79 @@ class OptimizationEngine(
         return phys to ovr
     }
 
+    private fun isDisableOrFreezeDenied(result: ShellResult): Boolean {
+        val combined = "${result.error}\n${result.output}"
+        return combined.contains("SecurityException", ignoreCase = true) ||
+            combined.contains("Permission denial", ignoreCase = true) ||
+            combined.contains("Cannot disable", ignoreCase = true) ||
+            combined.contains("no root permission", ignoreCase = true) ||
+            combined.contains("not allowed", ignoreCase = true) ||
+            combined.contains("DELETE_FAILED", ignoreCase = true)
+    }
+
     private fun normalizeSettingValue(raw: String): String {
         val trimmed = raw.trim()
-        return if (trimmed.equals("null", ignoreCase = true)) "" else trimmed
+        return if (
+            trimmed.equals("null", ignoreCase = true) ||
+            trimmed.equals("Setting not found", ignoreCase = true)
+        ) {
+            ""
+        } else {
+            trimmed
+        }
     }
 
     private fun normalizeShellFailure(result: ShellResult): ShellResult {
-        if (!result.isSuccess) return result
-        val text = result.output
+        val rawCombined = listOf(result.error, result.output)
+            .filter { it.isNotBlank() }
+            .joinToString("\n")
         val failureIndicators = listOf(
             "SecurityException",
             "Permission denial",
-            "Exception occurred",
+            "Cannot disable",
+            "no root permission",
+            "Failure [",
             "Unknown package",
-            "Failure ["
+            "No such package",
+            "No UID for",
+            "Operation not permitted",
+            "Unknown command",
+            "Exception occurred"
         )
-        val matched = failureIndicators.firstOrNull { text.contains(it, ignoreCase = false) }
+        val matched = failureIndicators.firstOrNull { rawCombined.contains(it, ignoreCase = true) }
+        if (!result.isSuccess) {
+            val bestLine = extractBestErrorLine(rawCombined)
+            return when {
+                result.error.isBlank() && bestLine != null -> result.copy(error = bestLine)
+                result.error.trim().startsWith("Exception occurred", ignoreCase = true) && bestLine != null ->
+                    result.copy(error = "$bestLine\n${result.error.trim()}")
+                else -> result
+            }
+        }
         return if (matched != null) {
-            ShellResult(-1, text, text.lineSequence().firstOrNull { it.isNotBlank() } ?: matched)
+            val bestLine = extractBestErrorLine(result.output) ?: matched
+            ShellResult(-1, result.output, bestLine)
         } else {
             result
         }
+    }
+
+    private fun extractBestErrorLine(raw: String): String? {
+        val nonBlank = raw.lineSequence().map { it.trim() }.filter { it.isNotBlank() }.toList()
+        if (nonBlank.isEmpty()) return null
+        val priorityTokens = listOf(
+            "SecurityException",
+            "Permission denial",
+            "Cannot disable",
+            "Failure [",
+            "Unknown package",
+            "No such package",
+            "No UID for",
+            "Operation not permitted",
+            "Error:"
+        )
+        return nonBlank.firstOrNull { line ->
+            priorityTokens.any { token -> line.contains(token, ignoreCase = true) }
+        } ?: nonBlank.firstOrNull { !it.startsWith("Exception occurred", ignoreCase = true) } ?: nonBlank.first()
     }
 }

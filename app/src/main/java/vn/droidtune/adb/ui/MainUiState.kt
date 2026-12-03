@@ -132,7 +132,10 @@ sealed interface UpdateUiState {
     data class ReadyToInstall(
         val release: AppReleaseInfo,
         val apkFile: File,
-        val sha256Verified: Boolean
+        val sha256Verified: Boolean,
+        val signatureMatchesInstalled: Boolean = true,
+        val installedCertSha256: String? = null,
+        val downloadedCertSha256: String? = null
     ) : UpdateUiState
     data class Error(val message: String) : UpdateUiState
 }
@@ -176,10 +179,14 @@ data class MainUiState(
     val installedPackages: Set<String> = emptySet(),
     val enabledPackages: Set<String> = emptySet(),
     val disabledPackages: Set<String> = emptySet(),
+    val uninstalledUser0Packages: Set<String> = emptySet(),
     val thirdPartyPackages: Set<String> = emptySet(),
     val frozenPackages: Set<String> = emptySet(),
     val restrictedPackages: Set<String> = emptySet(),
     val prioritizedPackages: Set<String> = emptySet(),
+    val selectedNotifPackages: Set<String> = setOf("com.zing.zalo", "com.facebook.orca"),
+    val customNotifInput: String = "",
+    val includeArtInOneTap: Boolean = false,
     val featureStatuses: Map<FeatureId, FeatureStatus> = emptyMap(),
     val tweakStatuses: Map<String, FeatureStatus> = emptyMap(),
     val activeDnsHost: String = "",
@@ -227,20 +234,63 @@ data class MainUiState(
         get() = driver?.bloatware?.count { entry ->
             entry.removal.equals("Recommended", ignoreCase = true) &&
                 (installedPackages.isEmpty() || entry.pkg in installedPackages) &&
-                entry.pkg !in disabledPackages
+                entry.pkg !in disabledPackages &&
+                entry.pkg !in uninstalledUser0Packages &&
+                entry.pkg !in frozenPackages
         } ?: 0
 
     val recommendedDebloatTotalCount: Int
         get() = driver?.bloatware?.count { entry ->
             entry.removal.equals("Recommended", ignoreCase = true) &&
-                (installedPackages.isEmpty() || entry.pkg in installedPackages)
+                (installedPackages.isEmpty() ||
+                    entry.pkg in installedPackages ||
+                    entry.pkg in uninstalledUser0Packages)
         } ?: 0
 
     val recommendedDebloatAppliedCount: Int
         get() = driver?.bloatware?.count { entry ->
             entry.removal.equals("Recommended", ignoreCase = true) &&
-                entry.pkg in disabledPackages
+                (entry.pkg in disabledPackages ||
+                    entry.pkg in uninstalledUser0Packages ||
+                    entry.pkg in frozenPackages)
         } ?: 0
+
+    fun pendingCountForPreset(
+        preset: OptimizationPreset = selectedPreset,
+        includeArt: Boolean = includeArtInOneTap
+    ): Int {
+        var pending = coreOptimizeFeatures.count { featureStatuses[it]?.phase != ApplyPhase.APPLIED }
+        pending += applicableTweaks.count { tweak ->
+            val matchesPreset = when (preset) {
+                OptimizationPreset.RECOMMENDED -> tweak.recommendedDefault
+                OptimizationPreset.BATTERY -> tweak.recommendedDefault || tweak.category == "battery"
+                OptimizationPreset.SMOOTH -> tweak.recommendedDefault || tweak.category == "performance" || tweak.category == "display"
+            }
+            matchesPreset && tweakStatuses[tweak.id]?.phase != ApplyPhase.APPLIED
+        }
+        if (hasDebloatMilestone && recommendedDebloatCandidatesCount > 0) {
+            pending += 1
+        }
+        if (preset == OptimizationPreset.BATTERY && device.sdkInt >= 30 &&
+            featureStatuses[FeatureId.AGGRESSIVE_DOZE]?.phase != ApplyPhase.APPLIED
+        ) {
+            pending += 1
+        }
+        if (preset == OptimizationPreset.SMOOTH &&
+            featureStatuses[FeatureId.REFRESH_RATE]?.phase != ApplyPhase.APPLIED
+        ) {
+            pending += 1
+        }
+        if ((preset == OptimizationPreset.BATTERY || preset == OptimizationPreset.SMOOTH) &&
+            featureStatuses[FeatureId.TRIM_CACHES]?.phase != ApplyPhase.APPLIED
+        ) {
+            pending += 1
+        }
+        if (includeArt && featureStatuses[FeatureId.ART_DEXOPT]?.phase != ApplyPhase.APPLIED) {
+            pending += 1
+        }
+        return pending
+    }
 
     val hasDebloatMilestone: Boolean
         get() = driver != null &&

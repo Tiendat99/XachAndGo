@@ -58,6 +58,11 @@ object DiagnosticReportBuilder {
             val st = state.tweakStatuses[tw.id]
             appendLine("TWEAK:${tw.id}: ${st?.phase?.name ?: "NOT_APPLIED"} (${sanitizeText(st?.detail.orEmpty())})")
         }
+        appendLine(
+            "Packages: installed=${state.installedPackages.size}, disabled=${state.disabledPackages.size}, " +
+                "uninstalledU0=${state.uninstalledUser0Packages.size}, frozen=${state.frozenPackages.size}, " +
+                "restricted=${state.restrictedPackages.size}"
+        )
         appendLine("Snapshots: ${state.snapshots.size}")
         appendLine()
         appendLine("--- Execution Logs (newest first) ---")

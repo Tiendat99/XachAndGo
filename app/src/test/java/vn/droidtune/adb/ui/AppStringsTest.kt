@@ -78,6 +78,17 @@ class AppStringsTest {
         }
         assertTrue(en.tierLabel("Recommended") == "Recommended")
         assertTrue(en.snapshotTypeLabel("package_disable") == "Disabled App")
+        assertTrue(en.snapshotTypeLabel("package_uninstall_user0") == "Removed (User 0)")
         assertTrue(en.snapshotTypeLabel("tweak_settings") == "System Tweak")
+
+        val vi = AppStrings.Vietnamese
+        val animSnap = vn.droidtune.adb.core.SnapshotEntry("1", "setting_global", "animation_scale", "1.0|1.5|1.0", 1L)
+        assertTrue(vi.formatSnapshotPreviousValue(animSnap).contains("1.0x"))
+        assertTrue(en.formatSnapshotPreviousValue(animSnap).contains("1.0x"))
+        val tweakSnap = vn.droidtune.adb.core.SnapshotEntry("2", "tweak_settings", "ble_scan_off", "global|ble_scan_always_enabled|1", 1L)
+        assertTrue(vi.formatSnapshotPreviousValue(tweakSnap).contains("ble_scan_always_enabled=1"))
+        val dnsSnap = vn.droidtune.adb.core.SnapshotEntry("3", "setting_global", "private_dns", "opportunistic|", 1L)
+        assertTrue(vi.formatSnapshotPreviousValue(dnsSnap).contains("Mặc định"))
+        assertTrue(en.formatSnapshotPreviousValue(dnsSnap).contains("Default"))
     }
 }
