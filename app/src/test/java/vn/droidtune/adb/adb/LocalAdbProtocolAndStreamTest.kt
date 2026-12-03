@@ -268,6 +268,33 @@ class LocalAdbProtocolAndStreamTest {
     }
 
     @Test
+    fun `LocalAdbManager survives 25 rapid stream force-closes without lost-wakeup deadlock`() = runBlocking {
+        val daemon = LoopbackAdbDaemonServer { cmd ->
+            0 to "ok:$cmd\n"
+        }
+        daemon.start()
+        try {
+            val mgr = LocalAdbManager(app, prefsName = "test_adb_prefs")
+            assertTrue(mgr.connectLocal(daemon.port, "127.0.0.1").isSuccess)
+
+            repeat(25) { idx ->
+                val res = mgr.exec("settings get global test_key_$idx")
+                assertTrue("Command $idx failed: ${res.error}", res.isSuccess)
+                assertEquals("ok:settings get global test_key_$idx", res.output)
+                if (idx < 24) {
+                    daemon.forceCloseActiveStreams()
+                    awaitCondition { !mgr.persistentShell.hasActiveStream }
+                }
+            }
+
+            assertEquals(25, daemon.openedStreamsCount.get())
+            mgr.disconnectSession()
+        } finally {
+            daemon.stop()
+        }
+    }
+
+    @Test
     fun `LocalAdbManager auto-reconnects when TCP socket drops and honors intentional disconnect`() = runBlocking {
         val daemon = LoopbackAdbDaemonServer { cmd ->
             if (cmd.contains("adb_enabled 0")) 0 to "" else 0 to "alive:$cmd\n"

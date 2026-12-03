@@ -40,6 +40,7 @@ class PersistentAdbShellSession(
 ) : Closeable {
 
     private val mutex = Mutex()
+    @Volatile
     private var activeStream: AdbShellStream? = null
     private var initCompleted = false
 

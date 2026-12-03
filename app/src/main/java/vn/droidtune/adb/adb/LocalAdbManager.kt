@@ -6,6 +6,7 @@ import io.github.muntashirakon.adb.AbsAdbConnectionManager
 import io.github.muntashirakon.adb.AdbAuthenticationFailedException
 import io.github.muntashirakon.adb.AdbPairingRequiredException
 import io.github.muntashirakon.adb.AdbStream
+import io.github.muntashirakon.adb.SafeAdbStreamOpener
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -123,7 +124,12 @@ class LocalAdbManager internal constructor(
         customDiscovery ?: if (discoveryInitialized) discoveryGateway else null
 
     internal val persistentShell = PersistentAdbShellSession {
-        LibAdbStreamAdapter(openStream("shell:"))
+        val conn = adbConnection
+            ?: throw IOException("ADB connection is not active")
+        if (!conn.isConnected) {
+            throw IOException("ADB connection is closed")
+        }
+        LibAdbStreamAdapter(SafeAdbStreamOpener.open(conn, "shell:", STREAM_OPEN_TIMEOUT_MS))
     }
 
     init {
@@ -501,6 +507,7 @@ class LocalAdbManager internal constructor(
         private const val KEY_LAST_HOST = "last_adb_host"
         private const val KEY_LAST_PORT = "last_adb_port"
         private const val KEY_HAS_PAIRED = "has_paired_once"
+        private const val STREAM_OPEN_TIMEOUT_MS = 8_000L
 
         @Volatile
         private var instance: LocalAdbManager? = null
