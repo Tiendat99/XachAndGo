@@ -1,11 +1,6 @@
 package vn.xachandgo.adb.ui.components
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -17,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,7 +38,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SelectableChipColors
@@ -480,8 +475,113 @@ fun KitKatSectionHeader(
 }
 
 /**
- * State-reactive KitKat 5-finger hand emblem whose ring & status indicator reflect live
- * ADB connection state, optimization %, and loading activity.
+ * Minimalist segmented pill selector for Presets, App Filters, and Theme modes.
+ */
+@Composable
+fun <T> MinimalSegmentedControl(
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    itemTag: ((T) -> String)? = null
+) {
+    val ext = LocalKitKatColors.current
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+        border = BorderStroke(1.dp, ext.cardBorder)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            options.forEach { (value, label) ->
+                val isSelected = value == selected
+                Surface(
+                    onClick = { onSelect(value) },
+                    shape = CircleShape,
+                    color = if (isSelected) MaterialTheme.colorScheme.surface else Color.Transparent,
+                    shadowElevation = if (isSelected) 1.dp else 0.dp,
+                    modifier = Modifier
+                        .weight(1f)
+                        .let { base ->
+                            val tag = itemTag?.invoke(value)
+                            if (tag != null) base.testTag(tag) else base
+                        }
+                ) {
+                    Box(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (isSelected) ext.successContent else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Serene minimalist circular score gauge for the Home optimization summary.
+ */
+@Composable
+fun MinimalScoreRing(
+    percent: Int,
+    modifier: Modifier = Modifier,
+    size: Dp = 64.dp,
+    badgeTag: String? = null
+) {
+    val ext = LocalKitKatColors.current
+    val sweep by animateFloatAsState(
+        targetValue = (percent.coerceIn(0, 100) / 100f) * 360f,
+        label = "score_ring_sweep"
+    )
+    val trackColor = MaterialTheme.colorScheme.surfaceVariant
+    val activeColor = if (percent >= 100) ext.successContent else ext.holoCyan
+
+    Box(
+        modifier = modifier.size(size),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.size(size)) {
+            val strokePx = 5.5.dp.toPx()
+            drawArc(
+                color = trackColor,
+                startAngle = 0f,
+                sweepAngle = 360f,
+                useCenter = false,
+                style = Stroke(width = strokePx)
+            )
+            drawArc(
+                color = activeColor,
+                startAngle = -90f,
+                sweepAngle = sweep,
+                useCenter = false,
+                style = Stroke(width = strokePx, cap = StrokeCap.Round)
+            )
+        }
+        Text(
+            text = "$percent%",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = if (badgeTag != null) Modifier.testTag(badgeTag) else Modifier
+        )
+    }
+}
+
+/**
+ * Minimalist friendly rounded phone brand mark in the top bar.
  */
 @Composable
 fun KitKatBrandStateBadge(
@@ -490,81 +590,36 @@ fun KitKatBrandStateBadge(
     isBusy: Boolean,
     appliedPercent: Int,
     modifier: Modifier = Modifier,
-    size: Dp = 36.dp
+    size: Dp = 32.dp
 ) {
     val ext = LocalKitKatColors.current
-    val ringColor = when {
-        isBusy -> ext.holoCyan
+    val bgColor = when {
         phase == AdbConnectionPhase.ERROR -> ext.errorContent
-        phase == AdbConnectionPhase.PAIRING_REQUIRED -> ext.warningContent
         isConnected && appliedPercent >= 100 -> ext.successContent
-        isConnected -> ext.holoCyan
-        else -> ext.warningContent.copy(alpha = 0.75f)
+        else -> Color(0xFF1E8E3E)
     }
-    val pipColor = when {
-        isBusy -> ext.holoCyan
-        phase == AdbConnectionPhase.ERROR -> ext.errorContent
-        isConnected -> ext.successContent
-        else -> ext.warningContent
-    }
-
-    val spinAngleState = if (isBusy) {
-        val transition = rememberInfiniteTransition(label = "kitkat_brand_spin")
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 1100, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "kitkat_spin_angle"
-        )
-    } else {
-        null
-    }
-
     Box(
         modifier = modifier.size(size),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.size(size)) {
-            val strokePx = 2.0.dp.toPx()
-            drawCircle(
-                color = Color(0xFF1E8E3E),
-                radius = (this.size.minDimension / 2f) - if (spinAngleState != null) strokePx else 0f
-            )
-            if (spinAngleState != null) {
-                drawArc(
-                    color = ringColor.copy(alpha = 0.25f),
-                    startAngle = 0f,
-                    sweepAngle = 360f,
-                    useCenter = false,
-                    style = Stroke(width = strokePx)
-                )
-                drawArc(
-                    color = ringColor,
-                    startAngle = spinAngleState.value,
-                    sweepAngle = 115f,
-                    useCenter = false,
-                    style = Stroke(width = strokePx, cap = StrokeCap.Round)
+        Surface(
+            modifier = Modifier.size(size),
+            shape = RoundedCornerShape(10.dp),
+            color = bgColor
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Image(
+                    painter = painterResource(id = R.drawable.ic_app_brand),
+                    contentDescription = null,
+                    modifier = Modifier.size(size * 0.72f)
                 )
             }
         }
-        Image(
-            painter = painterResource(id = R.drawable.ic_hand_brand),
-            contentDescription = null,
-            modifier = Modifier.size(size * 0.68f)
-        )
-        if (phase == AdbConnectionPhase.ERROR) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .size(size * 0.28f)
-                    .clip(CircleShape)
-                    .background(ext.headerContainer)
-                    .padding(1.5.dp)
-                    .clip(CircleShape)
-                    .background(pipColor)
+        if (isBusy) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(size + 4.dp),
+                strokeWidth = 1.8.dp,
+                color = ext.holoCyan
             )
         }
     }

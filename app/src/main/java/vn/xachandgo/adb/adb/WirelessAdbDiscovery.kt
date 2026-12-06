@@ -105,6 +105,7 @@ object LocalEndpointSelector {
 interface WirelessDiscoveryGateway {
     val state: StateFlow<DiscoveredAdbState>
     fun startDiscovery(includePairing: Boolean = true, includeConnect: Boolean = true)
+    fun refreshConnectDiscovery() {}
     fun stopDiscovery()
 }
 
@@ -160,6 +161,17 @@ class WirelessAdbDiscovery(
                 _state.update { it.copy(isScanningConnect = false) }
             }
         }
+    }
+
+    @Synchronized
+    override fun refreshConnectDiscovery() {
+        val manager = nsdManager
+        connectListener?.let { listener ->
+            runCatching { manager?.stopServiceDiscovery(listener) }
+        }
+        connectListener = null
+        _state.update { it.copy(connectEndpoint = null, isScanningConnect = false) }
+        startDiscovery(includePairing = false, includeConnect = true)
     }
 
     @Synchronized

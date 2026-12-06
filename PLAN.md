@@ -10,7 +10,7 @@
 - [x] **Standalone Local ADB Transport (`LocalAdbManager`)**: Generates and stores an RSA-2048 keypair + self-signed X.509 v3 certificate in app-private `filesDir` using `libadb-android:3.1.1` + `conscrypt-android:2.5.3`.
 - [x] **Persistent Interactive Shell (`PersistentAdbShellSession`)**: Reuses a single `shell:` stream with per-command nonces and `stty columns 32768`, eliminating `Stream closed.` races and `adbd` socket exhaustion.
 - [x] **Monotonic Stream Open Timeout (`SafeAdbStreamOpener`)**: Prevents lost-wakeup deadlocks using `System.nanoTime()` monotonic deadlines.
-- [x] **mDNS Discovery & Notification Pairing (`WirelessAdbDiscovery`, `WirelessPairingNotificationService`, `WirelessPairingBridge`)**: Auto-detects `_adb-tls-pairing._tcp` / `_adb-tls-connect._tcp` and accepts 6-digit pairing codes directly from the notification shade.
+- [x] **mDNS Discovery, Stale-Port Recovery & Pre-ADB Guidance (`WirelessAdbDiscovery`, `AdbSetupInspector`, `WirelessPairingNotificationService`)**: Auto-detects `_adb-tls-pairing._tcp` / `_adb-tls-connect._tcp`, refreshes mDNS automatically when reconnecting to a rotated port, inspects Developer Options / Wireless Debugging state locally without ADB, and accepts 6-digit pairing codes from the notification shade.
 - [x] **Lifecycle & Mutation Concurrency Guards (`LocalAdbManager`, `MainViewModel`)**: Serializes pair/connect with `connectionMutex`, guards `ON_RESUME` `syncConnectionState()` against active `operationMutex` / `isBusy` states, and prevents duplicate concurrent mutations.
 
 ### B. Fail-Closed Safety, Real-Device Fixes & Rollback
@@ -22,7 +22,8 @@
 - [x] **Consistent Release Signing & Cert Verification (`GitHubUpdateChecker`)**: Enforces release keystore secrets in CI, verifies APK SHA-256 + signing certificate parity, and guides users on signature mismatches.
 
 ### C. OEM Drivers & User Features (4-Tab Compose UI)
-- [x] **Calm Green Gmail-Inspired Material 3 UI & Icon (`KitKatTheme`, `KitKatComponents`, `ic_launcher_*`)**: Redesigned the palette to calm neutral surfaces with restrained Android Green accents (`#1E8E3E` / `#E6F4EA`), Gmail-style pill search bars (`GmailSearchBar`), hairline-grouped lists (`GmailGroupedSurface`), circular app avatars (`GmailAppAvatar`), and a friendly green 5-finger hand + Android robot head launcher icon.
+- [x] **Minimalist Green Material 3 UI & Smartphone-Check Icon (`KitKatTheme`, `KitKatComponents`, `ic_launcher_*`)**: Clean, breathable Material 3 surfaces with `MinimalSegmentedControl`, `MinimalScoreRing`, hairline-grouped lists (`GmailGroupedSurface`), circular app avatars (`GmailAppAvatar`), and a friendly minimalist rounded smartphone + emerald checkmark + sparkle adaptive icon.
+- [x] **Smart Junk Detection & Hardware-Aware Audit (`SmartJunkCatalog`, `DeviceAuditScanner`)**: Auto-scans installed cross-OEM safe bloat, ad/telemetry heuristics, background battery hogs, VN banking/messaging alert apps, and real hardware capabilities (`dumpsys display` Hz rates, blur/RAM Plus support, free storage) into 1-tap toggleable recommendations (`applyAuditRecommendations`, `restrictAllBatteryHogs`).
 - [x] **Package ID Migration (`vn.xachandgo.adb`)**: Migrated `namespace`, `applicationId`, source/test packages, notification actions, and CI/update verification to `vn.xachandgo.adb` (v2.0.0).
 - [x] **15 SHA-256-Verified OEM Drivers (`drivers/manifest.json`)**: Covers Samsung (Global & Carrier), Xiaomi/Redmi/POCO (Global & CN), OPPO/OnePlus/realme (Global & CN), vivo/iQOO (Global & CN), Lenovo CN Tablets, HONOR CN, ZTE/Nubia/RedMagic CN, Meizu CN, Huawei CN, Google Pixel, and Generic Global.
 - [x] **1-Tap Presets (`HomeScreen`)**: **Balanced (Recommended)**, **Max Battery**, and **Smooth & Gaming** with dynamic pending counts, persisted notification/ART preferences, and live device health telemetry.
@@ -45,7 +46,7 @@
 ## 3. End-to-End Verification Gate
 
 1. `python scripts/validate_drivers.py`
-2. `.\gradlew.bat testDebugUnitTest --rerun-tasks --no-daemon` (18 JVM/Robolectric/Compose test suites)
+2. `.\gradlew.bat testDebugUnitTest --rerun-tasks --no-daemon` (21 JVM/Robolectric/Compose test suites)
 3. `.\scripts\verify-apk.ps1` (Lint + Debug/Release/AndroidTest APKs + `< 50 MB` budget + `apksigner` + `aapt2` badging)
 
 ---

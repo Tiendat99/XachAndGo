@@ -19,9 +19,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -55,9 +55,10 @@ import vn.xachandgo.adb.ui.MainUiState
 import vn.xachandgo.adb.ui.MainViewModel
 import vn.xachandgo.adb.ui.ThemeMode
 import vn.xachandgo.adb.ui.UpdateUiState
-import vn.xachandgo.adb.ui.components.KitKatCard
+import vn.xachandgo.adb.ui.components.GmailGroupedSurface
 import vn.xachandgo.adb.ui.components.KitKatIcons
 import vn.xachandgo.adb.ui.components.KitKatSectionHeader
+import vn.xachandgo.adb.ui.components.MinimalSegmentedControl
 import vn.xachandgo.adb.ui.components.SpecRow
 import vn.xachandgo.adb.ui.components.StatusPill
 import vn.xachandgo.adb.ui.theme.LocalKitKatColors
@@ -102,12 +103,14 @@ fun SettingsRestoreScreen(
 
         if (state.snapshots.isEmpty()) {
             item {
-                KitKatCard {
+                GmailGroupedSurface {
                     Text(
                         text = strings.rollbackEmpty,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.testTag("rollback_empty")
+                        modifier = Modifier
+                            .padding(16.dp)
+                            .testTag("rollback_empty")
                     )
                 }
             }
@@ -116,6 +119,7 @@ fun SettingsRestoreScreen(
                 Button(
                     enabled = state.isAdbConnected && !state.isBusy,
                     onClick = { vm.rollbackAll() },
+                    shape = CircleShape,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("btn_rollback_all")
@@ -126,9 +130,11 @@ fun SettingsRestoreScreen(
                 }
             }
             items(state.snapshots, key = { "${it.type}_${it.target}" }) { snap ->
-                KitKatCard {
+                GmailGroupedSurface {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -158,6 +164,7 @@ fun SettingsRestoreScreen(
                         OutlinedButton(
                             enabled = state.isAdbConnected && !state.isBusy,
                             onClick = { vm.rollback(snap) },
+                            shape = CircleShape,
                             modifier = Modifier.testTag("btn_rollback_${snap.target}")
                         ) {
                             Text(strings.btnRollbackOneTap)
@@ -173,100 +180,106 @@ fun SettingsRestoreScreen(
             KitKatSectionHeader(title = "${strings.labelLanguageSetting} & ${strings.labelThemeSetting}")
         }
         item {
-            KitKatCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+            GmailGroupedSurface {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text(strings.labelLanguageSetting, style = MaterialTheme.typography.titleSmall)
-                    OutlinedButton(
-                        onClick = {
-                            val next = if (state.language == AppLanguage.VI) AppLanguage.EN else AppLanguage.VI
-                            vm.setLanguage(next)
-                        },
-                        modifier = Modifier.testTag("btn_lang_toggle")
-                    ) {
-                        Text(strings.switchLangLabel)
-                    }
-                }
-                HorizontalDivider(color = ext.cardBorder)
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = if (ext.isDark) KitKatIcons.MoonDark else KitKatIcons.SunLight,
-                            contentDescription = strings.toggleThemeDesc,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(strings.labelThemeSetting, style = MaterialTheme.typography.titleSmall)
+                        Text(strings.labelLanguageSetting, style = MaterialTheme.typography.titleSmall)
+                        OutlinedButton(
+                            onClick = {
+                                val next = if (state.language == AppLanguage.VI) AppLanguage.EN else AppLanguage.VI
+                                vm.setLanguage(next)
+                            },
+                            shape = CircleShape,
+                            modifier = Modifier.testTag("btn_lang_toggle")
+                        ) {
+                            Text(strings.switchLangLabel)
+                        }
                     }
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        ThemeMode.entries.forEach { mode ->
-                            val label = when (mode) {
-                                ThemeMode.SYSTEM -> strings.themeSystemLabel
-                                ThemeMode.LIGHT -> strings.themeLightLabel
-                                ThemeMode.DARK -> strings.themeDarkLabel
-                            }
-                            FilterChip(
-                                selected = state.themeMode == mode,
-                                onClick = { vm.setThemeMode(mode) },
-                                label = { Text(label) },
-                                modifier = Modifier.testTag("theme_chip_${mode.name}")
+                    HorizontalDivider(color = ext.cardBorder)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (ext.isDark) KitKatIcons.MoonDark else KitKatIcons.SunLight,
+                                contentDescription = strings.toggleThemeDesc,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(strings.labelThemeSetting, style = MaterialTheme.typography.titleSmall)
+                        }
+                        val themeOptions = remember(strings) {
+                            listOf(
+                                ThemeMode.SYSTEM to strings.themeSystemLabel,
+                                ThemeMode.LIGHT to strings.themeLightLabel,
+                                ThemeMode.DARK to strings.themeDarkLabel
                             )
                         }
+                        MinimalSegmentedControl(
+                            options = themeOptions,
+                            selected = state.themeMode,
+                            onSelect = { vm.setThemeMode(it) },
+                            itemTag = { "theme_chip_${it.name}" }
+                        )
                     }
                 }
             }
         }
 
-        // 3. Device Summary & App Update (with full Progress Bar!)
+        // 3. Device Summary & App Update
         item {
             KitKatSectionHeader(title = strings.sectionDeviceAndDriver)
         }
         item {
-            KitKatCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+            GmailGroupedSurface {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = "${state.device.manufacturer} ${state.device.model}",
-                        style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.weight(1f)
-                    )
-                    StatusPill(
-                        text = if (state.device.isYear2020OrNewer) strings.labelYearPassed else strings.labelYearFailed,
-                        containerColor = if (state.device.isYear2020OrNewer) ext.successContainer else ext.errorContainer,
-                        contentColor = if (state.device.isYear2020OrNewer) ext.successContent else ext.errorContent,
-                        modifier = Modifier.testTag("device_year_status")
-                    )
-                }
-                HorizontalDivider(color = ext.cardBorder)
-                val formLabel = if (state.device.isTablet) strings.labelFormFactorTablet else strings.labelFormFactorPhone
-                SpecRow(strings.labelDeviceModel, "${state.device.manufacturer} ${state.device.model} ($formLabel)")
-                SpecRow(strings.labelAndroidSdk, "SDK ${state.device.sdkInt} (API ${state.device.firstApiLevel})")
-                SpecRow(strings.labelRomRegion, strings.romRegionLabel(state.device.romRegion))
-                SpecRow(strings.labelGmsStatus, strings.gmsLabel(state.device))
-                SpecRow(strings.labelDriverProfile, state.driver?.brand ?: state.driverStatus)
-                if (state.driver != null && state.driver.limitations.isNotEmpty()) {
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = MaterialTheme.colorScheme.surfaceVariant
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(
-                            modifier = Modifier.padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        Text(
+                            text = "${state.device.manufacturer} ${state.device.model}",
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.weight(1f)
+                        )
+                        StatusPill(
+                            text = if (state.device.isYear2020OrNewer) strings.labelYearPassed else strings.labelYearFailed,
+                            containerColor = if (state.device.isYear2020OrNewer) ext.successContainer else ext.errorContainer,
+                            contentColor = if (state.device.isYear2020OrNewer) ext.successContent else ext.errorContent,
+                            modifier = Modifier.testTag("device_year_status")
+                        )
+                    }
+                    HorizontalDivider(color = ext.cardBorder)
+                    val formLabel = if (state.device.isTablet) strings.labelFormFactorTablet else strings.labelFormFactorPhone
+                    SpecRow(strings.labelDeviceModel, "${state.device.manufacturer} ${state.device.model} ($formLabel)")
+                    SpecRow(strings.labelAndroidSdk, "SDK ${state.device.sdkInt} (API ${state.device.firstApiLevel})")
+                    SpecRow(strings.labelRomRegion, strings.romRegionLabel(state.device.romRegion))
+                    SpecRow(strings.labelGmsStatus, strings.gmsLabel(state.device))
+                    SpecRow(strings.labelDriverProfile, state.driver?.brand ?: state.driverStatus)
+                    if (state.driver != null && state.driver.limitations.isNotEmpty()) {
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.surfaceVariant
                         ) {
-                            Text(strings.labelDriverNotes, style = MaterialTheme.typography.labelLarge)
-                            state.driver.limitations.forEach { note ->
-                                Text("• $note", style = MaterialTheme.typography.bodySmall)
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(strings.labelDriverNotes, style = MaterialTheme.typography.labelLarge)
+                                state.driver.limitations.forEach { note ->
+                                    Text("• $note", style = MaterialTheme.typography.bodySmall)
+                                }
                             }
                         }
                     }
@@ -275,7 +288,11 @@ fun SettingsRestoreScreen(
         }
 
         item {
-            KitKatCard {
+            GmailGroupedSurface {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                 Text(strings.sectionAppUpdate, style = MaterialTheme.typography.titleSmall)
                 Text(
                     text = strings.currentVersionLabel(BuildConfig.VERSION_NAME),
@@ -389,10 +406,15 @@ fun SettingsRestoreScreen(
                 }
             }
         }
+        }
 
         // 4. Configuration Profile Export / Import (JSON)
         item {
-            KitKatCard(modifier = Modifier.testTag("profile_backup_card")) {
+            GmailGroupedSurface(modifier = Modifier.testTag("profile_backup_card")) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                 Text(strings.sectionProfileBackupTitle, style = MaterialTheme.typography.titleSmall)
                 Text(
                     text = strings.sectionProfileBackupDesc,
@@ -492,6 +514,7 @@ fun SettingsRestoreScreen(
                                 vm.importAndApplyProfile(importJsonText, applyToDevice = state.isAdbConnected)
                                 showImportPanel = false
                             },
+                            shape = CircleShape,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("btn_apply_imported_profile")
@@ -500,12 +523,17 @@ fun SettingsRestoreScreen(
                         }
                     }
                 }
+                }
             }
         }
 
-        // 5. Advanced Diagnostics, Logs & GitHub Reporting (Collapsed by default so UI stays clean!)
+        // 5. Advanced Diagnostics, Logs & GitHub Reporting
         item {
-            KitKatCard {
+            GmailGroupedSurface {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -612,6 +640,7 @@ fun SettingsRestoreScreen(
                             }
                         }
                     }
+                }
                 }
             }
         }

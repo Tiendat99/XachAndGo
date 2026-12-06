@@ -15,7 +15,7 @@
       "gmsCapable": true,
       "needsNotificationFix": true,
       "supportsLocaleForce": true,
-      "sha256": "320c1352f5fa99cd14033286c48c3a74df92901f31c234b71e51dab294261b57"
+      "sha256": "e12ac6b6f564aa56de40bc8f8865706b970a7d2302f1f30528fe5a3a839caee3"
     },
     {
       "id": "xiaomi_global",
@@ -31,7 +31,7 @@
       "gmsCapable": true,
       "needsNotificationFix": false,
       "supportsLocaleForce": false,
-      "sha256": "6e37a9dffac9de3950707250654c230ccebf926b66f88becce65af2abdd8abb5"
+      "sha256": "0f4768117491d8e35d7ee8e812081c56fd6dadf1e95705b75a2f3233294a29f7"
     },
     {
       "id": "oppo_cn",
@@ -47,7 +47,7 @@
       "gmsCapable": true,
       "needsNotificationFix": true,
       "supportsLocaleForce": true,
-      "sha256": "b45b5dafdae5a671fc1560b18db8b497e8250f2d11669ab87cadfa4bc287e3e2"
+      "sha256": "a22cbc5fed0b3f2e8d7a94f7e87424cfab5482594271e68d448cd2389b576518"
     },
     {
       "id": "oppo_global",
@@ -63,7 +63,7 @@
       "gmsCapable": true,
       "needsNotificationFix": false,
       "supportsLocaleForce": false,
-      "sha256": "2d27f3646c0ede4c06e8b26f630072fd1fce7bc5a97a04d7d7a5c290750fd620"
+      "sha256": "2bf7bda7dcc2372ffceded7592f3eb0713fa0173262e326185808c8c22b04b34"
     },
     {
       "id": "vivo_cn",
@@ -121,7 +121,7 @@
       "gmsCapable": true,
       "needsNotificationFix": false,
       "supportsLocaleForce": false,
-      "sha256": "4c9d868362c89eab763f055be47449e9523dba892b09400a35b8f748fe43be9a"
+      "sha256": "ba085629ef883019d34c3d01295b1754747d7949b883ef3ffe4bedf39a09db74"
     },
     {
       "id": "samsung_kr_us",
@@ -135,7 +135,7 @@
       "gmsCapable": true,
       "needsNotificationFix": false,
       "supportsLocaleForce": false,
-      "sha256": "4c43f0611db17a6fb38fbe194a7b9211fbfd5a2486513e87a35a9d745d2e18ba"
+      "sha256": "d429504ceb7fdc90ee11ad83e4ea1d40838ffd8157d3323a7ad9f970e9a16888"
     },
     {
       "id": "pixel_imported",
@@ -230,7 +230,7 @@
       "gmsCapable": true,
       "needsNotificationFix": false,
       "supportsLocaleForce": false,
-      "sha256": "01002d6a8e8a3ee25922eafbc63d2a64ac49a93338aade7e47d4c4df6a25c152"
+      "sha256": "7e23708b5381cbe978c8530d4159d4fb8fb4275d41d3631f869aa1a67ab13095"
     }
   ]
 }

@@ -175,7 +175,7 @@ object SafetyGate {
                 if (!isValidPackageName(pkg)) {
                     return SafetyDecision.Blocked("Mã gói ứng dụng không hợp lệ ($pkg).")
                 }
-                if (pkg in ProtectedPackages.CORE_SYSTEM || pkg in driver.protectedPackages) {
+                if (pkg in SmartJunkCatalog.ESSENTIAL_PROTECTED_PACKAGES || pkg in driver.protectedPackages) {
                     return SafetyDecision.Blocked("Gói hệ thống lõi ($pkg) bị khóa cứng để tránh lỗi khởi động.")
                 }
                 if (!removalTier.equals("Recommended", ignoreCase = true)) {
@@ -192,7 +192,7 @@ object SafetyGate {
                 if (!isValidPackageName(pkg)) {
                     return SafetyDecision.Blocked("Mã gói ứng dụng không hợp lệ ($pkg).")
                 }
-                if (pkg in ProtectedPackages.CORE_SYSTEM || pkg in driver.protectedPackages) {
+                if (pkg in SmartJunkCatalog.ESSENTIAL_PROTECTED_PACKAGES || pkg in driver.protectedPackages) {
                     return SafetyDecision.Blocked("Không được phép đóng băng gói hệ thống lõi ($pkg).")
                 }
                 SafetyDecision.Allowed
@@ -299,7 +299,7 @@ object SafetyGate {
                     if (driver == null) {
                         return SafetyDecision.Blocked("Chưa tải hồ sơ máy nên đã khóa giới hạn chạy nền.")
                     }
-                    if (pkg in ProtectedPackages.CORE_SYSTEM || pkg in driver.protectedPackages) {
+                    if (pkg in SmartJunkCatalog.ESSENTIAL_PROTECTED_PACKAGES || pkg in driver.protectedPackages) {
                         return SafetyDecision.Blocked("Không được phép giới hạn chạy nền gói hệ thống lõi ($pkg).")
                     }
                 }
@@ -325,7 +325,7 @@ object SafetyGate {
                 if (!isValidPackageName(pkg)) {
                     return SafetyDecision.Blocked("Mã gói ứng dụng không hợp lệ ($pkg).")
                 }
-                if (pkg in ProtectedPackages.CORE_SYSTEM || pkg in driver?.protectedPackages.orEmpty()) {
+                if (pkg in SmartJunkCatalog.ESSENTIAL_PROTECTED_PACKAGES || pkg in driver?.protectedPackages.orEmpty()) {
                     return SafetyDecision.Blocked("Không thay đổi quyền này cho gói hệ thống ($pkg).")
                 }
                 SafetyDecision.Allowed

@@ -336,11 +336,15 @@ class LocalAdbManager internal constructor(
         if (immediate != null) {
             val res = runCatching { connectWithCandidates(immediate.host, immediate.port) }
             if (res.getOrDefault(false)) return true
-            res.exceptionOrNull()?.let { if (!isNetworkConnectFailure(it)) throw it }
+            val err = res.exceptionOrNull()
+            if (err != null && !isNetworkConnectFailure(err)) throw err
+            // Stale port (e.g. user toggled Wireless Debugging): force fresh NSD connect scan
+            discovery.refreshConnectDiscovery()
+        } else {
+            discovery.startDiscovery(includePairing = false, includeConnect = true)
         }
 
         // 2. Scan via resilient NsdManager discovery (without libadb's 127.0.0.1 bind bug)
-        discovery.startDiscovery(includePairing = false, includeConnect = true)
         val deadline = System.currentTimeMillis() + 3200L
         var waitedEndpoint: DiscoveredAdbEndpoint? = null
         while (System.currentTimeMillis() < deadline) {

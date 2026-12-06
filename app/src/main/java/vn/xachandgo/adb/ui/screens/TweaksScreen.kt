@@ -145,11 +145,14 @@ fun TweaksScreen(
     val showDnsCard = matches(TweakCategoryFilter.PRIVACY_NETWORK, strings.featDnsTitle, strings.featDnsDesc, "dns", "adguard", "cloudflare", "quad9", "quảng cáo")
     val showAnimCard = matches(TweakCategoryFilter.DISPLAY_SMOOTH, strings.featAnimTitle, strings.featAnimDesc, "0.5x", "animation", "hiệu ứng", "mượt")
     val showRefreshCard = matches(TweakCategoryFilter.DISPLAY_SMOOTH, strings.featRefreshTitle, strings.featRefreshDesc, "hz", "144hz", "120hz", "90hz", "60hz", "tần số quét", "refresh")
-    val showBlurCard = state.device.sdkInt >= 31 && matches(TweakCategoryFilter.DISPLAY_SMOOTH, strings.featBlurTitle, strings.featBlurDesc, "blur", "mờ", "gpu")
+    val showBlurCard = state.device.sdkInt >= 31 &&
+        (state.deviceCapabilities.supportsWindowBlurs || !state.isAdbConnected || state.showAllHardwareTweaks) &&
+        matches(TweakCategoryFilter.DISPLAY_SMOOTH, strings.featBlurTitle, strings.featBlurDesc, "blur", "mờ", "gpu")
     val showDensityCard = matches(TweakCategoryFilter.DISPLAY_SMOOTH, strings.featDensityTitle, strings.featDensityDesc, "dpi", "density", "chữ")
     val showTrimCard = matches(TweakCategoryFilter.BATTERY_BACKGROUND, strings.featTrimCacheTitle, strings.featTrimCacheDesc, "cache", "bộ nhớ đệm", "dọn")
     val showDozeCard = state.device.sdkInt >= 30 && matches(TweakCategoryFilter.BATTERY_BACKGROUND, strings.featDozeTitle, strings.featDozeDesc, "doze", "pin", "ngủ sâu")
-    val showRamPlusCard = matches(TweakCategoryFilter.BATTERY_BACKGROUND, strings.featRamPlusTitle, strings.featRamPlusDesc, "ram", "ảo", "swap")
+    val showRamPlusCard = (state.deviceCapabilities.supportsRamExpand || !state.isAdbConnected || state.showAllHardwareTweaks) &&
+        matches(TweakCategoryFilter.BATTERY_BACKGROUND, strings.featRamPlusTitle, strings.featRamPlusDesc, "ram", "ảo", "swap")
     val showFixedPerfCard = state.device.sdkInt >= 30 && matches(TweakCategoryFilter.DISPLAY_SMOOTH, strings.featFixedPerfTitle, strings.featFixedPerfDesc, "game", "hiệu năng", "cpu", "performance")
     val showArtCard = matches(TweakCategoryFilter.DISPLAY_SMOOTH, strings.featArtTitle, strings.featArtDesc, "art", "biên dịch", "mượt")
     val showCaptiveCard = matches(TweakCategoryFilter.PRIVACY_NETWORK, strings.featCaptiveTitle, strings.featCaptiveDesc, "wifi", "captive", "cổng")
@@ -402,34 +405,42 @@ fun TweaksScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    CompactHzPill(
-                                        text = strings.btnRefresh60,
-                                        selected = activeHz.startsWith("60"),
-                                        enabled = canApplyGeneral,
-                                        onClick = { vm.applyRefreshRate("60.0", "60.0") },
-                                        modifier = Modifier.testTag("btn_hz_60")
-                                    )
-                                    CompactHzPill(
-                                        text = strings.btnRefresh90,
-                                        selected = activeHz.startsWith("90"),
-                                        enabled = canApplyGeneral,
-                                        onClick = { vm.applyRefreshRate("90.0", "90.0") },
-                                        modifier = Modifier.testTag("btn_hz_90")
-                                    )
-                                    CompactHzPill(
-                                        text = strings.btnRefresh120,
-                                        selected = activeHz.startsWith("120"),
-                                        enabled = canApplyGeneral,
-                                        onClick = { vm.applyRefreshRate("120.0", "120.0") },
-                                        modifier = Modifier.testTag("btn_hz_120")
-                                    )
-                                    CompactHzPill(
-                                        text = strings.btnRefresh144,
-                                        selected = activeHz.startsWith("144"),
-                                        enabled = canApplyGeneral,
-                                        onClick = { vm.applyRefreshRate("144.0", "144.0") },
-                                        modifier = Modifier.testTag("btn_hz_144")
-                                    )
+                                    if (state.showAllHardwareTweaks || state.deviceCapabilities.supportsHzOption(60)) {
+                                        CompactHzPill(
+                                            text = strings.btnRefresh60,
+                                            selected = activeHz.startsWith("60"),
+                                            enabled = canApplyGeneral,
+                                            onClick = { vm.applyRefreshRate("60.0", "60.0") },
+                                            modifier = Modifier.testTag("btn_hz_60")
+                                        )
+                                    }
+                                    if (state.showAllHardwareTweaks || state.deviceCapabilities.supportsHzOption(90)) {
+                                        CompactHzPill(
+                                            text = strings.btnRefresh90,
+                                            selected = activeHz.startsWith("90"),
+                                            enabled = canApplyGeneral,
+                                            onClick = { vm.applyRefreshRate("90.0", "90.0") },
+                                            modifier = Modifier.testTag("btn_hz_90")
+                                        )
+                                    }
+                                    if (state.showAllHardwareTweaks || state.deviceCapabilities.supportsHzOption(120)) {
+                                        CompactHzPill(
+                                            text = strings.btnRefresh120,
+                                            selected = activeHz.startsWith("120"),
+                                            enabled = canApplyGeneral,
+                                            onClick = { vm.applyRefreshRate("120.0", "120.0") },
+                                            modifier = Modifier.testTag("btn_hz_120")
+                                        )
+                                    }
+                                    if (state.showAllHardwareTweaks || state.deviceCapabilities.supportsHzOption(144)) {
+                                        CompactHzPill(
+                                            text = strings.btnRefresh144,
+                                            selected = activeHz.startsWith("144"),
+                                            enabled = canApplyGeneral,
+                                            onClick = { vm.applyRefreshRate("144.0", "144.0") },
+                                            modifier = Modifier.testTag("btn_hz_144")
+                                        )
+                                    }
                                     CompactHzPill(
                                         text = strings.btnRefreshDefault,
                                         selected = status.phase != ApplyPhase.APPLIED,
@@ -934,6 +945,27 @@ fun TweaksScreen(
                         },
                         switchTag = switchTag
                     )
+                }
+            }
+
+            if (state.isAdbConnected) {
+                item {
+                    Spacer(Modifier.height(10.dp))
+                    TextButton(
+                        onClick = { vm.toggleShowAllHardwareTweaks() },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("btn_toggle_hardware_tweaks")
+                    ) {
+                        Text(
+                            text = if (state.showAllHardwareTweaks) {
+                                strings.btnHideUnsupportedTweaks
+                            } else {
+                                strings.btnShowAllHardwareTweaks
+                            },
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
                 }
             }
         }

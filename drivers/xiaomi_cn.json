@@ -303,6 +303,30 @@
       "desc": "Ví điện tử nội địa Trung Quốc"
     },
     {
+      "pkg": "com.miui.hybrid.accessory",
+      "label": "Quick Apps Accessory",
+      "removal": "Recommended",
+      "desc": "Thành phần phụ của Quick Apps"
+    },
+    {
+      "pkg": "com.miui.yellowpage",
+      "label": "Mi Yellow Pages",
+      "removal": "Recommended",
+      "desc": "Danh bạ dịch vụ nội địa Trung Quốc"
+    },
+    {
+      "pkg": "com.miui.miservice",
+      "label": "Xiaomi Service & Feedback",
+      "removal": "Recommended",
+      "desc": "Dịch vụ phản hồi & chẩn đoán Xiaomi"
+    },
+    {
+      "pkg": "com.xiaomi.payment",
+      "label": "Xiaomi Payment",
+      "removal": "Recommended",
+      "desc": "Cổng thanh toán nội địa Xiaomi"
+    },
+    {
       "pkg": "com.xiaomi.joyose",
       "label": "Joyose",
       "removal": "Advanced",

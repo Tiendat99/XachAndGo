@@ -215,6 +215,42 @@
       "label": "Print Spooler",
       "removal": "Recommended",
       "desc": "Dịch vụ in ấn mặc định"
+    },
+    {
+      "pkg": "com.android.bookmarkprovider",
+      "label": "Bookmark Provider",
+      "removal": "Recommended",
+      "desc": "Đồng bộ dấu trang trình duyệt cũ"
+    },
+    {
+      "pkg": "com.android.egg",
+      "label": "Android Easter Egg",
+      "removal": "Recommended",
+      "desc": "Trò chơi ẩn theo phiên bản Android"
+    },
+    {
+      "pkg": "com.transsion.phoenix",
+      "label": "Phoenix Browser",
+      "removal": "Recommended",
+      "desc": "Trình duyệt cài sẵn đẩy tin tức"
+    },
+    {
+      "pkg": "com.transsion.palmstore",
+      "label": "Palm Store",
+      "removal": "Recommended",
+      "desc": "Kho ứng dụng phụ HiOS / XOS"
+    },
+    {
+      "pkg": "com.ironsource.appcloud.oobe",
+      "label": "AppCloud Bloat Installer",
+      "removal": "Recommended",
+      "desc": "Gợi ý cài app quảng cáo khi mới mở máy"
+    },
+    {
+      "pkg": "com.digitalturbine.ignite",
+      "label": "Digital Turbine Ignite",
+      "removal": "Recommended",
+      "desc": "Nền tảng đẩy app quảng cáo đối tác"
     }
   ]
 }

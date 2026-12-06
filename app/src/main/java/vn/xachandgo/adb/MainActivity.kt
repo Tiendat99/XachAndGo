@@ -117,11 +117,11 @@ class MainActivity : ComponentActivity() {
             DisposableEffect(isDarkTheme) {
                 enableEdgeToEdge(
                     statusBarStyle = if (isDarkTheme) {
-                        SystemBarStyle.dark(android.graphics.Color.parseColor("#101412"))
+                        SystemBarStyle.dark(android.graphics.Color.parseColor("#0D110F"))
                     } else {
                         SystemBarStyle.light(
-                            android.graphics.Color.parseColor("#F6F8F7"),
-                            android.graphics.Color.parseColor("#E1E6E2")
+                            android.graphics.Color.parseColor("#F7FAF8"),
+                            android.graphics.Color.parseColor("#E4ECE7")
                         )
                     }
                 )
@@ -327,7 +327,7 @@ private fun DroidTuneAppContent(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -336,7 +336,7 @@ private fun DroidTuneAppContent(
                             phase = state.adbConnectionPhase,
                             isBusy = showTopProgress,
                             appliedPercent = state.appliedPercent,
-                            size = 34.dp,
+                            size = 32.dp,
                             modifier = Modifier.testTag("brand_state_badge")
                         )
                         Text(
@@ -493,8 +493,8 @@ private fun DroidTuneAppContent(
                     modifier = Modifier
                         .widthIn(max = if (state.device.isTablet) 760.dp else 560.dp)
                         .fillMaxSize()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     // Compact non-blocking status slot (progress OR compact 2-line error OR 1-line update)
                     AnimatedVisibility(
@@ -712,6 +712,16 @@ private fun shareDiagnosticReport(context: Context, report: String) {
 internal fun openDeveloperSettingsSafely(context: Context) {
     runCatching {
         context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+    }.onFailure {
+        runCatching {
+            context.startActivity(Intent(Settings.ACTION_SETTINGS))
+        }
+    }
+}
+
+internal fun openAboutPhoneSettingsSafely(context: Context) {
+    runCatching {
+        context.startActivity(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS))
     }.onFailure {
         runCatching {
             context.startActivity(Intent(Settings.ACTION_SETTINGS))

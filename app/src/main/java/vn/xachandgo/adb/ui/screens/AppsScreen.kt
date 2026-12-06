@@ -44,9 +44,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import vn.xachandgo.adb.core.AppGroupContext
 import vn.xachandgo.adb.core.BloatwareEntry
+import vn.xachandgo.adb.core.JunkCategory
 import vn.xachandgo.adb.core.PopularAppCategory
 import vn.xachandgo.adb.core.PopularAppsCatalog
 import vn.xachandgo.adb.core.ProtectedPackages
+import vn.xachandgo.adb.core.SmartJunkCatalog
+import vn.xachandgo.adb.ui.AppLanguage
 import vn.xachandgo.adb.ui.AppStrings
 import vn.xachandgo.adb.ui.MainUiState
 import vn.xachandgo.adb.ui.MainViewModel
@@ -89,6 +92,7 @@ fun AppsScreen(
 
     val filteredBloat = remember(
         driver?.bloatware,
+        state.auditReport?.detectedJunk,
         q,
         filter,
         state.installedPackages,
@@ -96,13 +100,38 @@ fun AppsScreen(
         state.uninstalledUser0Packages,
         state.frozenPackages
     ) {
-        driver?.bloatware.orEmpty().filter { item ->
+        val baseDriverEntries = driver?.bloatware.orEmpty()
+        val extraUniversalEntries = if (filter == AppsTabFilter.RECOMMENDED && state.installedPackages.isNotEmpty()) {
+            val driverPkgs = baseDriverEntries.map { it.pkg }.toSet()
+            val detected = state.auditReport?.detectedJunk ?: SmartJunkCatalog.scanInstalledJunk(
+                installedPackages = state.installedPackages,
+                thirdPartyPackages = state.thirdPartyPackages,
+                disabledPackages = state.disabledPackages,
+                frozenPackages = state.frozenPackages,
+                uninstalledUser0Packages = state.uninstalledUser0Packages,
+                driver = driver
+            )
+            detected.filter { it.pkg !in driverPkgs }
+                .map { junk ->
+                    BloatwareEntry(
+                        pkg = junk.pkg,
+                        label = junk.label,
+                        removal = if (junk.category == JunkCategory.SAFE_BLOAT) "Recommended" else "Advanced",
+                        desc = if (state.language == AppLanguage.VI) junk.reasonVi else junk.reasonEn
+                    )
+                }
+        } else {
+            emptyList()
+        }
+        val combinedEntries = baseDriverEntries + extraUniversalEntries
+        combinedEntries.filter { item ->
             val matchesQuery = q.isEmpty() ||
                 item.label.lowercase().contains(q) ||
                 item.pkg.lowercase().contains(q) ||
                 item.desc.lowercase().contains(q)
             val matchesFilter = when (filter) {
-                AppsTabFilter.RECOMMENDED -> item.removal.equals("Recommended", ignoreCase = true)
+                AppsTabFilter.RECOMMENDED -> item.removal.equals("Recommended", ignoreCase = true) ||
+                    extraUniversalEntries.any { it.pkg == item.pkg }
                 AppsTabFilter.ALL_DRIVER -> true
                 AppsTabFilter.DISABLED_FROZEN ->
                     item.pkg in state.disabledPackages ||
@@ -126,6 +155,28 @@ fun AppsScreen(
                 }
             }.thenByDescending { it.removal.equals("Recommended", ignoreCase = true) }
         )
+    }
+
+    val detectedBatteryHogs = remember(
+        state.auditReport?.batteryHogs,
+        state.installedPackages,
+        state.disabledPackages,
+        state.frozenPackages,
+        state.restrictedPackages,
+        q,
+        filter
+    ) {
+        if (filter != AppsTabFilter.RECOMMENDED || state.installedPackages.isEmpty()) return@remember emptyList()
+        val rawHogs = state.auditReport?.batteryHogs ?: SmartJunkCatalog.scanBatteryHogs(
+            installedPackages = state.installedPackages,
+            disabledPackages = state.disabledPackages,
+            frozenPackages = state.frozenPackages,
+            restrictedPackages = state.restrictedPackages,
+            unrestrictedConfirmed = state.unrestrictedHogPackages
+        )
+        rawHogs.filter { hog ->
+            q.isEmpty() || hog.label.lowercase().contains(q) || hog.pkg.lowercase().contains(q)
+        }
     }
 
     val extraManagedPackages = remember(
@@ -270,7 +321,7 @@ fun AppsScreen(
             // 1-Tap Recommended Debloat Banner
             if (driver != null && filter != AppsTabFilter.ALL_INSTALLED && filter != AppsTabFilter.DISABLED_FROZEN) {
                 item {
-                    val candidates = state.recommendedDebloatCandidatesCount
+                    val candidates = state.detectedUniversalSafeJunkCount
                     val pctRec = state.debloatRecommendedPercent
                     val totalRec = state.recommendedDebloatTotalCount
                     val doneRec = state.recommendedDebloatAppliedCount
@@ -309,6 +360,85 @@ fun AppsScreen(
                             )
                         }
                     }
+                }
+            }
+
+            // Detected Background Battery Hogs Section (only in Recommended tab when found)
+            if (filter == AppsTabFilter.RECOMMENDED && detectedBatteryHogs.isNotEmpty()) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = strings.appsSectionHogsTitle,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            GmailPillActionButton(
+                                text = strings.btnRestrictAllHogs(detectedBatteryHogs.size),
+                                enabled = canMutate,
+                                highlighted = true,
+                                onClick = { vm.restrictAllBatteryHogs() },
+                                modifier = Modifier.testTag("btn_restrict_all_hogs")
+                            )
+                        }
+                    }
+                }
+                itemsIndexed(detectedBatteryHogs, key = { _, hog -> "hog_${hog.pkg}" }) { index, hog ->
+                    val hogReason = if (state.language == AppLanguage.VI) hog.reasonVi else hog.reasonEn
+                    GmailGroupedRow(
+                        position = groupPositionFor(index, detectedBatteryHogs.size)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            GmailAppAvatar(label = hog.label)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = hog.label,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = hogReason,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            GmailPillActionButton(
+                                text = strings.btnRestrictBg,
+                                enabled = canMutate,
+                                onClick = { vm.restrictAppBackground(hog.pkg, true) },
+                                modifier = Modifier.testTag("btn_restrict_hog_${hog.pkg}")
+                            )
+                        }
+                    }
+                }
+                item {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = strings.appsSectionJunkTitle,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                    )
                 }
             }
 
@@ -495,8 +625,8 @@ fun AppsScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = item.pkg,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                        text = item.desc.ifBlank { item.pkg },
+                                        style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -555,14 +685,12 @@ fun AppsScreen(
                                         containerColor = if (isDisabledOrRemoved || isFrozen || isRecommended) ext.successContainer else ext.warningContainer,
                                         contentColor = if (isDisabledOrRemoved || isFrozen || isRecommended) ext.successContent else ext.warningContent
                                     )
-                                    if (item.desc.isNotBlank()) {
                                         Text(
-                                            text = item.desc,
-                                            style = MaterialTheme.typography.bodySmall,
+                                            text = item.pkg,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.weight(1f)
                                         )
-                                    }
                                 }
                             }
                         }

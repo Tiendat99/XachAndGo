@@ -267,6 +267,24 @@
       "label": "ColorOS Telemetry",
       "removal": "Recommended",
       "desc": "Dịch vụ thu thập thống kê hệ thống"
+    },
+    {
+      "pkg": "com.oplus.crashbox",
+      "label": "Oplus CrashBox",
+      "removal": "Recommended",
+      "desc": "Thu thập báo cáo lỗi chạy nền"
+    },
+    {
+      "pkg": "com.coloros.childrenspace",
+      "label": "Kids Space",
+      "removal": "Recommended",
+      "desc": "Chế độ trẻ em cài sẵn"
+    },
+    {
+      "pkg": "com.facebook.services",
+      "label": "Meta Services",
+      "removal": "Recommended",
+      "desc": "Dịch vụ chạy nền của Meta"
     }
   ]
 }

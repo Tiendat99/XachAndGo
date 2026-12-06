@@ -30,21 +30,23 @@ class LauncherIconAndResourcesTest {
     }
 
     @Test
-    fun `launcher, round launcher, and brand hand drawables inflate cleanly`() {
+    fun `launcher, round launcher, brand mark, and notification status drawables inflate cleanly`() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val launcher = ContextCompat.getDrawable(ctx, R.mipmap.ic_launcher)
         val roundLauncher = ContextCompat.getDrawable(ctx, R.mipmap.ic_launcher_round)
-        val brandHand = ContextCompat.getDrawable(ctx, R.drawable.ic_hand_brand)
+        val brandMark = ContextCompat.getDrawable(ctx, R.drawable.ic_app_brand)
+        val statusIcon = ContextCompat.getDrawable(ctx, R.drawable.ic_stat_app)
 
         assertNotNull(launcher)
         assertNotNull(roundLauncher)
-        assertNotNull(brandHand)
+        assertNotNull(brandMark)
+        assertNotNull(statusIcon)
         assertTrue(launcher is AdaptiveIconDrawable)
         assertTrue(roundLauncher is AdaptiveIconDrawable)
     }
 
     @Test
-    fun `5-finger hand foreground vector keeps all geometry strictly inside 33dp adaptive safe zone`() {
+    fun `minimalist phone-check foreground vector keeps all geometry strictly inside 33dp adaptive safe zone`() {
         val xmlFile = resolveResDrawable("ic_launcher_foreground.xml")
         val factory = XmlPullParserFactory.newInstance().apply {
             isNamespaceAware = true
@@ -55,12 +57,10 @@ class LauncherIconAndResourcesTest {
 
         val androidNs = "http://schemas.android.com/apk/res/android"
         var currentTranslateY = 0.0
-        var strokePathsCount = 0
-        var filledPathsCount = 0
+        var pathCount = 0
         var maxRadiusFromCenter = 0.0
 
         val numberPairRegex = Regex("(-?\\d+(?:\\.\\d+)?),(-?\\d+(?:\\.\\d+)?)")
-        val arcPrefixRegex = Regex("^A(-?\\d+(?:\\.\\d+)?),(-?\\d+(?:\\.\\d+)?)")
 
         var event = parser.eventType
         while (event != XmlPullParser.END_DOCUMENT) {
@@ -68,9 +68,9 @@ class LauncherIconAndResourcesTest {
                 if (parser.name == "group") {
                     currentTranslateY = parser.getAttributeValue(androidNs, "translateY")?.toDoubleOrNull() ?: 0.0
                 } else if (parser.name == "path") {
+                    pathCount++
                     val pathData = parser.getAttributeValue(androidNs, "pathData").orEmpty()
                     val strokeWidth = parser.getAttributeValue(androidNs, "strokeWidth")?.toDoubleOrNull() ?: 0.0
-                    if (strokeWidth > 0.0) strokePathsCount++ else filledPathsCount++
 
                     // Skip arc radii numbers ("A rx,ry ...") when scanning coordinate pairs
                     val cleaned = pathData.replace(Regex("A\\s*-?\\d+(?:\\.\\d+)?,-?\\d+(?:\\.\\d+)?\\s+\\d+\\s+\\d,\\d"), "")
@@ -86,8 +86,6 @@ class LauncherIconAndResourcesTest {
                             dist <= 33.0
                         )
                     }
-                    // Sanity-check arc command not accidentally skipped empty
-                    arcPrefixRegex.find(pathData)
                 }
             } else if (event == XmlPullParser.END_TAG && parser.name == "group") {
                 currentTranslateY = 0.0
@@ -95,25 +93,23 @@ class LauncherIconAndResourcesTest {
             event = parser.next()
         }
 
-        // At least 5 fingers in foreground + 5 fingers in shadow = 10 stroke paths, plus palm/accent fills
-        assertTrue("Expected >= 10 finger stroke paths (5 main + 5 shadow), got $strokePathsCount", strokePathsCount >= 10)
-        assertTrue("Expected palm and badge fills, got $filledPathsCount", filledPathsCount >= 3)
-        assertTrue("Hand artwork too tiny ($maxRadiusFromCenter)", maxRadiusFromCenter >= 20.0)
+        assertTrue("Expected clean minimalist foreground geometry (3..8 paths), got $pathCount", pathCount in 3..8)
+        assertTrue("Icon artwork too tiny ($maxRadiusFromCenter)", maxRadiusFromCenter >= 18.0)
     }
 
     @Test
-    fun `monochrome 5-finger hand layer has all 5 finger paths plus palm within safe zone`() {
-        val monoFile = resolveResDrawable("ic_launcher_monochrome.xml")
-        val content = monoFile.readText(Charsets.UTF_8)
-        val strokeCount = Regex("android:strokeLineCap=\"round\"").findAll(content).count()
-        assertTrue("Expected 5 rounded finger paths in monochrome icon, got $strokeCount", strokeCount == 5)
+    fun `monochrome adaptive layer uses crisp evenOdd cutout and stays simple`() {
+        val monoContent = resolveResDrawable("ic_launcher_monochrome.xml").readText(Charsets.UTF_8)
+        assertTrue(monoContent.contains("android:fillType=\"evenOdd\""))
+        val pathCount = Regex("<path\\b").findAll(monoContent).count()
+        assertTrue("Expected minimalist monochrome paths (1..4), got $pathCount", pathCount in 1..4)
     }
 
     @Test
-    fun `launcher icon uses friendly green palette and Android robot palm emblem`() {
+    fun `launcher icon uses calm friendly green palette`() {
         val fg = resolveResDrawable("ic_launcher_foreground.xml").readText(Charsets.UTF_8)
         val bg = resolveResDrawable("ic_launcher_background.xml").readText(Charsets.UTF_8)
-        assertTrue("Foreground must contain Android green emblem", fg.contains("#1E8E3E", ignoreCase = true))
+        assertTrue("Foreground must contain Android green accent", fg.contains("#1E8E3E", ignoreCase = true))
         assertTrue("Background must contain Android green gradient", bg.contains("#34A853", ignoreCase = true) && bg.contains("#137333", ignoreCase = true))
     }
 }

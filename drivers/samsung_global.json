@@ -281,6 +281,36 @@
       "label": "Meta App Manager",
       "removal": "Recommended",
       "desc": "Trình cập nhật nền của Meta"
+    },
+    {
+      "pkg": "com.samsung.android.game.gamehome",
+      "label": "Gaming Hub",
+      "removal": "Recommended",
+      "desc": "Trung tâm trò chơi Samsung"
+    },
+    {
+      "pkg": "com.samsung.android.mateagent",
+      "label": "Galaxy Friends",
+      "removal": "Recommended",
+      "desc": "Dịch vụ phụ kiện đối tác Samsung"
+    },
+    {
+      "pkg": "com.samsung.android.mapsagent",
+      "label": "Samsung Maps Agent",
+      "removal": "Recommended",
+      "desc": "Trình gợi ý tải bản đồ cài sẵn"
+    },
+    {
+      "pkg": "com.samsung.android.app.watchmanagerstub",
+      "label": "Wearable Stub",
+      "removal": "Recommended",
+      "desc": "Trình mồi cài Galaxy Wearable"
+    },
+    {
+      "pkg": "com.microsoft.appmanager",
+      "label": "Microsoft App Manager",
+      "removal": "Recommended",
+      "desc": "Trình cài đặt nền đối tác Microsoft"
     }
   ]
 }

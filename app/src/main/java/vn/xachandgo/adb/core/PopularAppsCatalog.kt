@@ -39,13 +39,25 @@ object PopularAppsCatalog {
         PopularAppEntry("com.tencent.mm", "WeChat", PopularAppCategory.MESSAGING_NOTIFY),
         PopularAppEntry("org.thoughtcrime.securesms", "Signal", PopularAppCategory.MESSAGING_NOTIFY),
         PopularAppEntry("vn.com.vng.zalopay", "ZaloPay", PopularAppCategory.MESSAGING_NOTIFY),
+        PopularAppEntry("com.VCB", "Vietcombank", PopularAppCategory.MESSAGING_NOTIFY),
+        PopularAppEntry("vn.com.techcombank.bb.app", "Techcombank", PopularAppCategory.MESSAGING_NOTIFY),
+        PopularAppEntry("com.mbmobile", "MB Bank", PopularAppCategory.MESSAGING_NOTIFY),
+        PopularAppEntry("com.vnpay.bidv", "BIDV SmartBanking", PopularAppCategory.MESSAGING_NOTIFY),
+        PopularAppEntry("mobile.acb.com.vn", "ACB ONE", PopularAppCategory.MESSAGING_NOTIFY),
+        PopularAppEntry("com.tpb.mb.gprsandroid", "TPBank", PopularAppCategory.MESSAGING_NOTIFY),
+        PopularAppEntry("com.vnpay.vpbankonline", "VPBank NEO", PopularAppCategory.MESSAGING_NOTIFY),
+        PopularAppEntry("xyz.be.cake", "Cake", PopularAppCategory.MESSAGING_NOTIFY),
         PopularAppEntry("com.shopee.vn", "Shopee", PopularAppCategory.BACKGROUND_BATTERY_HOG),
         PopularAppEntry("com.lazada.android", "Lazada", PopularAppCategory.BACKGROUND_BATTERY_HOG),
         PopularAppEntry("vn.tiki.app.tikiandroid", "Tiki", PopularAppCategory.BACKGROUND_BATTERY_HOG),
         PopularAppEntry("com.ss.android.ugc.trill", "TikTok", PopularAppCategory.BACKGROUND_BATTERY_HOG),
         PopularAppEntry("com.zhiliaoapp.musically", "TikTok Global", PopularAppCategory.BACKGROUND_BATTERY_HOG),
+        PopularAppEntry("com.zhiliaoapp.musically.go", "TikTok Lite", PopularAppCategory.BACKGROUND_BATTERY_HOG),
+        PopularAppEntry("com.einnovation.temu", "Temu", PopularAppCategory.BACKGROUND_BATTERY_HOG),
+        PopularAppEntry("com.zzkko", "SHEIN", PopularAppCategory.BACKGROUND_BATTERY_HOG),
         PopularAppEntry("com.grabtaxi.passenger", "Grab", PopularAppCategory.BACKGROUND_BATTERY_HOG),
-        PopularAppEntry("com.be.user", "be", PopularAppCategory.BACKGROUND_BATTERY_HOG)
+        PopularAppEntry("com.be.user", "be", PopularAppCategory.BACKGROUND_BATTERY_HOG),
+        PopularAppEntry("com.gojek.app", "Gojek", PopularAppCategory.BACKGROUND_BATTERY_HOG)
     )
 
     private val LABEL_MAP: Map<String, String> = ENTRIES.associate { it.pkg to it.label }
@@ -103,7 +115,8 @@ object PopularAppsCatalog {
         "zalo", "messenger", "telegram", "whatsapp", "viber", "discord",
         "teams", "outlook", "slack", "wechat", "tencent.mm", "kakao",
         "signal", "securesms", "line.android", "momo", "zalopay", "vnid",
-        "vneid", "skype", "zoom", "gmail"
+        "vneid", "skype", "zoom", "gmail", "techcombank", "mbmobile",
+        "bidv", "vpbank", "tpb.mb", "acb.com", "cake"
     )
 
     private val DEFAULT_MESSAGING_FALLBACK = setOf(

@@ -41,9 +41,9 @@ No Shizuku • No PC after pairing • Fail-Closed Safety Gate • 1-Tap Snapsho
 
 ## 1. Why Xach & Go?
 
-- **Standalone Wireless ADB**: Uses `LocalAdbManager` (RSA-2048 + X.509 v3 in app-private `filesDir`), persistent shell streaming (`PersistentAdbShellSession`), mDNS discovery, and inline 6-digit notification pairing (`WirelessPairingNotificationService`).
-- **Calm Green Material 3 UI & Icon**: Features a friendly green 5-finger hand + Android robot icon and a calm, Gmail-inspired Material 3 layout with pill search bars, hairline-separated list groups, circular app avatars, and restrained green accents (`#1E8E3E` / `#E6F4EA`).
-- **Lean APK Footprint (< 50 MB)**: Built with R8 Full Mode and standard Android `HttpURLConnection` + `org.json` (~5–12 MB release target).
+- **Standalone Wireless ADB**: Uses `LocalAdbManager` (RSA-2048 + X.509 v3 in app-private `filesDir`), persistent shell streaming (`PersistentAdbShellSession`), mDNS discovery with stale-port refresh (`WirelessAdbDiscovery`), pre-ADB readiness detection (`AdbSetupInspector` with 1-line OEM hints), and inline 6-digit notification pairing (`WirelessPairingNotificationService`).
+- **Auto-Detected Junk, Hardware Audit & Minimalist UI**: Features a friendly minimalist smartphone + checkmark adaptive icon (`#34A853` -> `#0F9D58`) and a clean, breathable Material 3 UI (`KitKatTheme`, `MinimalSegmentedControl`, `MinimalScoreRing`, `GmailGroupedSurface`) paired with `SmartJunkCatalog` (cross-OEM bloatware, ad/telemetry heuristics, and background battery hogs) and `DeviceAuditScanner` (personalized 1-tap recommendations tailored to detected Hz/blur/RAM/storage).
+- **Lean APK Footprint (< 50 MB)**: Built with R8 Full Mode and standard Android `HttpURLConnection` + `org.json` (~12.2 MB release APK).
 - **On-Demand Single-Driver Fetch**: Detects brand, ROM region, form factor (`Phone` vs. `Tablet >= 600dp`), and GMS status first, then downloads `manifest.json` + **1 SHA-256-verified OEM driver** with offline cache fallback.
 - **1-Tap Snapshot Rollback**: Saves prior state before mutating across 11 reversible snapshot types (`SnapshotManager`), removes snapshots on shell failure, and restores changes in one tap.
 
@@ -92,17 +92,17 @@ All 15 OEM driver profiles live in [`drivers/manifest.json`](drivers/manifest.js
 
 ## 4. Core Modules & Features
 
-1. **Home Dashboard & 1-Tap Presets (`HomeScreen`)**:
-   - Live telemetry (`DeviceDiagnostics`: battery %, temperature, storage, RAM, active DNS, refresh rate, DPI).
-   - 3 one-tap presets (**Balanced**, **Max Battery**, **Smooth & Gaming**) + persisted notification/ART preferences.
+1. **Home Dashboard, Smart Audit & 1-Tap Apply (`HomeScreen`)**:
+   - **Pre-ADB Setup Readiness**: Automatically inspects Developer Options / Wireless Debugging state without ADB and displays OEM-accurate 1-line guidance (`AdbSetupInspector`) + direct Settings / About Phone shortcuts.
+   - **Personalized Device Audit (`DeviceAuditScanner`)**: Scans installed universal bloatware + telemetry suspects (`SmartJunkCatalog`), background battery hogs, messaging/VN banking apps, and real display refresh rates / blur / RAM Plus support to present 1-tap toggleable recommendations and live optimization score (`MinimalScoreRing`).
    - **Close ADB & Finish**: sets `development_settings_enabled=0` then `adb_enabled=0` and disconnects cleanly for Banking / VNeID apps.
 2. **System, Display & OEM Tweaks (`TweaksScreen`)**:
-   - Private DNS (AdGuard / Cloudflare / Quad9 / Custom), Animation Scale (`0.5x` / `0.0x`), Refresh Rate (`60 / 90 / 120 / 144Hz`), Disable GPU Blurs, Display DPI (`120..640`), Trim Caches, Fast Doze, Fixed Performance (Android 11+), Virtual RAM (`ram_expand_size`), Captive Portal, ART Dexopt, `vi-VN` locale force (CN ROMs), and deduplicated OEM driver `tweaks[]` with inline Revert.
+   - Private DNS (AdGuard / Cloudflare / Quad9 / Custom), Animation Scale (`0.5x` / `0.0x`), hardware-filtered Refresh Rate (`60 / 90 / 120 / 144Hz`), Disable GPU Blurs, Display DPI (`120..640`), Trim Caches, Fast Doze, Fixed Performance (Android 11+), Virtual RAM (`ram_expand_size`), Captive Portal, ART Dexopt, `vi-VN` locale force (CN ROMs), and deduplicated OEM driver `tweaks[]` with inline Revert.
    - Save & reuse notification keep-alive lists right inside the Notification Fix card.
-3. **Apps Manager, Contextual Lists & Quick Restore (`AppsScreen`)**:
-   - 3-stage reversible bloatware cleanup (`pm disable-user` -> `pm uninstall -k --user 0` -> `pm suspend --user 0`) locked to `Recommended` tier.
-   - Manage `All Installed` apps (`Freeze`, `Restrict Background`, `Prioritize Notifications`, Android 13+ `ACCESS_RESTRICTED_SETTINGS`).
-   - Unified `Disabled / Frozen` tab with **1-tap Quick Restore All**, plus **Contextual App Lists** (save named messaging or battery-heavy package lists and apply in 1 tap).
+3. **Apps Manager, Battery Hogs & Quick Restore (`AppsScreen`)**:
+   - 3-stage reversible bloatware cleanup (`pm disable-user` -> `pm uninstall -k --user 0` -> `pm suspend --user 0`) locked to `Recommended` tier, covering both OEM driver bloat and cross-OEM `SmartJunkCatalog` junk.
+   - Dedicated **Battery Hogs** audit strip with **1-tap Restrict All** (`restrictAllBatteryHogs`), plus `All Installed` apps (`Freeze`, `Restrict Background`, `Prioritize Notifications`, Android 13+ `ACCESS_RESTRICTED_SETTINGS`).
+   - Unified `Disabled / Frozen` tab with **1-tap Quick Restore All**, plus **Contextual App Lists** (save named messaging, VN banking, or battery-heavy package lists and apply in 1 tap).
 4. **1-Tap Rollback, JSON Profile Export/Import & Settings (`SettingsRestoreScreen`)**:
    - Individual & **Restore All** rollback across 11 snapshot types.
    - **Export / Import Configuration Profiles (JSON)**: Copy, save `.json`, share, or import validated configuration profiles across devices on the same ROM (`ConfigProfileManager`).
@@ -161,7 +161,7 @@ chmod +x gradlew
 ```
 
 > [!NOTE]
-> The automated suite includes **18 JVM/Robolectric/Compose test suites** (`LocalAdbCertificateTest`, `LocalAdbProtocolAndStreamTest`, `WirelessAdbDiscoveryTest`, `FloatingPairingTest`, `DeviceInspectorTest`, `GitHubDriverLoaderTest`, `SafetyGateTest`, `SnapshotManagerTest`, `ConfigProfileManagerTest`, `DriverCatalogValidationTest`, `PopularAppsCatalogTest`, `AppUpdateCheckerTest`, `DiagnosticReportBuilderTest`, `OptimizationEngineTest`, `AppStringsTest`, `MainViewModelTest`, `DroidTuneUiTest`, `LauncherIconAndResourcesTest`) plus instrumented `DeviceAndAppSmokeTest`.
+> The automated suite includes **21 JVM/Robolectric/Compose test suites** (`LocalAdbCertificateTest`, `LocalAdbProtocolAndStreamTest`, `WirelessAdbDiscoveryTest`, `AdbSetupInspectorTest`, `FloatingPairingTest`, `DeviceInspectorTest`, `GitHubDriverLoaderTest`, `SafetyGateTest`, `SmartJunkCatalogTest`, `SnapshotManagerTest`, `ConfigProfileManagerTest`, `DriverCatalogValidationTest`, `PopularAppsCatalogTest`, `AppUpdateCheckerTest`, `DiagnosticReportBuilderTest`, `OptimizationEngineTest`, `DeviceAuditScannerTest`, `AppStringsTest`, `MainViewModelTest`, `DroidTuneUiTest`, `LauncherIconAndResourcesTest`) plus instrumented `DeviceAndAppSmokeTest`.
 
 ---
 

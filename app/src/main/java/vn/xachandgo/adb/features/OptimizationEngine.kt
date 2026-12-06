@@ -45,8 +45,11 @@ data class AppliedSystemInspection(
     val systemLocales: String = "",
     val minRefreshRate: String = "",
     val peakRefreshRate: String = "",
+    val supportedRefreshRatesHz: List<Int> = emptyList(),
     val windowBlursDisabled: Boolean = false,
+    val windowBlursSupported: Boolean = true,
     val ramExpandSizeMb: String = "",
+    val ramExpandSupported: Boolean = false,
     val captivePortalMode: String = "",
     val aggressiveDoze: Boolean = false,
     val currentDensity: Int? = null,
@@ -80,6 +83,43 @@ class OptimizationEngine(
             disabledPackages = disabled,
             thirdPartyPackages = thirdParty
         )
+    }
+
+    /**
+     * Queries standby buckets / appops for candidate battery-hog packages in one fast batched call
+     * so the scanner only flags apps that are genuinely unrestricted on the device.
+     */
+    suspend fun probeUnrestrictedPackages(candidates: List<String>): Set<String> {
+        if (!adb.isSessionConnected || candidates.isEmpty()) return emptySet()
+        val valid = candidates.map { it.trim() }.filter { SafetyGate.isValidPackageName(it) }.distinct().take(20)
+        if (valid.isEmpty()) return emptySet()
+        val script = valid.joinToString("; ") { pkg ->
+            "echo \"__PKG__:$pkg=$(am get-standby-bucket $pkg 2>/dev/null)|$(cmd appops get $pkg RUN_ANY_IN_BACKGROUND 2>/dev/null | tr '\\n' ' ')\""
+        }
+        val res = adb.exec(script)
+        if (!res.isSuccess || res.output.isBlank()) return valid.toSet()
+        val unrestricted = linkedSetOf<String>()
+        var parsedAny = false
+        res.output.lineSequence().forEach { line ->
+            val clean = line.trim()
+            if (!clean.startsWith("__PKG__:")) return@forEach
+            val body = clean.removePrefix("__PKG__:")
+            val pkg = body.substringBefore("=").trim()
+            val detail = body.substringAfter("=", "").lowercase()
+            if (pkg.isNotBlank()) {
+                parsedAny = true
+                val isRestricted = detail.contains("restricted") ||
+                    detail.contains("rare") ||
+                    detail.contains("ignore") ||
+                    detail.contains("deny") ||
+                    detail.contains("45") || // STANDBY_BUCKET_RESTRICTED = 45
+                    detail.contains("40")    // STANDBY_BUCKET_RARE = 40
+                if (!isRestricted) {
+                    unrestricted += pkg
+                }
+            }
+        }
+        return if (parsedAny) unrestricted else valid.toSet()
     }
 
     suspend fun readDeviceDiagnostics(): DeviceDiagnostics {
@@ -167,6 +207,13 @@ class OptimizationEngine(
         val blurDisabledVal = if (device.sdkInt >= 31) {
             normalizeSettingValue(adb.exec("settings get global disable_window_blurs").output)
         } else ""
+        val blurProp = if (device.sdkInt >= 31) {
+            normalizeSettingValue(adb.exec("getprop ro.surface_flinger.supports_background_blur").output)
+        } else ""
+        val windowBlursSupported = device.sdkInt >= 31 &&
+            !blurProp.equals("0", ignoreCase = true) &&
+            !blurProp.equals("false", ignoreCase = true)
+        val supportedHz = DeviceAuditScanner.parseSupportedRefreshRates(adb.exec("dumpsys display").output)
         val (physDensity, ovrDensity) = parseWmDensity(adb.exec("wm density").output)
         doneInspectSteps++
 
@@ -404,8 +451,11 @@ class OptimizationEngine(
             systemLocales = locales,
             minRefreshRate = minHz,
             peakRefreshRate = peakHz,
+            supportedRefreshRatesHz = supportedHz,
             windowBlursDisabled = blurDisabledVal == "1",
+            windowBlursSupported = windowBlursSupported,
             ramExpandSizeMb = ramExpand,
+            ramExpandSupported = ramExpand.isNotBlank(),
             captivePortalMode = captivePortal,
             aggressiveDoze = dozeInactive == "300000",
             currentDensity = ovrDensity ?: physDensity,

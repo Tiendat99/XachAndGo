@@ -283,6 +283,24 @@
       "desc": "Dịch vụ cài đặt nền đối tác Amazon"
     },
     {
+      "pkg": "com.miui.hybrid",
+      "label": "Quick Apps Service",
+      "removal": "Recommended",
+      "desc": "Nền tảng ứng dụng nhanh hay đẩy quảng cáo"
+    },
+    {
+      "pkg": "com.miui.miservice",
+      "label": "Xiaomi Service & Feedback",
+      "removal": "Recommended",
+      "desc": "Dịch vụ phản hồi & chẩn đoán Xiaomi"
+    },
+    {
+      "pkg": "com.miui.yellowpage",
+      "label": "Mi Yellow Pages",
+      "removal": "Recommended",
+      "desc": "Danh bạ dịch vụ tích hợp"
+    },
+    {
       "pkg": "com.xiaomi.joyose",
       "label": "Joyose",
       "removal": "Advanced",

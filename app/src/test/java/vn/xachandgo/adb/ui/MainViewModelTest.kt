@@ -1001,4 +1001,90 @@ class MainViewModelTest {
         awaitCondition { !vm.uiState.value.isBusy && "org.telegram.messenger" in whitelisted }
         assertEquals(ApplyPhase.APPLIED, vm.uiState.value.featureStatuses[FeatureId.NOTIFICATIONS]?.phase)
     }
+
+    @Test
+    fun `smart device audit detects universal junk, toggles recommendations, applies bundle, and restricts battery hogs`() {
+        val disabled = mutableSetOf<String>()
+        val restricted = mutableSetOf<String>()
+        val installed = listOf(
+            "com.miui.analytics",
+            "com.facebook.system",
+            "com.shopee.vn",
+            "com.zing.zalo"
+        )
+        adb.isSessionConnected = true
+        adb.handler = { cmd ->
+            when {
+                cmd == "pm list packages" -> ShellResult(0, installed.joinToString("\n") { "package:$it" })
+                cmd == "pm list packages -3" -> ShellResult(0, listOf("com.shopee.vn", "com.zing.zalo").joinToString("\n") { "package:$it" })
+                cmd == "pm list packages -e" -> ShellResult(
+                    0,
+                    installed.filter { it !in disabled }.joinToString("\n") { "package:$it" }
+                )
+                cmd == "pm list packages -d" -> ShellResult(0, disabled.joinToString("\n") { "package:$it" })
+                cmd == "dumpsys display" -> ShellResult(
+                    0,
+                    "supportedModes [DisplayMode{id=1, width=1080, height=2400, fps=120.0}, DisplayMode{id=2, width=1080, height=2400, fps=60.0}]"
+                )
+                cmd == "getprop ro.surface_flinger.supports_background_blur" -> ShellResult(0, "1")
+                cmd == "settings get global ram_expand_size" -> ShellResult(0, "0")
+                cmd.contains("cmd appops get ") -> {
+                    val pkg = Regex("cmd appops get (\\S+) RUN_ANY_IN_BACKGROUND").find(cmd)?.groupValues?.get(1).orEmpty()
+                    ShellResult(0, if (pkg in restricted) "RUN_ANY_IN_BACKGROUND: ignore" else "RUN_ANY_IN_BACKGROUND: allow")
+                }
+                cmd.contains("pm disable-user --user 0 ") -> {
+                    Regex("pm disable-user --user 0 (\\S+)").findAll(cmd).forEach { disabled += it.groupValues[1].trim() }
+                    ShellResult(0, "new state: disabled-user")
+                }
+                cmd.contains("RUN_ANY_IN_BACKGROUND ignore") -> {
+                    Regex("cmd appops set (\\S+) RUN_ANY_IN_BACKGROUND ignore").findAll(cmd).forEach {
+                        restricted += it.groupValues[1].trim()
+                    }
+                    ShellResult(0, "")
+                }
+                else -> ShellResult(0, "")
+            }
+        }
+
+        val vm = MainViewModel(
+            application = app,
+            adb = adb,
+            driverLoader = FakeDriverRepository(DriverLoadResult.Success(TestFixtures.xiaomiCnDriver())),
+            snapshotManager = snapshots,
+            initialDevice = TestFixtures.device(sdkInt = 35),
+            autoLoadDriver = true
+        )
+        awaitCondition {
+            val s = vm.uiState.value
+            !s.isBusy && s.driver != null && s.installedPackages.isNotEmpty() && !s.auditReport?.recommendations.isNullOrEmpty()
+        }
+
+        val before = vm.uiState.value
+        val beforeRecs = before.auditReport!!.recommendations
+        assertEquals(120, before.deviceCapabilities.maxRefreshRateHz)
+        assertTrue(before.detectedUniversalSafeJunkCount >= 1)
+        assertTrue(before.detectedBatteryHogsCount >= 1)
+        assertTrue(beforeRecs.any { it.id == "junk_com.facebook.system" })
+        assertTrue(beforeRecs.any { it.id == "hog_com.shopee.vn" })
+
+        // Toggle optional Private DNS recommendation and verify effective selection updates cleanly
+        beforeRecs.firstOrNull { it.id == "feat_private_dns" }?.let { dnsRec ->
+            val wasSelected = before.isRecommendationSelected(dnsRec)
+            vm.toggleRecommendationSelection(dnsRec)
+            val toggled = vm.uiState.value
+            val refreshedRec = toggled.auditReport!!.recommendations.first { it.id == "feat_private_dns" }
+            assertEquals(!wasSelected, toggled.isRecommendationSelected(refreshedRec))
+        }
+
+        // Apply currently selected audit recommendations and verify universal + driver junk are disabled
+        vm.applyAuditRecommendations(extraNotifPackages = emptyList())
+        awaitCondition { !vm.uiState.value.isBusy && "com.facebook.system" in disabled }
+        assertTrue("com.miui.analytics" in disabled)
+        assertTrue("com.facebook.system" in disabled)
+
+        // Bulk-restrict remaining background battery hogs
+        vm.restrictAllBatteryHogs()
+        awaitCondition { !vm.uiState.value.isBusy && "com.shopee.vn" in restricted }
+        assertTrue("com.shopee.vn" in vm.uiState.value.restrictedPackages)
+    }
 }

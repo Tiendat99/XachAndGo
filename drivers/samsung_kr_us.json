@@ -292,6 +292,42 @@
       "label": "Meta App Manager",
       "removal": "Recommended",
       "desc": "Trình cập nhật nền của Meta"
+    },
+    {
+      "pkg": "com.tmobile.pr.adapt",
+      "label": "T-Mobile AppSelector",
+      "removal": "Recommended",
+      "desc": "Trình gợi ý cài app nhà mạng T-Mobile"
+    },
+    {
+      "pkg": "com.sprint.ce.updater",
+      "label": "Sprint Updater",
+      "removal": "Recommended",
+      "desc": "Trình cập nhật nhà mạng Mỹ"
+    },
+    {
+      "pkg": "com.dti.att",
+      "label": "DT Ignite (AT&T)",
+      "removal": "Recommended",
+      "desc": "Trình cài đặt app quảng cáo đối tác"
+    },
+    {
+      "pkg": "com.ironsource.appcloud.oobe",
+      "label": "AppCloud Bloat Installer",
+      "removal": "Recommended",
+      "desc": "Trình gợi ý cài app quảng cáo"
+    },
+    {
+      "pkg": "com.samsung.android.bixbyvision.framework",
+      "label": "Bixby Vision",
+      "removal": "Recommended",
+      "desc": "Khung nhận diện hình ảnh Bixby"
+    },
+    {
+      "pkg": "com.sec.android.mimage.avatarstickers",
+      "label": "AR Emoji Stickers",
+      "removal": "Recommended",
+      "desc": "Nhãn dán AR Emoji cài sẵn"
     }
   ]
 }

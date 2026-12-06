@@ -250,7 +250,7 @@ class WirelessPairingNotificationService : Service() {
         }
 
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_hand)
+            .setSmallIcon(R.drawable.ic_stat_app)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -293,7 +293,7 @@ class WirelessPairingNotificationService : Service() {
             }
 
             val replyAction = NotificationCompat.Action.Builder(
-                R.drawable.ic_stat_hand,
+                R.drawable.ic_stat_app,
                 actionLabel,
                 replyPending
             )

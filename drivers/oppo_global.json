@@ -247,6 +247,24 @@
       "label": "Amazon AppManager",
       "removal": "Recommended",
       "desc": "Dịch vụ cài đặt nền đối tác Amazon"
+    },
+    {
+      "pkg": "com.oplus.crashbox",
+      "label": "Oplus CrashBox",
+      "removal": "Recommended",
+      "desc": "Thu thập báo cáo lỗi chạy nền"
+    },
+    {
+      "pkg": "com.coloros.childrenspace",
+      "label": "Kids Space",
+      "removal": "Recommended",
+      "desc": "Chế độ trẻ em cài sẵn"
+    },
+    {
+      "pkg": "com.ironsource.appcloud.oobe",
+      "label": "AppCloud Bloat Installer",
+      "removal": "Recommended",
+      "desc": "Gợi ý cài ứng dụng quảng cáo đối tác"
     }
   ]
 }

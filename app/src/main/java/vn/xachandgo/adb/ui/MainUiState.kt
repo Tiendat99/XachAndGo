@@ -1,12 +1,17 @@
 package vn.xachandgo.adb.ui
 
 import vn.xachandgo.adb.BuildConfig
+import vn.xachandgo.adb.adb.AdbSetupReadiness
 import vn.xachandgo.adb.core.AppReleaseInfo
 import vn.xachandgo.adb.core.DeviceInfo
 import vn.xachandgo.adb.core.DriverTweak
 import vn.xachandgo.adb.core.OemDriver
 import vn.xachandgo.adb.core.SavedAppGroup
+import vn.xachandgo.adb.core.SmartJunkCatalog
 import vn.xachandgo.adb.core.SnapshotEntry
+import vn.xachandgo.adb.features.AuditRecommendation
+import vn.xachandgo.adb.features.DeviceAuditReport
+import vn.xachandgo.adb.features.DeviceCapabilities
 import vn.xachandgo.adb.features.DeviceDiagnostics
 import java.io.File
 
@@ -163,6 +168,7 @@ data class MainUiState(
     val isAdbConnected: Boolean = false,
     val adbConnectionPhase: AdbConnectionPhase = if (isAdbConnected) AdbConnectionPhase.CONNECTED else AdbConnectionPhase.DISCONNECTED,
     val hasPairedPreviously: Boolean = false,
+    val adbSetupReadiness: AdbSetupReadiness = AdbSetupReadiness(),
     val bankingApplied: Boolean = false,
     val isBusy: Boolean = false,
     val isDriverLoading: Boolean = false,
@@ -177,6 +183,12 @@ data class MainUiState(
     val driverError: Boolean = false,
     val driver: OemDriver? = null,
     val diagnostics: DeviceDiagnostics? = null,
+    val deviceCapabilities: DeviceCapabilities = DeviceCapabilities(),
+    val unrestrictedHogPackages: Set<String> = emptySet(),
+    val auditReport: DeviceAuditReport? = null,
+    val deselectedRecommendationIds: Set<String> = emptySet(),
+    val customSelectedRecommendationIds: Set<String> = emptySet(),
+    val showAllHardwareTweaks: Boolean = false,
     val installedPackages: Set<String> = emptySet(),
     val enabledPackages: Set<String> = emptySet(),
     val disabledPackages: Set<String> = emptySet(),
@@ -218,7 +230,31 @@ data class MainUiState(
         get() = (driver?.tweaks ?: emptyList()).filter { device.sdkInt >= it.minSdk }
 
     val recommendedTweaks: List<DriverTweak>
-        get() = applicableTweaks.filter { it.recommendedDefault }
+        get() = applicableTweaks.filter { it.recommendedDefault && it.id != "disable_window_blurs" }
+
+    val effectiveSelectedRecommendations: List<AuditRecommendation>
+        get() = auditReport?.recommendations.orEmpty().filter { rec ->
+            !rec.isApplied && (
+                (rec.defaultSelected && rec.id !in deselectedRecommendationIds) ||
+                    (!rec.defaultSelected && rec.id in customSelectedRecommendationIds)
+                )
+        }
+
+    fun isRecommendationSelected(rec: AuditRecommendation): Boolean =
+        if (rec.isApplied) true
+        else if (rec.defaultSelected) rec.id !in deselectedRecommendationIds
+        else rec.id in customSelectedRecommendationIds
+
+    val detectedUniversalSafeJunkCount: Int
+        get() = auditReport?.safeJunkCount ?: recommendedDebloatCandidatesCount
+
+    val detectedBatteryHogsCount: Int
+        get() = auditReport?.batteryHogCount ?: SmartJunkCatalog.scanBatteryHogs(
+            installedPackages = installedPackages,
+            disabledPackages = disabledPackages,
+            frozenPackages = frozenPackages,
+            restrictedPackages = restrictedPackages
+        ).size
 
     val coreAppliedCount: Int
         get() = coreOptimizeFeatures.count { featureStatuses[it]?.phase == ApplyPhase.APPLIED }

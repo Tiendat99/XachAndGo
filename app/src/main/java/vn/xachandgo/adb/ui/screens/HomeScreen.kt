@@ -1,8 +1,5 @@
 package vn.xachandgo.adb.ui.screens
 
-import android.content.Context
-import android.content.Intent
-import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -29,10 +26,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -44,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,12 +52,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import vn.xachandgo.adb.features.AuditBucket
+import vn.xachandgo.adb.features.AuditRecommendation
 import vn.xachandgo.adb.ui.AppLanguage
 import vn.xachandgo.adb.ui.AppStrings
 import vn.xachandgo.adb.ui.ApplyPhase
@@ -69,10 +68,10 @@ import vn.xachandgo.adb.ui.MainViewModel
 import vn.xachandgo.adb.ui.OptimizationPreset
 import vn.xachandgo.adb.ui.components.FeatureStatusBadge
 import vn.xachandgo.adb.ui.components.GmailGroupedSurface
-import vn.xachandgo.adb.ui.components.KitKatCard
 import vn.xachandgo.adb.ui.components.KitKatIcons
+import vn.xachandgo.adb.ui.components.MinimalScoreRing
+import vn.xachandgo.adb.ui.components.MinimalSegmentedControl
 import vn.xachandgo.adb.ui.components.StatusPill
-import vn.xachandgo.adb.ui.components.gmailFilterChipColors
 import vn.xachandgo.adb.ui.theme.LocalKitKatColors
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -93,19 +92,22 @@ fun HomeScreen(
     var userEditedPort by rememberSaveable { mutableStateOf(false) }
     var showManualPair by rememberSaveable { mutableStateOf(false) }
     var showChecklistPreview by rememberSaveable { mutableStateOf(false) }
+    var expandedBucket by rememberSaveable { mutableStateOf<AuditBucket?>(AuditBucket.JUNK_AND_BACKGROUND) }
 
+    // Always sync live mDNS pairing port unless user explicitly typed a custom port
     LaunchedEffect(state.discoveredPairingPort) {
         val detected = state.discoveredPairingPort
-        if (detected != null && !userEditedPort && pairPort.isBlank()) {
+        if (detected != null && !userEditedPort) {
             pairPort = detected.toString()
         }
     }
 
     val appliedPercent = state.appliedPercent
-    val appliedCount = state.appliedOptimizationCount
     val totalCount = state.totalOptimizationCount
     val canApplyGeneral = state.isAdbConnected && state.device.isYear2020OrNewer && !state.isBusy
     val presetRemaining = state.pendingCountForPreset(state.selectedPreset, includeArtInOneTap)
+    val audit = state.auditReport
+    val selectedAuditItems = state.effectiveSelectedRecommendations
 
     Column(
         modifier = Modifier
@@ -113,253 +115,119 @@ fun HomeScreen(
             .verticalScroll(rememberScrollState())
             .padding(bottom = 24.dp)
             .testTag("home_screen"),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Friendly Hero Summary + Live Device Health Chips (Gmail-density Google Green card)
-        val progressAccent = if (appliedPercent >= 100 && totalCount > 0) ext.successContent else ext.holoCyan
-        GmailGroupedSurface(
-            modifier = Modifier.testTag("optimize_summary_card")
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+        if (!state.isAdbConnected) {
+            // Calm, single-focus Minimalist Connection Experience
+            GmailGroupedSurface(
+                modifier = Modifier.testTag("flow_card")
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "$appliedPercent%",
-                            style = MaterialTheme.typography.headlineSmall.copy(
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.testTag("optimize_percent_badge")
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = strings.optimizeSummaryTitle,
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = FontWeight.Medium
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Text(
-                        text = "$appliedCount/$totalCount",
-                        style = MaterialTheme.typography.labelLarge.copy(fontFamily = FontFamily.Monospace),
-                        color = ext.successContent
-                    )
-                }
-
-                LinearProgressIndicator(
-                    progress = { (appliedPercent / 100f).coerceIn(0f, 1f) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(CircleShape),
-                    color = progressAccent,
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant
-                )
-
-                if (state.isAdbConnected && state.diagnostics != null) {
-                    val diag = state.diagnostics
-                    FlowRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("diagnostics_chips_row"),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        diag.batteryLevel?.let { lvl ->
-                            val isWarm = diag.batteryTempC != null && diag.batteryTempC >= 40.0
-                            HomeMetricTile(
-                                text = strings.healthBatteryLabel(lvl, diag.batteryTempC),
-                                containerColor = if (isWarm) ext.warningContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
-                                contentColor = if (isWarm) ext.warningContent else MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        diag.freeStorageGb?.let { freeGb ->
-                            HomeMetricTile(
-                                text = strings.healthStorageLabel(freeGb),
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
-                                contentColor = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        diag.freeRamMb?.let { freeMb ->
-                            HomeMetricTile(
-                                text = strings.healthRamLabel(freeMb),
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
-                                contentColor = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        HomeMetricTile(
-                            text = state.activeDnsHost.ifBlank { strings.healthDnsDefault },
-                            containerColor = if (state.activeDnsHost.isNotBlank()) ext.successContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
-                            contentColor = if (state.activeDnsHost.isNotBlank()) ext.successContent else MaterialTheme.colorScheme.onSurface
-                        )
-                        if (state.activeRefreshRateLabel.isNotBlank()) {
-                            HomeMetricTile(
-                                text = state.activeRefreshRateLabel,
-                                containerColor = ext.successContainer,
-                                contentColor = ext.successContent
-                            )
-                        }
-                        if (state.activeDensityLabel.isNotBlank()) {
-                            HomeMetricTile(
-                                text = state.activeDensityLabel,
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
-                                contentColor = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val driverLabel = when {
-                        !state.device.isYear2020OrNewer -> strings.statusBlockedPre2020
-                        state.driver != null -> "${state.driver.brand} • ${strings.romRegionLabel(state.device.romRegion)}"
-                        else -> state.driverStatus
-                    }
-                    Text(
-                        text = driverLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("driver_status_text")
-                    )
-                    if (!state.device.isYear2020OrNewer) {
-                        Spacer(Modifier.width(8.dp))
-                        StatusPill(
-                            text = strings.labelYearFailed,
-                            containerColor = ext.errorContainer,
-                            contentColor = ext.errorContent,
-                            modifier = Modifier.testTag("device_year_status")
-                        )
-                    } else if (state.driverError) {
-                        Spacer(Modifier.width(8.dp))
-                        TextButton(
-                            onClick = { vm.loadDriver() },
-                            enabled = !state.isBusy,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                            modifier = Modifier.testTag("btn_home_retry_driver")
-                        ) {
-                            Text(strings.btnRetryProfile, style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                }
-            }
-        }
-
-        // 2 & 3. Unified Step 1 + Step 2 White Card (Gmail-grouped layout)
-        val isSelectedPresetDone = presetRemaining == 0 && totalCount > 0
-        GmailGroupedSurface {
-            // Step 1: Connect ADB
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp)
-                    .testTag("flow_card"),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (state.isAdbConnected) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(end = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = strings.stepConnectTitle,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ext.successContent,
-                                fontWeight = FontWeight.SemiBold
+                                text = "${state.device.manufacturer} ${state.device.model}".trim(),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
+                            val driverSubtitle = when {
+                                !state.device.isYear2020OrNewer -> strings.statusBlockedPre2020
+                                state.driver != null -> "${state.driver.brand} · ${strings.romRegionLabel(state.device.romRegion)}"
+                                else -> state.driverStatus
+                            }
                             Text(
-                                text = strings.adbReadySummary(state.installedPackages.size),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface
+                                text = driverSubtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("driver_status_text")
                             )
                         }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            TextButton(
-                                onClick = { vm.refreshDeviceStatus() },
-                                enabled = !state.isBusy,
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                modifier = Modifier.testTag("btn_refresh_status")
-                            ) {
-                                Icon(
-                                    imageVector = KitKatIcons.RefreshIcon,
-                                    contentDescription = strings.btnRefreshStatus,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(strings.btnRefreshStatus, style = MaterialTheme.typography.labelMedium)
-                            }
-                            Icon(
-                                imageVector = KitKatIcons.CheckCircle,
-                                contentDescription = null,
-                                tint = ext.holoCyan,
-                                modifier = Modifier.size(22.dp)
+                        if (!state.device.isYear2020OrNewer) {
+                            StatusPill(
+                                text = strings.labelYearFailed,
+                                containerColor = ext.errorContainer,
+                                contentColor = ext.errorContent,
+                                modifier = Modifier.testTag("device_year_status")
                             )
+                        } else if (state.driverError) {
+                            TextButton(
+                                onClick = { vm.loadDriver() },
+                                enabled = !state.isBusy,
+                                modifier = Modifier.testTag("btn_home_retry_driver")
+                            ) {
+                                Text(strings.btnRetryProfile, style = MaterialTheme.typography.labelSmall)
+                            }
                         }
                     }
-                } else {
-                    StepHeaderRow(
-                        title = strings.stepConnectTitle,
-                        done = false
-                    )
-                    val discoveryText = when {
+
+                    HorizontalDivider(color = ext.cardBorder)
+
+                    val readiness = state.adbSetupReadiness
+                    val hasPaired = state.hasPairedPreviously || state.discoveredConnectPort != null
+                    val discoveryLive = when {
                         state.discoveredConnectPort != null -> strings.adbDetectedConnectPort(state.discoveredConnectPort)
                         state.discoveredPairingPort != null -> strings.adbDetectedPairingPort(state.discoveredPairingPort)
-                        else -> strings.adbNeedPairHint
+                        hasPaired -> strings.connectReadyDesc
+                        else -> strings.connectFirstTimeDesc
                     }
+
                     Text(
-                        text = discoveryText,
-                        style = MaterialTheme.typography.bodySmall,
+                        text = if (!readiness.devOptionsEnabled && !hasPaired) {
+                            strings.connectUnlockDevTitle
+                        } else {
+                            strings.connectEnableWifiAdbTitle
+                        },
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+
+                    Text(
+                        text = discoveryLive,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = if (state.discoveredConnectPort != null || state.discoveredPairingPort != null) {
-                            ext.holoCyan
+                            ext.successContent
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         }
                     )
 
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                    // Context-aware 1-line OEM guidance
+                    val brandTip = if (state.language == AppLanguage.VI) readiness.brandHintVi else readiness.brandHintEn
+                    if (brandTip.isNotBlank()) {
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
                         ) {
-                            Text(strings.homeConnectGuideTitle, style = MaterialTheme.typography.labelLarge)
-                            Text(strings.homeConnectStep1, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(strings.homeConnectStep2, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(strings.homeConnectStep3, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = brandTip,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                if (!readiness.devOptionsEnabled) {
+                                    TextButton(
+                                        onClick = { vn.xachandgo.adb.openAboutPhoneSettingsSafely(ctx) },
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                                        modifier = Modifier.testTag("btn_open_about_phone")
+                                    ) {
+                                        Text(strings.btnOpenAboutPhone, style = MaterialTheme.typography.labelLarge)
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -373,14 +241,14 @@ fun HomeScreen(
                         )
                     }
 
-                    if (state.hasPairedPreviously || state.discoveredConnectPort != null) {
+                    if (hasPaired) {
                         Button(
                             onClick = { vm.connectWirelessAdb() },
                             enabled = !state.isBusy,
                             shape = CircleShape,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 46.dp)
+                                .heightIn(min = 50.dp)
                                 .testTag("btn_reconnect_adb")
                         ) {
                             Text(strings.btnReconnectAdb, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -390,6 +258,7 @@ fun HomeScreen(
                             shape = CircleShape,
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = 44.dp)
                                 .testTag("btn_quick_pair_notification")
                         ) {
                             Text(
@@ -404,7 +273,7 @@ fun HomeScreen(
                             shape = CircleShape,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 46.dp)
+                                .heightIn(min = 50.dp)
                                 .testTag("btn_quick_pair_notification")
                         ) {
                             Text(
@@ -419,6 +288,7 @@ fun HomeScreen(
                             shape = CircleShape,
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = 44.dp)
                                 .testTag("btn_reconnect_adb")
                         ) {
                             Text(strings.btnReconnectAdb, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -436,7 +306,7 @@ fun HomeScreen(
                             modifier = Modifier.testTag("btn_toggle_manual_pair")
                         ) {
                             Text(
-                                text = if (showManualPair) "▲ ${strings.btnHideManualPair}" else "▼ ${strings.btnToggleManualPair}",
+                                text = if (showManualPair) strings.btnHideManualPair else strings.btnToggleManualPair,
                                 style = MaterialTheme.typography.labelLarge
                             )
                         }
@@ -450,10 +320,10 @@ fun HomeScreen(
                     }
 
                     AnimatedVisibility(visible = showManualPair) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 OutlinedTextField(
                                     value = pairPort,
@@ -486,6 +356,7 @@ fun HomeScreen(
                                 Button(
                                     onClick = { vm.pairWirelessAdb(pairPort, pairCode) },
                                     enabled = !state.isBusy,
+                                    shape = CircleShape,
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("btn_pair_adb")
@@ -494,6 +365,7 @@ fun HomeScreen(
                                 }
                                 OutlinedButton(
                                     onClick = { vn.xachandgo.adb.openDeveloperSettingsSafely(ctx) },
+                                    shape = CircleShape,
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("btn_open_dev_options")
@@ -506,287 +378,436 @@ fun HomeScreen(
                 }
             }
 
-            HorizontalDivider(
-                color = ext.cardBorder,
-                thickness = 1.dp,
-                modifier = Modifier.padding(horizontal = 16.dp)
-            )
-
-            // Step 2: Preset Selection & 1-Tap Optimize
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            if (state.bankingApplied) {
+                MinimalBankingDoneCard(strings = strings)
+            }
+        } else {
+            // Connected Minimalist Optimization & Smart Audit Experience
+            // 1. Hero Health & Score Ring
+            GmailGroupedSurface(
+                modifier = Modifier.testTag("optimize_summary_card")
             ) {
-                StepHeaderRow(
-                    title = strings.stepOptimizeTitle,
-                    done = isSelectedPresetDone
-                )
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    OptimizationPreset.entries.forEach { preset ->
-                        val label = when (preset) {
-                            OptimizationPreset.RECOMMENDED -> strings.presetRecommendedTitle
-                            OptimizationPreset.BATTERY -> strings.presetBatteryTitle
-                            OptimizationPreset.SMOOTH -> strings.presetSmoothTitle
-                        }
-                        FilterChip(
-                            selected = state.selectedPreset == preset,
-                            onClick = { vm.setPreset(preset) },
-                            shape = CircleShape,
-                            colors = gmailFilterChipColors(),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = state.selectedPreset == preset,
-                                borderColor = ext.cardBorder,
-                                selectedBorderColor = Color.Transparent
-                            ),
-                            label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            modifier = Modifier.testTag("preset_chip_${preset.name}")
-                        )
-                    }
-                }
-
-                val presetDesc = when (state.selectedPreset) {
-                    OptimizationPreset.RECOMMENDED -> strings.presetRecommendedDesc
-                    OptimizationPreset.BATTERY -> strings.presetBatteryDesc
-                    OptimizationPreset.SMOOTH -> strings.presetSmoothDesc
-                }
-                Text(
-                    text = presetDesc,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                if (!state.isAdbConnected) {
-                    Text(
-                        text = strings.optimizeNeedAdbHint,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                Button(
-                    enabled = canApplyGeneral,
-                    onClick = {
-                        vm.applyPreset(
-                            preset = state.selectedPreset,
-                            extraNotifPackages = selectedNotifPackages.toList(),
-                            includeArt = includeArtInOneTap
-                        )
-                    },
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (presetRemaining == 0 && totalCount > 0) {
-                            ext.successContent
-                        } else {
-                            MaterialTheme.colorScheme.primary
-                        },
-                        contentColor = Color.White
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag("btn_apply_all")
-                ) {
-                    Icon(
-                        imageVector = if (presetRemaining == 0 && totalCount > 0) KitKatIcons.CheckCircle else KitKatIcons.SpeedBolt,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = when {
-                            presetRemaining == 0 && totalCount > 0 -> strings.btnApplyAllDone
-                            state.isAdbConnected && presetRemaining > 0 -> strings.btnApplyAllRemaining(presetRemaining)
-                            else -> strings.btnApplyAllOneTap
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                if (state.isBusy) {
-                    LinearProgressIndicator(
-                        progress = { state.operationProgress?.fraction ?: 0f },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(4.dp)
-                            .clip(CircleShape),
-                        color = ext.holoCyan
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(
-                        onClick = { showChecklistPreview = !showChecklistPreview },
-                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
-                        modifier = Modifier.testTag("btn_toggle_home_checklist")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
+                        MinimalScoreRing(
+                            percent = appliedPercent,
+                            size = 68.dp,
+                            badgeTag = "optimize_percent_badge"
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = if (appliedPercent >= 100 && totalCount > 0) {
+                                    strings.auditAllCleanTitle
+                                } else {
+                                    strings.auditTitleReady
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = audit?.summaryLine(state.language)
+                                    ?: strings.optimizePercentSummary(appliedPercent, state.appliedOptimizationCount, totalCount),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        IconButton(
+                            onClick = { vm.refreshDeviceStatus() },
+                            enabled = !state.isBusy,
+                            modifier = Modifier.testTag("btn_refresh_status")
+                        ) {
+                            Icon(
+                                imageVector = KitKatIcons.RefreshIcon,
+                                contentDescription = strings.btnRefreshStatus,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    // Minimal single-row vitals typography (no pill soup)
+                    state.diagnostics?.let { diag ->
+                        val vitals = buildList {
+                            diag.batteryLevel?.let { add(strings.healthBatteryLabel(it, diag.batteryTempC)) }
+                            diag.freeStorageGb?.let { add(strings.healthStorageLabel(it)) }
+                            diag.freeRamMb?.let { add(strings.healthRamLabel(it)) }
+                            if (state.activeDnsHost.isNotBlank()) add(state.activeDnsHost)
+                            if (state.activeRefreshRateLabel.isNotBlank()) add(state.activeRefreshRateLabel)
+                        }
+                        if (vitals.isNotEmpty()) {
+                            Text(
+                                text = vitals.joinToString("  ·  "),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("diagnostics_chips_row")
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val driverLabel = when {
+                            !state.device.isYear2020OrNewer -> strings.statusBlockedPre2020
+                            state.driver != null -> "${state.driver.brand} · ${strings.romRegionLabel(state.device.romRegion)}"
+                            else -> state.driverStatus
+                        }
                         Text(
-                            text = if (showChecklistPreview) {
-                                "▲ ${strings.btnHidePresetItems}"
-                            } else {
-                                "▼ ${strings.btnPreviewPresetItems(totalCount)}"
-                            },
-                            style = MaterialTheme.typography.labelLarge
+                            text = driverLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("driver_status_text")
                         )
-                    }
-                    TextButton(
-                        onClick = onOpenTweaksTab,
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                        modifier = Modifier.testTag("btn_checklist_details")
-                    ) {
-                        Text(strings.navTweaks)
-                    }
-                }
-
-                AnimatedVisibility(visible = showChecklistPreview) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("applicable_checklist_card"),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        HorizontalDivider(color = ext.cardBorder)
-                        state.coreOptimizeFeatures.forEach { fid ->
-                            val status = state.featureStatuses[fid] ?: FeatureStatus()
-                            val title = when (fid) {
-                                FeatureId.NOTIFICATIONS -> strings.featNotifTitle
-                                FeatureId.PRIVATE_DNS -> strings.featDnsTitle
-                                FeatureId.ANIMATION_SCALE -> strings.featAnimTitle
-                                FeatureId.FORCE_LOCALE_VI -> strings.featLocaleTitle
-                                else -> fid.name
+                        if (!state.device.isYear2020OrNewer) {
+                            Spacer(Modifier.width(8.dp))
+                            StatusPill(
+                                text = strings.labelYearFailed,
+                                containerColor = ext.errorContainer,
+                                contentColor = ext.errorContent,
+                                modifier = Modifier.testTag("device_year_status")
+                            )
+                        } else if (state.driverError) {
+                            TextButton(
+                                onClick = { vm.loadDriver() },
+                                enabled = !state.isBusy,
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                                modifier = Modifier.testTag("btn_home_retry_driver")
+                            ) {
+                                Text(strings.btnRetryProfile, style = MaterialTheme.typography.labelSmall)
                             }
-                            ChecklistRow(
-                                title = title,
-                                status = status,
-                                strings = strings,
-                                modifier = Modifier.testTag("checklist_feature_${fid.name}"),
-                                badgeTag = "feature_status_${fid.name}"
-                            )
-                        }
-                        state.recommendedTweaks.forEach { tweak ->
-                            val status = state.tweakStatuses[tweak.id] ?: FeatureStatus()
-                            val title = if (state.language == AppLanguage.VI) tweak.titleVi else tweak.titleEn
-                            ChecklistRow(
-                                title = title,
-                                status = status,
-                                strings = strings,
-                                modifier = Modifier.testTag("checklist_tweak_${tweak.id}"),
-                                badgeTag = "tweak_status_${tweak.id}"
-                            )
-                        }
-                        if (state.hasDebloatMilestone) {
-                            val debloatStatus = FeatureStatus(
-                                phase = if (state.isDebloatMilestoneDone) ApplyPhase.APPLIED else ApplyPhase.NOT_APPLIED,
-                                detail = "${state.recommendedDebloatAppliedCount}/${state.recommendedDebloatTotalCount}"
-                            )
-                            ChecklistRow(
-                                title = strings.checklistDebloatTitle,
-                                status = debloatStatus,
-                                strings = strings,
-                                modifier = Modifier.testTag("checklist_debloat"),
-                                badgeTag = "debloat_milestone_badge"
-                            )
                         }
                     }
                 }
             }
-        }
 
-        // 4. Step 3: Safe Finish for Banking / VNeID (compact clickable Google-style card)
-        GmailGroupedSurface {
-            if (state.bankingApplied && !state.isAdbConnected) {
-                Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = ext.successContainer,
-                    border = BorderStroke(1.dp, ext.successContent.copy(alpha = 0.45f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp)
-                        .testTag("finish_done_banner")
+            // 2. Preset & Smart Audit Card
+            val presetOptions = remember(strings) {
+                listOf(
+                    OptimizationPreset.RECOMMENDED to strings.presetRecommendedTitle.substringBefore(" ("),
+                    OptimizationPreset.BATTERY to strings.presetBatteryTitle,
+                    OptimizationPreset.SMOOTH to strings.presetSmoothTitle
+                )
+            }
+            GmailGroupedSurface(
+                modifier = Modifier.testTag("flow_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = strings.finishDoneTitle,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = ext.successContent,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = strings.finishDoneDesc,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ext.successContent
-                        )
+                    MinimalSegmentedControl(
+                        options = presetOptions,
+                        selected = state.selectedPreset,
+                        onSelect = { vm.setPreset(it) },
+                        itemTag = { "preset_chip_${it.name}" }
+                    )
+
+                    val presetDesc = when (state.selectedPreset) {
+                        OptimizationPreset.RECOMMENDED -> strings.presetRecommendedDesc
+                        OptimizationPreset.BATTERY -> strings.presetBatteryDesc
+                        OptimizationPreset.SMOOTH -> strings.presetSmoothDesc
                     }
-                }
-            } else {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("btn_hide_adb")
-                        .clickable(
-                            enabled = canApplyGeneral,
-                            role = Role.Button,
-                            onClick = { vm.hideAdbForBanking() }
-                        )
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = strings.stepFinishTitle,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = if (canApplyGeneral) {
-                                MaterialTheme.colorScheme.onSurface
-                            } else {
-                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                    Text(
+                        text = presetDesc,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    // Smart Detected Buckets (Interactive Minimalist Accordion)
+                    if (audit != null && audit.recommendations.isNotEmpty()) {
+                        val grouped = remember(audit.recommendations) {
+                            AuditBucket.entries.mapNotNull { bucket ->
+                                val items = audit.recommendations.filter { it.bucket == bucket }
+                                if (items.isEmpty()) null else bucket to items
                             }
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f))
+                                .padding(vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(0.dp)
+                        ) {
+                            grouped.forEachIndexed { bIdx, (bucket, items) ->
+                                val bucketTitle = when (bucket) {
+                                    AuditBucket.JUNK_AND_BACKGROUND -> strings.auditBucketJunk
+                                    AuditBucket.PERFORMANCE_AND_BATTERY -> strings.auditBucketPerf
+                                    AuditBucket.NOTIFICATIONS_AND_LOCALE -> strings.auditBucketNotif
+                                }
+                                val pendingInBucket = items.count { !it.isApplied }
+                                val selectedInBucket = items.count { !it.isApplied && state.isRecommendationSelected(it) }
+                                val isOpen = expandedBucket == bucket
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { expandedBucket = if (isOpen) null else bucket }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = bucketTitle,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = if (pendingInBucket == 0) "✓" else "$selectedInBucket/$pendingInBucket",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (pendingInBucket == 0) ext.successContent else ext.holoCyan,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+
+                                AnimatedVisibility(visible = isOpen) {
+                                    Column(
+                                        modifier = Modifier.padding(start = 6.dp, end = 10.dp, bottom = 6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        items.forEach { rec ->
+                                            val checked = state.isRecommendationSelected(rec)
+                                            val title = if (state.language == AppLanguage.VI) rec.titleVi else rec.titleEn
+                                            val impact = if (state.language == AppLanguage.VI) rec.impactVi else rec.impactEn
+                                            AuditCheckRow(
+                                                title = title,
+                                                impact = impact,
+                                                isApplied = rec.isApplied,
+                                                checked = checked,
+                                                onToggle = { vm.toggleRecommendationSelection(rec) }
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (bIdx < grouped.lastIndex) {
+                                    HorizontalDivider(
+                                        color = ext.cardBorder.copy(alpha = 0.7f),
+                                        modifier = Modifier.padding(horizontal = 12.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    val hasCustomSelection = state.deselectedRecommendationIds.isNotEmpty() ||
+                        state.customSelectedRecommendationIds.isNotEmpty()
+                    val ctaCount = if (hasCustomSelection) selectedAuditItems.size else presetRemaining
+                    val isAllDone = presetRemaining == 0 && totalCount > 0 && !hasCustomSelection
+
+                    Button(
+                        enabled = canApplyGeneral,
+                        onClick = {
+                            if (hasCustomSelection) {
+                                vm.applyAuditRecommendations(selectedNotifPackages.toList())
+                            } else {
+                                vm.applyPreset(
+                                    preset = state.selectedPreset,
+                                    extraNotifPackages = selectedNotifPackages.toList(),
+                                    includeArt = includeArtInOneTap
+                                )
+                            }
+                        },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isAllDone) ext.successContent else MaterialTheme.colorScheme.primary,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 50.dp)
+                            .testTag("btn_apply_all")
+                    ) {
+                        Icon(
+                            imageVector = if (isAllDone) KitKatIcons.CheckCircle else KitKatIcons.SpeedBolt,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
                         )
+                        Spacer(Modifier.width(8.dp))
                         Text(
-                            text = strings.btnAutoCloseAdb,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = when {
+                                isAllDone -> strings.btnApplyAllDone
+                                hasCustomSelection -> strings.btnApplySelectedAudit(ctaCount)
+                                presetRemaining > 0 -> strings.btnApplyAllRemaining(presetRemaining)
+                                else -> strings.btnApplyAllOneTap
+                            },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Surface(
-                        shape = CircleShape,
-                        color = if (state.isAdbConnected && appliedCount > 0 && canApplyGeneral) {
-                            ext.successContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
-                        }
-                    ) {
-                        Text(
-                            text = "›",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = if (canApplyGeneral) {
-                                if (state.isAdbConnected && appliedCount > 0) ext.successContent else MaterialTheme.colorScheme.onSurface
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-                            },
-                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 2.dp)
+
+                    if (state.isBusy) {
+                        LinearProgressIndicator(
+                            progress = { state.operationProgress?.fraction ?: 0f },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(CircleShape),
+                            color = ext.holoCyan
                         )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(
+                            onClick = { showChecklistPreview = !showChecklistPreview },
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                            modifier = Modifier.testTag("btn_toggle_home_checklist")
+                        ) {
+                            Text(
+                                text = if (showChecklistPreview) strings.btnHidePresetItems else strings.btnPreviewPresetItems(totalCount),
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                        TextButton(
+                            onClick = onOpenTweaksTab,
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                            modifier = Modifier.testTag("btn_checklist_details")
+                        ) {
+                            Text(strings.navTweaks)
+                        }
+                    }
+
+                    AnimatedVisibility(visible = showChecklistPreview) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("applicable_checklist_card"),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            HorizontalDivider(color = ext.cardBorder)
+                            state.coreOptimizeFeatures.forEach { fid ->
+                                val status = state.featureStatuses[fid] ?: FeatureStatus()
+                                val title = when (fid) {
+                                    FeatureId.NOTIFICATIONS -> strings.featNotifTitle
+                                    FeatureId.PRIVATE_DNS -> strings.featDnsTitle
+                                    FeatureId.ANIMATION_SCALE -> strings.featAnimTitle
+                                    FeatureId.FORCE_LOCALE_VI -> strings.featLocaleTitle
+                                    else -> fid.name
+                                }
+                                ChecklistRow(
+                                    title = title,
+                                    status = status,
+                                    strings = strings,
+                                    modifier = Modifier.testTag("checklist_feature_${fid.name}"),
+                                    badgeTag = "feature_status_${fid.name}"
+                                )
+                            }
+                            state.recommendedTweaks.forEach { tweak ->
+                                val status = state.tweakStatuses[tweak.id] ?: FeatureStatus()
+                                val title = if (state.language == AppLanguage.VI) tweak.titleVi else tweak.titleEn
+                                ChecklistRow(
+                                    title = title,
+                                    status = status,
+                                    strings = strings,
+                                    modifier = Modifier.testTag("checklist_tweak_${tweak.id}"),
+                                    badgeTag = "tweak_status_${tweak.id}"
+                                )
+                            }
+                            if (state.hasDebloatMilestone) {
+                                val debloatStatus = FeatureStatus(
+                                    phase = if (state.isDebloatMilestoneDone) ApplyPhase.APPLIED else ApplyPhase.NOT_APPLIED,
+                                    detail = "${state.recommendedDebloatAppliedCount}/${state.recommendedDebloatTotalCount}"
+                                )
+                                ChecklistRow(
+                                    title = strings.checklistDebloatTitle,
+                                    status = debloatStatus,
+                                    strings = strings,
+                                    modifier = Modifier.testTag("checklist_debloat"),
+                                    badgeTag = "debloat_milestone_badge"
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. Minimalist Safe Finish for Banking / VNeID
+            GmailGroupedSurface {
+                if (state.bankingApplied && !state.isAdbConnected) {
+                    MinimalBankingDoneCard(strings = strings)
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("btn_hide_adb")
+                            .clickable(
+                                enabled = canApplyGeneral,
+                                role = Role.Button,
+                                onClick = { vm.hideAdbForBanking() }
+                            )
+                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = strings.stepFinishTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (canApplyGeneral) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                                }
+                            )
+                            Text(
+                                text = strings.btnAutoCloseAdb,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = if (state.isAdbConnected && state.appliedOptimizationCount > 0 && canApplyGeneral) {
+                                ext.successContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+                            }
+                        ) {
+                            Text(
+                                text = "›",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = if (canApplyGeneral) {
+                                    if (state.isAdbConnected && state.appliedOptimizationCount > 0) ext.successContent else MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                                },
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -795,46 +816,83 @@ fun HomeScreen(
 }
 
 @Composable
-private fun HomeMetricTile(
-    text: String,
-    containerColor: Color,
-    contentColor: Color
-) {
+private fun MinimalBankingDoneCard(strings: AppStrings) {
+    val ext = LocalKitKatColors.current
     Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = containerColor
+        shape = MaterialTheme.shapes.medium,
+        color = ext.successContainer,
+        border = BorderStroke(1.dp, ext.successContent.copy(alpha = 0.35f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("finish_done_banner")
     ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelMedium,
-            color = contentColor,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-        )
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = strings.finishDoneTitle,
+                style = MaterialTheme.typography.titleSmall,
+                color = ext.successContent,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = strings.finishDoneDesc,
+                style = MaterialTheme.typography.bodySmall,
+                color = ext.successContent
+            )
+        }
     }
 }
 
 @Composable
-private fun StepHeaderRow(title: String, done: Boolean) {
+private fun AuditCheckRow(
+    title: String,
+    impact: String,
+    isApplied: Boolean,
+    checked: Boolean,
+    onToggle: () -> Unit
+) {
     val ext = LocalKitKatColors.current
     Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(enabled = !isApplied, onClick = onToggle)
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(10.dp)
-                .clip(CircleShape)
-                .background(if (done) ext.successContent else ext.holoCyan)
+        Checkbox(
+            checked = isApplied || checked,
+            onCheckedChange = { if (!isApplied) onToggle() },
+            enabled = !isApplied,
+            colors = CheckboxDefaults.colors(
+                checkedColor = ext.holoCyan,
+                disabledCheckedColor = ext.successContent.copy(alpha = 0.7f)
+            )
         )
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            color = if (done) ext.successContent else MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f)
-        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
+                color = if (isApplied) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (impact.isNotBlank()) {
+                Text(
+                    text = impact,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }
 

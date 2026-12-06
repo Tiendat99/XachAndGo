@@ -26,7 +26,9 @@ Source root: `app/src/main/java/vn/xachandgo/adb/`
 - **`PersistentAdbShellSession.kt`**:
   - Maintains a reusable `shell:` stream (`AdbShellStream`) across consecutive commands to eliminate per-command stream handshake latency, automatically resetting cleanly on stream close or error.
 - **`WirelessAdbDiscovery.kt`**:
-  - Passive NSD/mDNS discovery (`_adb-tls-pairing._tcp` and `_adb-tls-connect._tcp`) filtering to local device addresses (`DiscoveredAdbState`) and probing reachable connect ports.
+  - Passive NSD/mDNS discovery (`_adb-tls-pairing._tcp` and `_adb-tls-connect._tcp`) filtering to local device addresses (`DiscoveredAdbState`), probing reachable connect ports, and supporting `refreshConnectDiscovery()` on stale-port reconnect failures in `LocalAdbManager.connectAutoDiscovered`.
+- **`AdbSetupInspector.kt`**:
+  - Reads `Settings.Global.DEVELOPMENT_SETTINGS_ENABLED` and `adb_wifi_enabled` without requiring ADB and generates OEM-tailored 1-line instructions (`AdbSetupReadiness`) for Xiaomi, Samsung, OPPO/realme/OnePlus, vivo/iQOO, and Generic Android.
 - **`WirelessPairingBridge.kt` & `WirelessPairingNotificationService.kt`**:
   - Foreground notification service (`RemoteInput`) and validation bridge (`parseHostAndPort`, `parsePort`, `parseCode`, `parseNotificationReply`) allowing users to submit the 6-digit Wireless Debugging pairing code directly from the notification shade while viewing Developer Options.
 
@@ -39,7 +41,9 @@ Source root: `app/src/main/java/vn/xachandgo/adb/`
   - Downloads `manifest.json` from `BuildConfig.DRIVER_BASE_URL` (configurable via UI or `-PDROIDTUNE_DRIVER_BASE_URL=...`), matches a single OEM driver entry, fetches only that JSON file, verifies its SHA-256 digest (`verifySha256`), and caches both files in `filesDir/drivers/` for offline fallback.
   - Rejects unconfigured placeholder URLs and mismatched SHA-256 checksums fail-closed.
 - **`PopularAppsCatalog.kt`**:
-  - Curated catalog of common Vietnam & global apps (`MESSAGING_NOTIFY` and `BACKGROUND_BATTERY_HOG` categories) plus `autoDetectNotificationPackages(...)` powering automatic device app discovery, friendly chip selectors, notification priority, and background restriction without raw package ID input.
+  - Curated catalog of common Vietnam & global apps (`MESSAGING_NOTIFY`, Vietnamese banking/wallet tokens, and `BACKGROUND_BATTERY_HOG` categories) plus `autoDetectNotificationPackages(...)` powering automatic device app discovery, friendly chip selectors, notification priority, and background restriction without raw package ID input.
+- **`SmartJunkCatalog.kt`**:
+  - Cross-OEM verified safe bloatware list (`VERIFIED_SAFE_BLOAT`), essential system/store guard (`ESSENTIAL_PROTECTED_PACKAGES` also enforced by `SafetyGate`), heuristic ad/telemetry package scanner (`scanInstalledJunk`), and background battery-hog detector (`scanBatteryHogs`).
 - **`SafetyGate.kt`** (`ProtectedPackages`, `SafeActionType`, `SafetyDecision`):
   - Central validation gate invoked before every action in `OptimizationEngine` across all 17 `SafeActionType`s (`DEBLOAT_PACKAGE`, `FREEZE_SUSPEND`, `FIX_GMS_NOTIFICATION`, `FORCE_LOCALE_VI`, `PRIVATE_DNS`, `ANIMATION_SCALE`, `APPLY_DRIVER_TWEAK`, `ART_DEXOPT`, `BANKING_HIDE_ADB`, `TRIM_CACHES`, `REFRESH_RATE`, `DISPLAY_DENSITY`, `FIXED_PERFORMANCE_MODE`, `APP_STANDBY_BUCKET`, `DEVICE_CONFIG_DOZE`, `GRANT_RESTRICTED_SETTINGS`, `SYSTEM_SETTING_TWEAK`).
   - Enforces: ADB connected, `device.isYear2020OrNewer`, valid driver loaded (for debloat/freeze/locale force/driver tweaks/restrictive standby), GMS availability (for `FIX_GMS_NOTIFICATION`), `CORE_SYSTEM` and `driver.protectedPackages` exclusion, `Recommended`-only debloat tier, SDK floor checks (`SDK 30+` for fixed performance & Doze config; `SDK 33+` for restricted settings), and strict allowlists for package names, DNS hostnames, animation scales (`0.0..10.0`), refresh rates (`0`/`default` or `24.0..240.0`), font scales (`0.85..1.30`), display DPI (`reset` or `120..640`), standby buckets, Doze config keys (`0..3_600_000`), `ALLOWED_TWEAK_SETTINGS`, and rollback values (`SAFE_ROLLBACK_VAL_REGEX`).
@@ -52,9 +56,11 @@ Source root: `app/src/main/java/vn/xachandgo/adb/`
   - Checks GitHub Releases API (`Tiendat99/XachAndGo`) for newer APK versions, downloads & verifies SHA-256 checksums (`GitHubUpdateChecker`), validates package ID and signing certificate compatibility against the installed app (`inspectInstalledAndArchiveSigning`) before launching Android's installer, and builds sanitized device/log diagnostic reports plus pre-filled GitHub issue URLs.
 
 ### `features/` — Optimization Actions
+- **`DeviceAuditScanner.kt`**:
+  - Synthesizes `DeviceCapabilities` (real `dumpsys display` supported refresh rates, `ro.surface_flinger.supports_background_blur`, `ram_expand_size`, free storage), installed/disabled packages, `SmartJunkCatalog` findings, and OEM driver tweaks into a tailored `DeviceAuditReport` with bucketed, toggleable 1-tap `AuditRecommendation` items.
 - **`OptimizationEngine.kt`**:
   - `queryPackageInventory()`: aggregates `pm list packages`, `-e` (enabled), `-d` (disabled), and `-3` (third-party).
-  - `readDeviceDiagnostics()` & `inspectAppliedFeatures()`: reads live battery, storage, RAM, Private DNS, refresh rates, GPU blurs, RAM Plus, captive portal, DPI, Doze config, and OEM driver tweak states.
+  - `readDeviceDiagnostics()`, `inspectAppliedFeatures()`, and `probeUnrestrictedPackages()`: reads live battery, storage, RAM, Private DNS, supported display refresh rates (`dumpsys display`), GPU blur support, RAM Plus, captive portal, DPI, Doze config, background battery-hog appops states, and OEM driver tweak states.
   - `fixGmsNotifications()`: executes `dumpsys deviceidle whitelist +<pkg>` and `cmd appops set` (`RUN_ANY_IN_BACKGROUND`, `WAKE_LOCK`) in a single batch.
   - `disableBloatwareSafe()` / `suspendPackageSafe()`: saves snapshot -> executes `pm disable-user --user 0` (with fail-closed fallback to `pm uninstall -k --user 0` and `pm suspend --user 0` on OEM `SecurityException`) -> cleans up snapshot on shell failure.
   - `setPrivateDns()`, `setAnimationScale()`, `forceLocaleVi()`, `applyDriverTweak()`, `setRefreshRate()`, `setWindowBlursDisabled()`, `setRamExpandSize()`, `setCaptivePortalMode()`, `setDisplayDensity()`, `setFixedPerformanceMode()`, `setAppStandbyRestriction()`, `setAggressiveDoze()`: records pre-mutation values into snapshots before executing ADB changes.
@@ -70,8 +76,8 @@ Source root: `app/src/main/java/vn/xachandgo/adb/`
   - `TweaksScreen.kt` (**Tweaks** / *Tinh chỉnh*)
   - `AppsScreen.kt` (**Apps** / *Ứng dụng*)
   - `SettingsRestoreScreen.kt` (**Settings** / *Cài đặt*)
-- **`ui/components/` & `ui/theme/`**: Shared calm green Gmail-inspired Material 3 components (`KitKatComponents.kt`: `GmailSearchBar`, `GmailGroupedSurface`, `GmailAppAvatar`, `KitKatCard`, `KitKatBrandStateBadge`), vector icons (`KitKatIcons.kt`), and Light/Dark/System green theme (`KitKatTheme.kt`).
-- **`MainActivity.kt`**: Single-activity entry point (`DroidTuneApp`) with adaptive navigation (`NavigationBar` on Phone, `NavigationRail` on Tablet), notification permission handling, and APK update/report sharing helpers.
+- **`ui/components/` & `ui/theme/`**: Minimalist green Gmail-inspired Material 3 components (`KitKatComponents.kt`: `MinimalSegmentedControl`, `MinimalScoreRing`, `GmailSearchBar`, `GmailGroupedSurface`, `GmailAppAvatar`, `KitKatCard`, `KitKatBrandStateBadge`), vector icons (`KitKatIcons.kt`), friendly smartphone-check brand/launcher drawables (`ic_app_brand.xml`, `ic_stat_app.xml`, `ic_launcher_*`), and Light/Dark/System green theme (`KitKatTheme.kt`).
+- **`MainActivity.kt`**: Single-activity entry point (`DroidTuneApp`) with adaptive navigation (`NavigationBar` on Phone, `NavigationRail` on Tablet), notification permission handling, About Phone / Developer Options shortcuts, and APK update/report sharing helpers.
 
 ---
 
@@ -80,7 +86,7 @@ Source root: `app/src/main/java/vn/xachandgo/adb/`
 - **SDK & Tooling** (`build.gradle.kts`, `app/build.gradle.kts`, `gradle.properties`):
   - AGP `8.7.2`, Kotlin `2.0.21`, Gradle `8.9`, JDK `17`
   - `compileSdk = 35`, `minSdk = 29`, `targetSdk = 35`
-  - `applicationId = "vn.xachandgo.adb"` (`versionCode = 7`, `versionName = "2.0.0"`)
+  - `applicationId = "vn.xachandgo.adb"` (`versionCode = 9`, `versionName = "2.2.0"`)
 - **Signing Resolution** (`app/build.gradle.kts`):
   1. `keystore.properties` (gitignored; template at `keystore.properties.example`)
   2. Environment variables (`DROIDTUNE_KEYSTORE_PATH`, `DROIDTUNE_KEYSTORE_PASSWORD`, `DROIDTUNE_KEY_ALIAS`, `DROIDTUNE_KEY_PASSWORD`)
@@ -99,19 +105,22 @@ Unit, Robolectric, and Compose UI tests live under `app/src/test/java/vn/xachand
 | `LocalAdbCertificateTest` | RSA-2048 X.509 v3 self-signed cert validity and `parseWrappedOutput` exit code parsing |
 | `LocalAdbProtocolAndStreamTest` | `PersistentAdbShellSession` stream reuse, reset on close, and command echo filtering |
 | `WirelessAdbDiscoveryTest` | mDNS `_adb-tls-*` endpoint filtering, local IPv6 zone stripping, and reachability probing |
+| `AdbSetupInspectorTest` | Pre-ADB `Settings.Global` Developer Options & Wireless ADB inspection plus OEM-tailored 1-line hints |
 | `FloatingPairingTest` | `WirelessPairingBridge` host/port/code parsing, notification reply validation, and flow |
 | `DeviceInspectorTest` | Phone/Tablet dp detection, OEM `detectRegion` props, `firstApiLevel` 2020 boundary |
 | `GitHubDriverLoaderTest` | Single-driver fetch, SHA-256 verification, tamper rejection, offline cache fallback |
 | `SafetyGateTest` | Disconnected/pre-2020 locks, `CORE_SYSTEM`/protected blocks, tier locks, tweak & injection allowlists |
+| `SmartJunkCatalogTest` | Cross-OEM bloatware, ad/telemetry heuristics, battery-hog detection, and essential system protection |
 | `SnapshotManagerTest` | Deduplication, newest-first ordering, fail-closed write failure behavior |
 | `ConfigProfileManagerTest` | Contextual app group JSON codec and fail-closed configuration profile export/import |
 | `DriverCatalogValidationTest` | Live validation of all `drivers/*.json` against `manifest.json`, SHA-256 & `SafetyGate` rules |
 | `PopularAppsCatalogTest` | Curated app catalog lookup, display names, and installed messaging app filtering |
 | `AppUpdateCheckerTest` | GitHub Releases version comparison, APK download, and SHA-256 verification |
 | `DiagnosticReportBuilderTest` | Report sanitization, device/log formatting, and GitHub issue URL generation |
-| `OptimizationEngineTest` | Snapshot-before-mutate, failure cleanup, `SecurityException` normalization, tweaks, and all 10 rollback types |
+| `OptimizationEngineTest` | Snapshot-before-mutate, failure cleanup, `SecurityException` normalization, tweaks, and all 11 rollback types |
+| `DeviceAuditScannerTest` | Hardware refresh-rate parsing (`dumpsys display`), ROM capability filtering, and tailored `DeviceAuditReport` synthesis |
 | `AppStringsTest` | Bilingual VI/EN string parity and non-empty localized resource validation |
-| `MainViewModelTest` | State updates across pairing, presets, tweaks, apps management, banking toggle, and rollback |
+| `MainViewModelTest` | State updates across pairing, smart device audit, presets, tweaks, apps/battery-hog management, banking toggle, and rollback |
 | `DroidTuneUiTest` | Compose UI tests (`NavigationBar` vs `NavigationRail`, pre-2020 locks, presets, CN vs Global locale lock) |
 | `LauncherIconAndResourcesTest` | Adaptive launcher icon, XML backup/extraction rules, and manifest resource integrity |
 

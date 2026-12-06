@@ -252,6 +252,56 @@ data class AppStrings(
     val btnShowAdvanced: String,
     val btnHideAdvanced: String
 ) {
+    val btnOpenAboutPhone: String
+        get() = if (language == AppLanguage.VI) "Mở Giới thiệu điện thoại" else "Open About Phone"
+    val connectUnlockDevTitle: String
+        get() = if (language == AppLanguage.VI) "Mở khóa Tùy chọn nhà phát triển" else "Unlock Developer Options"
+    val connectEnableWifiAdbTitle: String
+        get() = if (language == AppLanguage.VI) "Kết nối điện thoại an toàn" else "Connect Your Device"
+    val connectReadyDesc: String
+        get() = if (language == AppLanguage.VI) {
+            "Máy đã ghép đôi trước đó. Bật Gỡ lỗi không dây để tự động kết nối trong 1 chạm."
+        } else {
+            "Previously paired. Turn on Wireless Debugging to connect in 1 tap."
+        }
+    val connectFirstTimeDesc: String
+        get() = if (language == AppLanguage.VI) {
+            "Chỉ cần ghép đôi 1 lần ngay trên điện thoại, không cần dây cáp hay máy tính."
+        } else {
+            "Pair once directly on your phone — no cables or PC needed."
+        }
+    val auditTitleReady: String
+        get() = if (language == AppLanguage.VI) "Kết quả quét thiết bị" else "Device Scan Report"
+    val auditAllCleanTitle: String
+        get() = if (language == AppLanguage.VI) "Thiết bị gọn sạch & tối ưu" else "Device Clean & Optimized"
+    val auditBucketJunk: String
+        get() = if (language == AppLanguage.VI) "Dọn rác & chạy nền" else "Junk & Background"
+    val auditBucketPerf: String
+        get() = if (language == AppLanguage.VI) "Mượt & tiết kiệm pin" else "Smooth & Battery"
+    val auditBucketNotif: String
+        get() = if (language == AppLanguage.VI) "Thông báo & tiếng Việt" else "Alerts & Locale"
+    val appsSectionJunkTitle: String
+        get() = if (language == AppLanguage.VI) "Ứng dụng rác phát hiện trên máy" else "Detected Bloatware & Junk"
+    val appsSectionHogsTitle: String
+        get() = if (language == AppLanguage.VI) "Ứng dụng chạy nền tốn pin" else "Background Battery Hogs"
+    val appsEmptyClean: String
+        get() = if (language == AppLanguage.VI) "Tuyệt vời! Không phát hiện ứng dụng rác nào đang hoạt động." else "Great! No active bloatware or junk detected."
+    val btnShowAllHardwareTweaks: String
+        get() = if (language == AppLanguage.VI) "Hiện thêm tùy chọn phần cứng khác" else "Show all hardware options"
+    val btnHideUnsupportedTweaks: String
+        get() = if (language == AppLanguage.VI) "Chỉ hiện mục phù hợp máy này" else "Show only supported tweaks"
+
+    fun btnApplySelectedAudit(count: Int): String = if (language == AppLanguage.VI) {
+        "Áp dụng đề xuất ($count mục)"
+    } else {
+        "Apply Recommended ($count items)"
+    }
+
+    fun btnRestrictAllHogs(count: Int): String = if (language == AppLanguage.VI) {
+        "Hạn chế chạy nền ($count app)"
+    } else {
+        "Restrict Background ($count apps)"
+    }
     val btnRefresh144: String
         get() = if (language == AppLanguage.VI) "144Hz Siêu mượt" else "144Hz Ultra"
     val tweaksEmptyFilter: String

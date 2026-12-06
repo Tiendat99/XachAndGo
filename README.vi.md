@@ -41,9 +41,9 @@ Không cần Shizuku • Không cần PC sau khi ghép đôi • Bảo vệ Fail
 
 ## 1. Điểm nổi bật
 
-- **Wireless ADB độc lập**: `LocalAdbManager` tự sinh khóa **RSA-2048** + chứng chỉ **X.509 v3** trong `filesDir`, giữ phiên shell bền bỉ (`PersistentAdbShellSession`), dò cổng mDNS và cho phép nhập mã ghép đôi 6 số ngay trên thanh thông báo (`WirelessPairingNotificationService`).
-- **Giao diện xanh lá dịu kiểu Gmail & Icon mới**: Biểu tượng bàn tay 5 ngón + đầu Robot Android màu xanh lá thân thiện cùng bố cục Material 3 tối giản (thanh tìm kiếm pill, nhóm danh sách đường kẻ mảnh, avatar chữ cái tròn, tiết chế accent xanh lá `#1E8E3E`).
-- **APK siêu nhẹ (< 50 MB)**: Dùng R8 Full Mode cùng `HttpURLConnection` & `org.json` chuẩn Android (mục tiêu release ~5–12 MB).
+- **Wireless ADB độc lập**: `LocalAdbManager` tự sinh khóa **RSA-2048** + chứng chỉ **X.509 v3** trong `filesDir`, giữ phiên shell bền bỉ (`PersistentAdbShellSession`), dò cổng mDNS kèm tự làm mới khi port đổi (`WirelessAdbDiscovery`), đọc sẵn trạng thái Developer Options để hướng dẫn đúng theo hãng (`AdbSetupInspector`) và ghép đôi 6 số qua thanh thông báo (`WirelessPairingNotificationService`).
+- **Tự nhận diện rác, kiểm toán cấu hình & UI Minimalist**: Biểu tượng tối giản thân thiện hình điện thoại + dấu tích xanh ngọc (`#34A853` -> `#0F9D58`) cùng giao diện Material 3 thoáng mắt (`MinimalSegmentedControl`, `MinimalScoreRing`, `GmailGroupedSurface`), tích hợp `SmartJunkCatalog` (tự nhận diện rác đa hãng, app telemetry/quảng cáo và app ngốn pin nền) và `DeviceAuditScanner` (đề xuất 1 chạm đo ni đóng giày theo màn hình Hz, blur, RAM ảo, bộ nhớ trống của máy).
+- **APK siêu nhẹ (< 50 MB)**: Dùng R8 Full Mode cùng `HttpURLConnection` & `org.json` chuẩn Android (APK release ~12.2 MB).
 - **Tải đúng 1 Driver OEM**: Nhận diện hãng, vùng ROM, loại máy (`Phone` / `Tablet >= 600dp`) và GMS trước, rồi tải `manifest.json` + **1 file driver JSON xác thực SHA-256** kèm cache ngoại tuyến.
 - **Snapshot hoàn tác 1 chạm**: Ghi lại trạng thái trước khi sửa cho 11 loại thao tác (`SnapshotManager`), tự xóa snapshot nếu lệnh lỗi và khôi phục sạch sẽ chỉ với 1 chạm.
 
@@ -92,17 +92,17 @@ Toàn bộ 15 hồ sơ OEM nằm trong [`drivers/manifest.json`](drivers/manifes
 
 ## 4. Tính năng & Module chính
 
-1. **Tổng quan & Preset 1 chạm (`HomeScreen`)**:
-   - Thông số sức khỏe máy theo thời gian thực (`DeviceDiagnostics`: pin, nhiệt độ, bộ nhớ trống, RAM, DNS, tần số quét, DPI).
-   - 3 chế độ tối ưu 1 chạm (**Khuyên dùng**, **Tiết kiệm pin**, **Mượt & Game**) + lưu sẵn lựa chọn app thông báo & ART.
+1. **Tổng quan, Tự nhận diện thông minh & Tối ưu 1 chạm (`HomeScreen`)**:
+   - **Kiểm tra sẵn sàng không cần ADB**: Tự đọc trạng thái Tùy chọn nhà phát triển / Gỡ lỗi không dây và gợi ý 1 dòng đúng hãng máy (`AdbSetupInspector`) kèm nút mở nhanh Cài đặt / Giới thiệu điện thoại.
+   - **Kiểm toán thiết bị (`DeviceAuditScanner`)**: Tự quét rác đa hãng + app nghi vấn ngốn pin (`SmartJunkCatalog`), app nhắn tin/ngân hàng Việt Nam và phần cứng thực tế (Hz màn hình, blur, RAM ảo, bộ nhớ) để hiển thị danh sách đề xuất tick chọn 1 chạm cùng vòng điểm `MinimalScoreRing`.
    - **Tự đóng ADB & Kết thúc**: tắt `development_settings_enabled=0` rồi `adb_enabled=0` và ngắt phiên ADB để dùng app Ngân hàng / VNeID.
 2. **Tinh chỉnh hệ thống & OEM (`TweaksScreen`)**:
-   - Private DNS (AdGuard / Cloudflare / Quad9 / tùy chỉnh), Hoạt ảnh `0.5x` / `0.0x`, **Tần số quét `60 / 90 / 120 / 144Hz`**, Tắt làm mờ GPU, DPI màn hình (`120..640`), Dọn Cache, Ngủ sâu Doze nhanh, Hiệu năng cố định (Android 11+), RAM Ảo (`ram_expand_size`), Captive Portal, ART Dexopt, Ép `vi-VN` (ROM CN) và các `tweaks[]` theo hãng kèm nút khôi phục nhanh.
+   - Private DNS (AdGuard / Cloudflare / Quad9 / tùy chỉnh), Hoạt ảnh `0.5x` / `0.0x`, **Tần số quét theo phần cứng (`60 / 90 / 120 / 144Hz`)**, Tắt làm mờ GPU, DPI màn hình (`120..640`), Dọn Cache, Ngủ sâu Doze nhanh, Hiệu năng cố định (Android 11+), RAM Ảo (`ram_expand_size`), Captive Portal, ART Dexopt, Ép `vi-VN` (ROM CN) và các `tweaks[]` theo hãng kèm nút khôi phục nhanh.
    - Cho phép lưu ngay danh sách app thông báo hiện tại thành nhóm dùng lại.
-3. **Quản lý Ứng dụng, Danh sách theo ngữ cảnh & Khôi phục nhanh (`AppsScreen`)**:
-   - Dọn rác 3 tầng an toàn (`pm disable-user` -> `pm uninstall -k --user 0` -> `pm suspend --user 0`) khóa cứng ở mức `Recommended`.
-   - Quản lý `Tất cả app máy` (Đóng băng, Hạn chế chạy nền, Ưu tiên thông báo, cấp `ACCESS_RESTRICTED_SETTINGS` Android 13+).
-   - Tab gộp `Đã tắt / Đóng băng` có nút **Khôi phục nhanh tất cả**, cùng mục **Danh sách app theo ngữ cảnh** để lưu và áp dụng 1 chạm bộ app giữ thông báo hoặc bộ app hao pin.
+3. **Quản lý Ứng dụng, App ngốn pin & Khôi phục nhanh (`AppsScreen`)**:
+   - Dọn rác 3 tầng an toàn (`pm disable-user` -> `pm uninstall -k --user 0` -> `pm suspend --user 0`) khóa cứng ở mức `Recommended`, bao gồm cả rác OEM và rác đa hãng từ `SmartJunkCatalog`.
+   - Khối **App chạy nền ngốn pin** riêng với nút **Hạn chế tất cả (`restrictAllBatteryHogs`)**, cùng quản lý `Tất cả app máy` (Đóng băng, Hạn chế chạy nền, Ưu tiên thông báo, cấp `ACCESS_RESTRICTED_SETTINGS` Android 13+).
+   - Tab gộp `Đã tắt / Đóng băng` có nút **Khôi phục nhanh tất cả**, cùng mục **Danh sách app theo ngữ cảnh** để lưu và áp dụng 1 chạm bộ app giữ thông báo, ngân hàng hoặc bộ app hao pin.
 4. **Hoàn tác, Xuất/Nhập JSON & Cài đặt (`SettingsRestoreScreen`)**:
    - Khôi phục từng mục hoặc **Khôi phục tất cả** cho 11 loại snapshot.
    - **Xuất / Nhập cấu hình (JSON)**: Sao chép, lưu file `.json`, chia sẻ hoặc nhập cấu hình sang máy cùng dòng ROM (`ConfigProfileManager`).
@@ -161,7 +161,7 @@ chmod +x gradlew
 ```
 
 > [!NOTE]
-> Bộ test tự động hiện có **18 bộ kiểm thử JVM/Robolectric/Compose** (`LocalAdbCertificateTest`, `LocalAdbProtocolAndStreamTest`, `WirelessAdbDiscoveryTest`, `FloatingPairingTest`, `DeviceInspectorTest`, `GitHubDriverLoaderTest`, `SafetyGateTest`, `SnapshotManagerTest`, `ConfigProfileManagerTest`, `DriverCatalogValidationTest`, `PopularAppsCatalogTest`, `AppUpdateCheckerTest`, `DiagnosticReportBuilderTest`, `OptimizationEngineTest`, `AppStringsTest`, `MainViewModelTest`, `DroidTuneUiTest`, `LauncherIconAndResourcesTest`) cùng kiểm thử thiết bị/emulator `DeviceAndAppSmokeTest`.
+> Bộ test tự động hiện có **21 bộ kiểm thử JVM/Robolectric/Compose** (`LocalAdbCertificateTest`, `LocalAdbProtocolAndStreamTest`, `WirelessAdbDiscoveryTest`, `AdbSetupInspectorTest`, `FloatingPairingTest`, `DeviceInspectorTest`, `GitHubDriverLoaderTest`, `SafetyGateTest`, `SmartJunkCatalogTest`, `SnapshotManagerTest`, `ConfigProfileManagerTest`, `DriverCatalogValidationTest`, `PopularAppsCatalogTest`, `AppUpdateCheckerTest`, `DiagnosticReportBuilderTest`, `OptimizationEngineTest`, `DeviceAuditScannerTest`, `AppStringsTest`, `MainViewModelTest`, `DroidTuneUiTest`, `LauncherIconAndResourcesTest`) cùng kiểm thử thiết bị/emulator `DeviceAndAppSmokeTest`.
 
 ---
 

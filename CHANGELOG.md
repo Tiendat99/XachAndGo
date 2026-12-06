@@ -2,6 +2,25 @@
 
 All notable changes to **Xach & Go** (`vn.xachandgo.adb`) are documented in this file.
 
+## [2.2.0] - 2026-12-06
+
+### Added
+- **Smart Auto-Detection & Hardware-Aware Audit Engine**:
+  - Added `SmartJunkCatalog` with cross-OEM `VERIFIED_SAFE_BLOAT`, heuristic ad/telemetry detection (`scanInstalledJunk`), background battery-hog scanning (`scanBatteryHogs`), and hard-enforced `ESSENTIAL_PROTECTED_PACKAGES` protection in `SafetyGate`.
+  - Added `DeviceAuditScanner` and `OptimizationEngine` capability probing (`dumpsys display` supported refresh rates, `ro.surface_flinger.supports_background_blur`, `ram_expand_size`, storage headroom, and background appops states) to synthesize personalized `DeviceAuditReport` recommendations tailored to the actual device.
+  - Expanded `PopularAppsCatalog` with major Vietnamese banking/wallet packages and expanded safe `Recommended` bloatware coverage across 7 OEM drivers (`samsung_global`, `samsung_kr_us`, `xiaomi_cn`, `xiaomi_global`, `oppo_cn`, `oppo_global`, `generic_global`).
+  - Added `SmartJunkCatalogTest`, `DeviceAuditScannerTest`, `AdbSetupInspectorTest`, and `MainViewModel` smart-audit tests (21 JVM/Robolectric/Compose test suites total).
+- **10/10 Wireless ADB Readiness & Auto-Apply Flow**:
+  - Added `AdbSetupInspector` to read local Developer Options and Wireless Debugging state without ADB and show OEM-accurate 1-line instructions + direct About Phone / Developer Options shortcuts.
+  - Added `refreshConnectDiscovery()` in `WirelessAdbDiscovery` + stale-port reconnect retry in `LocalAdbManager` alongside silent foreground reconnect on `ON_RESUME`.
+  - Added recommendation selection toggles (`toggleRecommendationSelection`), hardware-aware 1-tap bundle apply (`applyAuditRecommendations`), and bulk battery-hog restriction (`restrictAllBatteryHogs`).
+
+### Changed
+- **Complete Minimalist Material 3 Redesign & Friendly App Icon**:
+  - Replaced the previous hand-with-robot launcher icon with a minimalist rounded smartphone + emerald checkmark & 4-point sparkle design across adaptive foreground, gradient background, monochrome Material You, notification status (`ic_stat_app`), and header brand badge (`ic_app_brand`).
+  - Upgraded `KitKatTheme`, `KitKatComponents` (`MinimalSegmentedControl`, `MinimalScoreRing`, simplified `KitKatBrandStateBadge`), `AppStrings`, and all 4 screens (`HomeScreen`, `TweaksScreen`, `AppsScreen`, `SettingsRestoreScreen`) for calm minimalist spacing, clear plain-language copy, and effortless 1-tap workflows.
+  - Bumped `versionCode` to `9` and `versionName` to `"2.2.0"`.
+
 ## [2.1.0] - 2026-12-03
 
 ### Added
