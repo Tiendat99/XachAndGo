@@ -42,7 +42,7 @@ Không cần Shizuku • Không cần PC sau khi ghép đôi • Bảo vệ Fail
 ## 1. Điểm nổi bật
 
 - **Wireless ADB độc lập**: `LocalAdbManager` tự sinh khóa **RSA-2048** + chứng chỉ **X.509 v3** trong `filesDir`, giữ phiên shell bền bỉ (`PersistentAdbShellSession`), dò cổng mDNS kèm tự làm mới khi port đổi (`WirelessAdbDiscovery`), đọc sẵn trạng thái Developer Options để hướng dẫn đúng theo hãng (`AdbSetupInspector`) và ghép đôi 6 số qua thanh thông báo (`WirelessPairingNotificationService`).
-- **Tự nhận diện rác, kiểm toán cấu hình & UI Minimalist**: Biểu tượng tối giản thân thiện hình điện thoại + dấu tích xanh ngọc (`#34A853` -> `#0F9D58`) cùng giao diện Material 3 thoáng mắt (`MinimalSegmentedControl`, `MinimalScoreRing`, `GmailGroupedSurface`), tích hợp `SmartJunkCatalog` (tự nhận diện rác đa hãng, app telemetry/quảng cáo và app ngốn pin nền) và `DeviceAuditScanner` (đề xuất 1 chạm đo ni đóng giày theo màn hình Hz, blur, RAM ảo, bộ nhớ trống của máy).
+- **Tự nhận diện rác, kiểm toán cấu hình & UI Minimalist**: Biểu tượng tối giản thân thiện hình điện thoại + dấu tích xanh ngọc (`#34A853` -> `#0F9D58`) cùng giao diện Material 3 thoáng mắt (`XachAndGoTheme`, `MinimalSegmentedControl`, `MinimalScoreRing`, `GroupedSurface`), tích hợp `SmartJunkCatalog` (tự nhận diện rác đa hãng, app telemetry/quảng cáo và app ngốn pin nền) và `DeviceAuditScanner` (đề xuất 1 chạm đo ni đóng giày theo màn hình Hz, blur, RAM ảo, bộ nhớ trống của máy).
 - **APK siêu nhẹ (< 50 MB)**: Dùng R8 Full Mode cùng `HttpURLConnection` & `org.json` chuẩn Android (APK release ~12.2 MB).
 - **Tải đúng 1 Driver OEM**: Nhận diện hãng, vùng ROM, loại máy (`Phone` / `Tablet >= 600dp`) và GMS trước, rồi tải `manifest.json` + **1 file driver JSON xác thực SHA-256** kèm cache ngoại tuyến.
 - **Snapshot hoàn tác 1 chạm**: Ghi lại trạng thái trước khi sửa cho 11 loại thao tác (`SnapshotManager`), tự xóa snapshot nếu lệnh lỗi và khôi phục sạch sẽ chỉ với 1 chạm.
@@ -161,13 +161,13 @@ chmod +x gradlew
 ```
 
 > [!NOTE]
-> Bộ test tự động hiện có **21 bộ kiểm thử JVM/Robolectric/Compose** (`LocalAdbCertificateTest`, `LocalAdbProtocolAndStreamTest`, `WirelessAdbDiscoveryTest`, `AdbSetupInspectorTest`, `FloatingPairingTest`, `DeviceInspectorTest`, `GitHubDriverLoaderTest`, `SafetyGateTest`, `SmartJunkCatalogTest`, `SnapshotManagerTest`, `ConfigProfileManagerTest`, `DriverCatalogValidationTest`, `PopularAppsCatalogTest`, `AppUpdateCheckerTest`, `DiagnosticReportBuilderTest`, `OptimizationEngineTest`, `DeviceAuditScannerTest`, `AppStringsTest`, `MainViewModelTest`, `DroidTuneUiTest`, `LauncherIconAndResourcesTest`) cùng kiểm thử thiết bị/emulator `DeviceAndAppSmokeTest`.
+> Bộ test tự động hiện có **21 bộ kiểm thử JVM/Robolectric/Compose** (`LocalAdbCertificateTest`, `LocalAdbProtocolAndStreamTest`, `WirelessAdbDiscoveryTest`, `AdbSetupInspectorTest`, `FloatingPairingTest`, `DeviceInspectorTest`, `GitHubDriverLoaderTest`, `SafetyGateTest`, `SmartJunkCatalogTest`, `SnapshotManagerTest`, `ConfigProfileManagerTest`, `DriverCatalogValidationTest`, `PopularAppsCatalogTest`, `AppUpdateCheckerTest`, `DiagnosticReportBuilderTest`, `OptimizationEngineTest`, `DeviceAuditScannerTest`, `AppStringsTest`, `MainViewModelTest`, `XachAndGoUiTest`, `LauncherIconAndResourcesTest`) cùng kiểm thử thiết bị/emulator `DeviceAndAppSmokeTest`.
 
 ---
 
 ## 8. Cấu hình CI/CD & Driver URL
 
-- **URL Driver mặc định**: `https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/`. Có thể đổi qua `-PDROIDTUNE_DRIVER_BASE_URL=...` hoặc GitHub Actions Variable `DRIVER_BASE_URL`.
+- **URL Driver mặc định**: `https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/`. Có thể đổi qua `-PXACHANDGO_DRIVER_BASE_URL=...` (hoặc `-PDROIDTUNE_DRIVER_BASE_URL=...`) hoặc GitHub Actions Variable `DRIVER_BASE_URL`.
 - **Đồng bộ SHA-256 driver**: Chạy `python3 scripts/validate_drivers.py --sync` trước khi commit các file trong `drivers/`.
 - **Ký Release APK**: Sao chép [`keystore.properties.example`](keystore.properties.example) thành `keystore.properties` khi build local, và khai báo đủ 4 GitHub Secrets (`DROIDTUNE_KEYSTORE_BASE64`, `DROIDTUNE_KEYSTORE_PASSWORD`, `DROIDTUNE_KEY_ALIAS`, `DROIDTUNE_KEY_PASSWORD`) khi phát hành tag `v*`.
 

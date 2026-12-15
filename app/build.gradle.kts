@@ -7,13 +7,19 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val driverBaseUrl = (project.findProperty("DROIDTUNE_DRIVER_BASE_URL") as String?)
+val driverBaseUrl = (project.findProperty("XACHANDGO_DRIVER_BASE_URL") as String?)
     ?.takeIf { it.isNotBlank() }
+    ?: (project.findProperty("DROIDTUNE_DRIVER_BASE_URL") as String?)
+        ?.takeIf { it.isNotBlank() }
+    ?: System.getenv("XACHANDGO_DRIVER_BASE_URL")?.takeIf { it.isNotBlank() }
     ?: System.getenv("DROIDTUNE_DRIVER_BASE_URL")?.takeIf { it.isNotBlank() }
     ?: "https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/"
 
-val githubRepo = (project.findProperty("DROIDTUNE_GITHUB_REPO") as String?)
+val githubRepo = (project.findProperty("XACHANDGO_GITHUB_REPO") as String?)
     ?.takeIf { it.isNotBlank() }
+    ?: (project.findProperty("DROIDTUNE_GITHUB_REPO") as String?)
+        ?.takeIf { it.isNotBlank() }
+    ?: System.getenv("XACHANDGO_GITHUB_REPO")?.takeIf { it.isNotBlank() }
     ?: System.getenv("DROIDTUNE_GITHUB_REPO")?.takeIf { it.isNotBlank() }
     ?: "Tiendat99/XachAndGo"
 
@@ -23,7 +29,8 @@ val keystoreProps = Properties().apply {
         keystorePropsFile.inputStream().use { load(it) }
     }
 }
-val envKeystorePath = System.getenv("DROIDTUNE_KEYSTORE_PATH")
+val envKeystorePath = System.getenv("XACHANDGO_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+    ?: System.getenv("DROIDTUNE_KEYSTORE_PATH")
 val localTestKeystore = rootProject.file("keystore/local-release-test.jks")
 val resolvedStoreFile = when {
     keystoreProps.getProperty("storeFile")?.isNotBlank() == true ->
@@ -36,12 +43,15 @@ val resolvedStoreFile = when {
 }
 val isUsingLocalTestKeystore = resolvedStoreFile == localTestKeystore && localTestKeystore.exists()
 val resolvedStorePassword = keystoreProps.getProperty("storePassword")?.takeIf { it.isNotBlank() }
+    ?: System.getenv("XACHANDGO_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
     ?: System.getenv("DROIDTUNE_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
     ?: if (isUsingLocalTestKeystore) "droidtune-local-test" else null
 val resolvedKeyAlias = keystoreProps.getProperty("keyAlias")?.takeIf { it.isNotBlank() }
+    ?: System.getenv("XACHANDGO_KEY_ALIAS")?.takeIf { it.isNotBlank() }
     ?: System.getenv("DROIDTUNE_KEY_ALIAS")?.takeIf { it.isNotBlank() }
     ?: if (isUsingLocalTestKeystore) "droidtune-test" else null
 val resolvedKeyPassword = keystoreProps.getProperty("keyPassword")?.takeIf { it.isNotBlank() }
+    ?: System.getenv("XACHANDGO_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
     ?: System.getenv("DROIDTUNE_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
     ?: if (isUsingLocalTestKeystore) "droidtune-local-test" else null
 
@@ -65,11 +75,11 @@ android {
         applicationId = "vn.xachandgo.adb"
         minSdk = 29
         targetSdk = 35
-        versionCode = 9
-        versionName = "2.2.0"
+        versionCode = 10
+        versionName = "2.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        // Configure your GitHub raw driver repository URL via -PDROIDTUNE_DRIVER_BASE_URL=... or here
+        // Configure your GitHub raw driver repository URL via -PXACHANDGO_DRIVER_BASE_URL=... or here
         buildConfigField(
             "String",
             "DRIVER_BASE_URL",

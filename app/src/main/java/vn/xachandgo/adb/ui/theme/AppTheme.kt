@@ -19,15 +19,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Immutable
-data class KitKatExtendedColors(
+data class AppExtendedColors(
     val isDark: Boolean,
     val headerContainer: Color,
     val headerOnContainer: Color,
-    val headerControlBg: Color,
-    val holoCyan: Color,
-    val holoBlueDark: Color,
+    val accentGreen: Color,
+    val accentGreenDark: Color,
     val cardBorder: Color,
-    val cardBevelBottom: Color,
     val sectionDivider: Color,
     val successContainer: Color,
     val successContent: Color,
@@ -41,15 +39,13 @@ data class KitKatExtendedColors(
     val terminalText: Color
 )
 
-private val LightKitKatExtended = KitKatExtendedColors(
+private val LightExtendedColors = AppExtendedColors(
     isDark = false,
     headerContainer = Color(0xFFF7FAF8),
     headerOnContainer = Color(0xFF131D17),
-    headerControlBg = Color(0xFFEDF3EF),
-    holoCyan = Color(0xFF168A48),
-    holoBlueDark = Color(0xFF106A37),
+    accentGreen = Color(0xFF168A48),
+    accentGreenDark = Color(0xFF106A37),
     cardBorder = Color(0xFFE4ECE7),
-    cardBevelBottom = Color(0xFFE4ECE7),
     sectionDivider = Color(0xFFE7EEEA),
     successContainer = Color(0xFFE7F5EC),
     successContent = Color(0xFF106A37),
@@ -63,15 +59,13 @@ private val LightKitKatExtended = KitKatExtendedColors(
     terminalText = Color(0xFFE6ECE8)
 )
 
-private val DarkKitKatExtended = KitKatExtendedColors(
+private val DarkExtendedColors = AppExtendedColors(
     isDark = true,
     headerContainer = Color(0xFF0D110F),
     headerOnContainer = Color(0xFFE8F0EB),
-    headerControlBg = Color(0xFF19211C),
-    holoCyan = Color(0xFF6DD58C),
-    holoBlueDark = Color(0xFF2EB866),
+    accentGreen = Color(0xFF6DD58C),
+    accentGreenDark = Color(0xFF2EB866),
     cardBorder = Color(0xFF232C26),
-    cardBevelBottom = Color(0xFF1D2520),
     sectionDivider = Color(0xFF232C26),
     successContainer = Color(0xFF163322),
     successContent = Color(0xFF7BE09B),
@@ -85,7 +79,7 @@ private val DarkKitKatExtended = KitKatExtendedColors(
     terminalText = Color(0xFFE2E9E4)
 )
 
-val LocalKitKatColors = staticCompositionLocalOf { LightKitKatExtended }
+val LocalAppColors = staticCompositionLocalOf { LightExtendedColors }
 
 private val GreenLightScheme = lightColorScheme(
     primary = Color(0xFF168A48),
@@ -137,12 +131,11 @@ private val GreenDarkScheme = darkColorScheme(
     onErrorContainer = Color(0xFFFAD2CF)
 )
 
-// Friendly Google Material 3 rounded shapes
-private val FriendlyMaterialShapes = Shapes(
+private val MinimalMaterialShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(18.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(20.dp),
     extraLarge = RoundedCornerShape(24.dp)
 )
 
@@ -195,12 +188,12 @@ fun XachAndGoTheme(
     content: @Composable () -> Unit
 ) {
     val colorScheme = if (darkTheme) GreenDarkScheme else GreenLightScheme
-    val extended = if (darkTheme) DarkKitKatExtended else LightKitKatExtended
+    val extended = if (darkTheme) DarkExtendedColors else LightExtendedColors
 
-    CompositionLocalProvider(LocalKitKatColors provides extended) {
+    CompositionLocalProvider(LocalAppColors provides extended) {
         MaterialTheme(
             colorScheme = colorScheme,
-            shapes = FriendlyMaterialShapes,
+            shapes = MinimalMaterialShapes,
             typography = FriendlyTypography,
             content = content
         )

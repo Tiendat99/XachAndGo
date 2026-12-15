@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Runs full DroidTune VN validation:
+    Runs full Xach & Go validation:
     1. Driver JSON schema + SHA-256 validation
     2. Unit, Robolectric & Compose UI tests + Android Lint
     3. Debug, Release & AndroidTest APK build
@@ -54,7 +54,7 @@ try {
 
     $GradleArgs = @("--no-daemon")
     if ($DriverBaseUrl) {
-        $GradleArgs += "-PDROIDTUNE_DRIVER_BASE_URL=$DriverBaseUrl"
+        $GradleArgs += "-PXACHANDGO_DRIVER_BASE_URL=$DriverBaseUrl"
     }
 
     Write-Host "=== [2/4] Running unit, Robolectric & Compose UI tests ==="

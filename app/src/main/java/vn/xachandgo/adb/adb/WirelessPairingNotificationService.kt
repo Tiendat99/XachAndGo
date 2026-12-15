@@ -65,6 +65,7 @@ class WirelessPairingNotificationService : Service() {
                 return START_NOT_STICKY
             }
             ACTION_REPLY_PAIRING -> {
+                ensureNotificationChannel()
                 WirelessPairingBridge.setNotificationRunning(true)
                 if (discoveryObserverJob == null) {
                     startMdnsObservation()
@@ -78,6 +79,7 @@ class WirelessPairingNotificationService : Service() {
                 return START_STICKY
             }
             else -> {
+                ensureNotificationChannel()
                 statusOverride = null
                 isBusy = false
                 isError = false
@@ -174,19 +176,27 @@ class WirelessPairingNotificationService : Service() {
 
     private fun ensureNotificationChannel() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-        if (nm.getNotificationChannel(CHANNEL_ID) == null) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Ghép đôi ADB qua thông báo",
-                NotificationManager.IMPORTANCE_DEFAULT
-            ).apply {
-                description = "Tự tìm cổng Gỡ lỗi không dây và cho phép nhập mã 6 số ngay trên thông báo."
-                setShowBadge(false)
-                setSound(null, null)
-                enableVibration(false)
-            }
-            nm.createNotificationChannel(channel)
+        val channelName = if (currentLanguage == AppLanguage.VI) {
+            "Ghép đôi ADB qua thông báo"
+        } else {
+            "Notification ADB Pairing"
         }
+        val channelDesc = if (currentLanguage == AppLanguage.VI) {
+            "Tự tìm cổng Gỡ lỗi không dây và cho phép nhập mã 6 số ngay trên thông báo."
+        } else {
+            "Detects Wireless Debugging port and lets you enter the 6-digit code in the shade."
+        }
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            channelName,
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = channelDesc
+            setShowBadge(false)
+            setSound(null, null)
+            enableVibration(false)
+        }
+        nm.createNotificationChannel(channel)
     }
 
     private fun buildNotification(): Notification {

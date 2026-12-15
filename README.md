@@ -42,7 +42,7 @@ No Shizuku • No PC after pairing • Fail-Closed Safety Gate • 1-Tap Snapsho
 ## 1. Why Xach & Go?
 
 - **Standalone Wireless ADB**: Uses `LocalAdbManager` (RSA-2048 + X.509 v3 in app-private `filesDir`), persistent shell streaming (`PersistentAdbShellSession`), mDNS discovery with stale-port refresh (`WirelessAdbDiscovery`), pre-ADB readiness detection (`AdbSetupInspector` with 1-line OEM hints), and inline 6-digit notification pairing (`WirelessPairingNotificationService`).
-- **Auto-Detected Junk, Hardware Audit & Minimalist UI**: Features a friendly minimalist smartphone + checkmark adaptive icon (`#34A853` -> `#0F9D58`) and a clean, breathable Material 3 UI (`KitKatTheme`, `MinimalSegmentedControl`, `MinimalScoreRing`, `GmailGroupedSurface`) paired with `SmartJunkCatalog` (cross-OEM bloatware, ad/telemetry heuristics, and background battery hogs) and `DeviceAuditScanner` (personalized 1-tap recommendations tailored to detected Hz/blur/RAM/storage).
+- **Auto-Detected Junk, Hardware Audit & Minimalist UI**: Features a friendly minimalist smartphone + checkmark adaptive icon (`#34A853` -> `#0F9D58`) and a clean, breathable Material 3 UI (`XachAndGoTheme`, `MinimalSegmentedControl`, `MinimalScoreRing`, `GroupedSurface`) paired with `SmartJunkCatalog` (cross-OEM bloatware, ad/telemetry heuristics, and background battery hogs) and `DeviceAuditScanner` (personalized 1-tap recommendations tailored to detected Hz/blur/RAM/storage).
 - **Lean APK Footprint (< 50 MB)**: Built with R8 Full Mode and standard Android `HttpURLConnection` + `org.json` (~12.2 MB release APK).
 - **On-Demand Single-Driver Fetch**: Detects brand, ROM region, form factor (`Phone` vs. `Tablet >= 600dp`), and GMS status first, then downloads `manifest.json` + **1 SHA-256-verified OEM driver** with offline cache fallback.
 - **1-Tap Snapshot Rollback**: Saves prior state before mutating across 11 reversible snapshot types (`SnapshotManager`), removes snapshots on shell failure, and restores changes in one tap.
@@ -161,13 +161,13 @@ chmod +x gradlew
 ```
 
 > [!NOTE]
-> The automated suite includes **21 JVM/Robolectric/Compose test suites** (`LocalAdbCertificateTest`, `LocalAdbProtocolAndStreamTest`, `WirelessAdbDiscoveryTest`, `AdbSetupInspectorTest`, `FloatingPairingTest`, `DeviceInspectorTest`, `GitHubDriverLoaderTest`, `SafetyGateTest`, `SmartJunkCatalogTest`, `SnapshotManagerTest`, `ConfigProfileManagerTest`, `DriverCatalogValidationTest`, `PopularAppsCatalogTest`, `AppUpdateCheckerTest`, `DiagnosticReportBuilderTest`, `OptimizationEngineTest`, `DeviceAuditScannerTest`, `AppStringsTest`, `MainViewModelTest`, `DroidTuneUiTest`, `LauncherIconAndResourcesTest`) plus instrumented `DeviceAndAppSmokeTest`.
+> The automated suite includes **21 JVM/Robolectric/Compose test suites** (`LocalAdbCertificateTest`, `LocalAdbProtocolAndStreamTest`, `WirelessAdbDiscoveryTest`, `AdbSetupInspectorTest`, `FloatingPairingTest`, `DeviceInspectorTest`, `GitHubDriverLoaderTest`, `SafetyGateTest`, `SmartJunkCatalogTest`, `SnapshotManagerTest`, `ConfigProfileManagerTest`, `DriverCatalogValidationTest`, `PopularAppsCatalogTest`, `AppUpdateCheckerTest`, `DiagnosticReportBuilderTest`, `OptimizationEngineTest`, `DeviceAuditScannerTest`, `AppStringsTest`, `MainViewModelTest`, `XachAndGoUiTest`, `LauncherIconAndResourcesTest`) plus instrumented `DeviceAndAppSmokeTest`.
 
 ---
 
 ## 8. CI/CD & Custom Driver Hosting
 
-- **Driver URL**: Defaults to `https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/`. Override via `-PDROIDTUNE_DRIVER_BASE_URL=...` or GitHub Actions variable `DRIVER_BASE_URL`.
+- **Driver URL**: Defaults to `https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/`. Override via `-PXACHANDGO_DRIVER_BASE_URL=...` (or `-PDROIDTUNE_DRIVER_BASE_URL=...`) or GitHub Actions variable `DRIVER_BASE_URL`.
 - **Sync Driver Digests**: Run `python3 scripts/validate_drivers.py --sync` before committing changes under `drivers/`.
 - **Release Signing**: Copy [`keystore.properties.example`](keystore.properties.example) to `keystore.properties` locally, and set `DROIDTUNE_KEYSTORE_BASE64`, `DROIDTUNE_KEYSTORE_PASSWORD`, `DROIDTUNE_KEY_ALIAS`, `DROIDTUNE_KEY_PASSWORD` in GitHub Secrets for `v*` tag releases.
 

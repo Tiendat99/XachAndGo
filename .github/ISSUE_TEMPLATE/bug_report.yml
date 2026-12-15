@@ -20,9 +20,9 @@ body:
       label: Steps to reproduce
       description: How can we reproduce the issue?
       placeholder: |
-        1. Open Connect tab -> Pair with Wireless Debugging...
+        1. Open Home tab -> Pair via Notification...
         2. Tap '...'
-        3. Observe error / log in Rollback tab
+        3. Observe error / log in Settings -> Advanced Diagnostics
     validations:
       required: true
   - type: input
@@ -35,14 +35,14 @@ body:
   - type: input
     id: driver
     attributes:
-      label: Loaded Driver ID (shown on Connect tab)
+      label: Loaded Driver ID (shown in Settings -> Device & Profile)
       placeholder: "e.g. xiaomi_cn / generic_global / none"
     validations:
       required: false
   - type: textarea
     id: logs
     attributes:
-      label: Execution Logs (from Rollback tab or logcat)
+      label: Execution Logs (from Settings -> Advanced Diagnostics or logcat)
       render: text
     validations:
       required: false

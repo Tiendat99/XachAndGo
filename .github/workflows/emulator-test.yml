@@ -33,4 +33,4 @@ jobs:
           profile: pixel_6
           script: |
             chmod +x gradlew
-            ./gradlew connectedDebugAndroidTest --no-daemon -PDROIDTUNE_DRIVER_BASE_URL="https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/drivers/"
+            ./gradlew connectedDebugAndroidTest --no-daemon -PXACHANDGO_DRIVER_BASE_URL="https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/drivers/"

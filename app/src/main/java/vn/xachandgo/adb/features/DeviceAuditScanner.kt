@@ -104,7 +104,11 @@ data class DeviceAuditReport(
  */
 object DeviceAuditScanner {
 
-    private val BUILTIN_DUPLICATE_TWEAKS = setOf("disable_window_blurs")
+    val BUILTIN_COVERED_TWEAK_IDS: Set<String> = setOf(
+        "disable_window_blurs",
+        "captive_portal_off",
+        "ram_plus_off"
+    )
 
     fun buildReport(
         device: DeviceInfo,
@@ -229,7 +233,7 @@ object DeviceAuditScanner {
                         impactVi = "Kéo thanh thông báo và đa nhiệm mượt hơn, mát máy hơn",
                         impactEn = "Cuts heavy Gaussian window blur overhead on GPU",
                         isApplied = blurApplied,
-                        defaultSelected = true,
+                        defaultSelected = preset == OptimizationPreset.SMOOTH,
                         featureId = FeatureId.DISABLE_WINDOW_BLURS
                     )
                 )
@@ -254,16 +258,10 @@ object DeviceAuditScanner {
                 )
             }
 
-            // Driver tweaks filtered by hardware/SDK & deduplicated against core blur
+            // Driver tweaks filtered by hardware/SDK & deduplicated against built-in controls
             driver?.tweaks.orEmpty()
                 .filter { device.sdkInt >= it.minSdk }
-                .filter { it.id !in BUILTIN_DUPLICATE_TWEAKS }
-                .filter { tweak ->
-                    when (tweak.id) {
-                        "ram_plus_off" -> capabilities.supportsRamExpand
-                        else -> true
-                    }
-                }
+                .filter { it.id !in BUILTIN_COVERED_TWEAK_IDS }
                 .forEach { tweak ->
                     val isApplied = tweakStatuses[tweak.id]?.phase == ApplyPhase.APPLIED
                     val matchesPreset = when (preset) {
@@ -333,7 +331,7 @@ object DeviceAuditScanner {
                     } ?: "Giải phóng bộ nhớ đệm tạm của các ứng dụng",
                     impactEn = "Reclaims temporary cached files across apps",
                     isApplied = trimApplied,
-                    defaultSelected = true,
+                    defaultSelected = preset == OptimizationPreset.BATTERY || preset == OptimizationPreset.SMOOTH,
                     featureId = FeatureId.TRIM_CACHES,
                     isTrimCache = true
                 )

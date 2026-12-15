@@ -225,7 +225,7 @@ class MainViewModelTest {
             versionTag = "v2.0.0",
             versionName = "2.0.0",
             title = "v2.0.0",
-            releaseNotes = "New KitKat UI",
+            releaseNotes = "Minimalist UI refresh",
             htmlUrl = "https://github.com/Tiendat99/XachAndGo/releases/tag/v2.0.0",
             apkDownloadUrl = "https://github.com/Tiendat99/XachAndGo/releases/download/v2.0.0/XachAndGo.apk",
             apkFileName = "XachAndGo.apk",

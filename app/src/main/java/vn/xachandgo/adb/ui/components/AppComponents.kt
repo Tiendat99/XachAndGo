@@ -29,8 +29,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -63,18 +61,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import vn.xachandgo.adb.R
+import vn.xachandgo.adb.core.AppReleaseInfo
 import vn.xachandgo.adb.core.DiagnosticReportBuilder
 import vn.xachandgo.adb.core.GitHubUpdateChecker
 import vn.xachandgo.adb.ui.AdbConnectionPhase
@@ -86,66 +84,42 @@ import vn.xachandgo.adb.ui.FeatureStatus
 import vn.xachandgo.adb.ui.MainUiState
 import vn.xachandgo.adb.ui.OperationProgress
 import vn.xachandgo.adb.ui.UpdateUiState
-import vn.xachandgo.adb.ui.theme.LocalKitKatColors
+import vn.xachandgo.adb.ui.theme.LocalAppColors
+import java.io.File
 
-@Composable
-fun KitKatCard(
-    modifier: Modifier = Modifier,
-    accentColor: Color? = null,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    val ext = LocalKitKatColors.current
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, accentColor?.copy(alpha = 0.28f) ?: ext.cardBorder),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            content = content
-        )
-    }
-}
-
-/**
- * Position within a Gmail-style unified grouped card rendered across LazyColumn items.
- */
-enum class GmailGroupPosition {
+enum class GroupPosition {
     SINGLE,
     TOP,
     MIDDLE,
     BOTTOM
 }
 
-fun groupPositionFor(index: Int, count: Int): GmailGroupPosition = when {
-    count <= 1 -> GmailGroupPosition.SINGLE
-    index <= 0 -> GmailGroupPosition.TOP
-    index >= count - 1 -> GmailGroupPosition.BOTTOM
-    else -> GmailGroupPosition.MIDDLE
+fun groupPositionFor(index: Int, count: Int): GroupPosition = when {
+    count <= 1 -> GroupPosition.SINGLE
+    index <= 0 -> GroupPosition.TOP
+    index >= count - 1 -> GroupPosition.BOTTOM
+    else -> GroupPosition.MIDDLE
 }
 
 /**
- * Gmail-inspired single-surface row that stitches seamlessly inside a LazyColumn with
- * outer 1.dp hairline borders on the group boundary and inset dividers between rows.
+ * Single-surface list row that stitches seamlessly inside a LazyColumn with outer 1.dp hairline
+ * borders and inset horizontal dividers between rows.
  */
 @Composable
-fun GmailGroupedRow(
-    position: GmailGroupPosition,
+fun GroupedRow(
+    position: GroupPosition,
     modifier: Modifier = Modifier,
-    showBottomDivider: Boolean = position == GmailGroupPosition.TOP || position == GmailGroupPosition.MIDDLE,
+    showBottomDivider: Boolean = position == GroupPosition.TOP || position == GroupPosition.MIDDLE,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val ext = LocalKitKatColors.current
+    val ext = LocalAppColors.current
     val cornerRadius = 20.dp
     val shape = when (position) {
-        GmailGroupPosition.SINGLE -> RoundedCornerShape(cornerRadius)
-        GmailGroupPosition.TOP -> RoundedCornerShape(topStart = cornerRadius, topEnd = cornerRadius)
-        GmailGroupPosition.MIDDLE -> RoundedCornerShape(0.dp)
-        GmailGroupPosition.BOTTOM -> RoundedCornerShape(bottomStart = cornerRadius, bottomEnd = cornerRadius)
+        GroupPosition.SINGLE -> RoundedCornerShape(cornerRadius)
+        GroupPosition.TOP -> RoundedCornerShape(topStart = cornerRadius, topEnd = cornerRadius)
+        GroupPosition.MIDDLE -> RoundedCornerShape(0.dp)
+        GroupPosition.BOTTOM -> RoundedCornerShape(bottomStart = cornerRadius, bottomEnd = cornerRadius)
     }
     val borderColor = ext.cardBorder
     val rowModifier = modifier
@@ -158,7 +132,7 @@ fun GmailGroupedRow(
             val w = size.width
             val h = size.height
             when (position) {
-                GmailGroupPosition.SINGLE -> {
+                GroupPosition.SINGLE -> {
                     drawRoundRect(
                         color = borderColor,
                         topLeft = Offset(half, half),
@@ -167,7 +141,7 @@ fun GmailGroupedRow(
                         style = Stroke(width = strokePx)
                     )
                 }
-                GmailGroupPosition.TOP -> {
+                GroupPosition.TOP -> {
                     val path = Path().apply {
                         moveTo(half, h)
                         lineTo(half, half + r)
@@ -178,11 +152,11 @@ fun GmailGroupedRow(
                     }
                     drawPath(path, color = borderColor, style = Stroke(width = strokePx))
                 }
-                GmailGroupPosition.MIDDLE -> {
+                GroupPosition.MIDDLE -> {
                     drawLine(borderColor, Offset(half, 0f), Offset(half, h), strokePx)
                     drawLine(borderColor, Offset(w - half, 0f), Offset(w - half, h), strokePx)
                 }
-                GmailGroupPosition.BOTTOM -> {
+                GroupPosition.BOTTOM -> {
                     val path = Path().apply {
                         moveTo(half, 0f)
                         lineTo(half, h - half - r)
@@ -211,18 +185,34 @@ fun GmailGroupedRow(
     }
 }
 
-/**
- * Compact Gmail-style pill button for dense row actions (e.g. Disable / Freeze / Restrict / Revert).
- */
 @Composable
-fun GmailPillActionButton(
+fun GroupedSurface(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val ext = LocalAppColors.current
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, ext.cardBorder)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            content = content
+        )
+    }
+}
+
+@Composable
+fun PillActionButton(
     text: String,
     enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     highlighted: Boolean = false
 ) {
-    val ext = LocalKitKatColors.current
+    val ext = LocalAppColors.current
     val container = when {
         !enabled -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
         highlighted -> ext.successContainer
@@ -263,8 +253,8 @@ fun GmailPillActionButton(
 }
 
 @Composable
-fun gmailFilterChipColors(): SelectableChipColors {
-    val ext = LocalKitKatColors.current
+fun appFilterChipColors(): SelectableChipColors {
+    val ext = LocalAppColors.current
     return FilterChipDefaults.filterChipColors(
         containerColor = MaterialTheme.colorScheme.surface,
         labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -274,33 +264,8 @@ fun gmailFilterChipColors(): SelectableChipColors {
     )
 }
 
-/**
- * Gmail-inspired single-surface list container for dense, calm, hairline-separated rows.
- */
 @Composable
-fun GmailGroupedSurface(
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    val ext = LocalKitKatColors.current
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, ext.cardBorder)
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            content = content
-        )
-    }
-}
-
-/**
- * Gmail-inspired pill search bar with soft neutral fill and quick clear button.
- */
-@Composable
-fun GmailSearchBar(
+fun MinimalSearchBar(
     query: String,
     onQueryChange: (String) -> Unit,
     placeholder: String,
@@ -308,7 +273,7 @@ fun GmailSearchBar(
     clearTag: String,
     modifier: Modifier = Modifier
 ) {
-    val ext = LocalKitKatColors.current
+    val ext = LocalAppColors.current
     OutlinedTextField(
         value = query,
         onValueChange = onQueryChange,
@@ -322,7 +287,7 @@ fun GmailSearchBar(
         },
         leadingIcon = {
             Icon(
-                imageVector = KitKatIcons.SearchGlass,
+                imageVector = AppIcons.SearchGlass,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(18.dp)
@@ -344,7 +309,7 @@ fun GmailSearchBar(
         colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = MaterialTheme.colorScheme.surface,
             unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-            focusedBorderColor = ext.holoCyan.copy(alpha = 0.65f),
+            focusedBorderColor = ext.accentGreen.copy(alpha = 0.65f),
             unfocusedBorderColor = ext.cardBorder
         ),
         modifier = modifier
@@ -354,21 +319,21 @@ fun GmailSearchBar(
 }
 
 @Composable
-fun GmailToggleSwitch(
+fun MinimalToggleSwitch(
     checked: Boolean,
     enabled: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val ext = LocalKitKatColors.current
+    val ext = LocalAppColors.current
     Switch(
         checked = checked,
         onCheckedChange = onCheckedChange,
         enabled = enabled,
         colors = SwitchDefaults.colors(
             checkedThumbColor = Color.White,
-            checkedTrackColor = ext.holoCyan,
-            checkedBorderColor = ext.holoCyan,
+            checkedTrackColor = ext.accentGreen,
+            checkedBorderColor = ext.accentGreen,
             uncheckedThumbColor = Color.White,
             uncheckedTrackColor = if (ext.isDark) Color(0xFF3A433D) else Color(0xFFCBD4CE),
             uncheckedBorderColor = Color.Transparent
@@ -377,16 +342,13 @@ fun GmailToggleSwitch(
     )
 }
 
-/**
- * Gmail-like circular letter avatar for app rows.
- */
 @Composable
-fun GmailAppAvatar(
+fun AppAvatar(
     label: String,
     isHighlighted: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val ext = LocalKitKatColors.current
+    val ext = LocalAppColors.current
     val initial = label.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "A"
     val palette = if (ext.isDark) {
         listOf(
@@ -424,16 +386,13 @@ fun GmailAppAvatar(
     }
 }
 
-/**
- * Clean Material 3 section header with muted hairline divider.
- */
 @Composable
-fun KitKatSectionHeader(
+fun SectionHeader(
     title: String,
     modifier: Modifier = Modifier,
     trailingText: String? = null
 ) {
-    val ext = LocalKitKatColors.current
+    val ext = LocalAppColors.current
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -447,9 +406,7 @@ fun KitKatSectionHeader(
         ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = FontWeight.SemiBold
-                ),
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -474,9 +431,6 @@ fun KitKatSectionHeader(
     }
 }
 
-/**
- * Minimalist segmented pill selector for Presets, App Filters, and Theme modes.
- */
 @Composable
 fun <T> MinimalSegmentedControl(
     options: List<Pair<T, String>>,
@@ -485,7 +439,7 @@ fun <T> MinimalSegmentedControl(
     modifier: Modifier = Modifier,
     itemTag: ((T) -> String)? = null
 ) {
-    val ext = LocalKitKatColors.current
+    val ext = LocalAppColors.current
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = CircleShape,
@@ -531,9 +485,6 @@ fun <T> MinimalSegmentedControl(
     }
 }
 
-/**
- * Serene minimalist circular score gauge for the Home optimization summary.
- */
 @Composable
 fun MinimalScoreRing(
     percent: Int,
@@ -541,13 +492,13 @@ fun MinimalScoreRing(
     size: Dp = 64.dp,
     badgeTag: String? = null
 ) {
-    val ext = LocalKitKatColors.current
+    val ext = LocalAppColors.current
     val sweep by animateFloatAsState(
         targetValue = (percent.coerceIn(0, 100) / 100f) * 360f,
         label = "score_ring_sweep"
     )
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
-    val activeColor = if (percent >= 100) ext.successContent else ext.holoCyan
+    val activeColor = if (percent >= 100) ext.successContent else ext.accentGreen
 
     Box(
         modifier = modifier.size(size),
@@ -580,109 +531,48 @@ fun MinimalScoreRing(
     }
 }
 
-/**
- * Minimalist friendly rounded phone brand mark in the top bar.
- */
 @Composable
-fun KitKatBrandStateBadge(
+fun BrandStateBadge(
     isConnected: Boolean,
     phase: AdbConnectionPhase,
-    isBusy: Boolean,
     appliedPercent: Int,
     modifier: Modifier = Modifier,
     size: Dp = 32.dp
 ) {
-    val ext = LocalKitKatColors.current
+    val ext = LocalAppColors.current
     val bgColor = when {
         phase == AdbConnectionPhase.ERROR -> ext.errorContent
         isConnected && appliedPercent >= 100 -> ext.successContent
         else -> Color(0xFF1E8E3E)
     }
-    Box(
+    Surface(
         modifier = modifier.size(size),
-        contentAlignment = Alignment.Center
+        shape = RoundedCornerShape(10.dp),
+        color = bgColor
     ) {
-        Surface(
-            modifier = Modifier.size(size),
-            shape = RoundedCornerShape(10.dp),
-            color = bgColor
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Image(
-                    painter = painterResource(id = R.drawable.ic_app_brand),
-                    contentDescription = null,
-                    modifier = Modifier.size(size * 0.72f)
-                )
-            }
-        }
-        if (isBusy) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(size + 4.dp),
-                strokeWidth = 1.8.dp,
-                color = ext.holoCyan
+        Box(contentAlignment = Alignment.Center) {
+            Image(
+                painter = painterResource(id = R.drawable.ic_app_brand),
+                contentDescription = null,
+                modifier = Modifier.size(size * 0.72f)
             )
         }
     }
 }
 
-/**
- * State-reactive icon tile for Optimization & Connection cards.
- */
-@Composable
-fun FeatureIconBox(
-    icon: ImageVector,
-    phase: ApplyPhase,
-    modifier: Modifier = Modifier
-) {
-    val ext = LocalKitKatColors.current
-    val (bg, fg) = when (phase) {
-        ApplyPhase.APPLIED -> ext.successContainer to ext.successContent
-        ApplyPhase.APPLYING -> MaterialTheme.colorScheme.primaryContainer to ext.holoCyan
-        ApplyPhase.FAILED -> ext.errorContainer to ext.errorContent
-        ApplyPhase.UNAVAILABLE -> ext.warningContainer to ext.warningContent
-        ApplyPhase.NOT_APPLIED -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    Surface(
-        modifier = modifier.size(34.dp),
-        shape = MaterialTheme.shapes.small,
-        color = bg,
-        border = BorderStroke(1.dp, fg.copy(alpha = 0.35f))
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            if (phase == ApplyPhase.APPLYING) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = ext.holoCyan
-                )
-            } else {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = fg,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        }
-    }
-}
-
-/**
- * Global KitKat Loading Banner displaying clear live progress %, step counter, and current task.
- */
 @Composable
 fun OperationProgressBanner(
     progress: OperationProgress,
     modifier: Modifier = Modifier
 ) {
-    val ext = LocalKitKatColors.current
+    val ext = LocalAppColors.current
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .testTag("loading_progress_banner"),
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.primaryContainer,
-        border = BorderStroke(1.dp, ext.holoCyan.copy(alpha = 0.35f))
+        border = BorderStroke(1.dp, ext.accentGreen.copy(alpha = 0.35f))
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -701,7 +591,7 @@ fun OperationProgressBanner(
                     CircularProgressIndicator(
                         modifier = Modifier.size(15.dp),
                         strokeWidth = 2.dp,
-                        color = ext.holoCyan
+                        color = ext.accentGreen
                     )
                     Text(
                         text = progress.title,
@@ -714,7 +604,7 @@ fun OperationProgressBanner(
                 if (!progress.isIndeterminate && progress.totalSteps > 0) {
                     StatusPill(
                         text = "${progress.percent}%",
-                        containerColor = ext.holoCyan,
+                        containerColor = ext.accentGreen,
                         contentColor = Color.White,
                         modifier = Modifier.testTag("loading_progress_percent")
                     )
@@ -735,7 +625,7 @@ fun OperationProgressBanner(
                         .fillMaxWidth()
                         .height(5.dp)
                         .clip(RoundedCornerShape(3.dp)),
-                    color = ext.holoCyan,
+                    color = ext.accentGreen,
                     trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.45f)
                 )
             } else {
@@ -745,7 +635,7 @@ fun OperationProgressBanner(
                         .fillMaxWidth()
                         .height(6.dp)
                         .clip(RoundedCornerShape(3.dp)),
-                    color = ext.holoCyan,
+                    color = ext.accentGreen,
                     trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.45f)
                 )
             }
@@ -789,51 +679,17 @@ fun StatusPill(
         Surface(
             modifier = modifier,
             onClick = onClick,
-            shape = RoundedCornerShape(999.dp),
+            shape = CircleShape,
             color = containerColor,
             content = content
         )
     } else {
         Surface(
             modifier = modifier,
-            shape = RoundedCornerShape(999.dp),
+            shape = CircleShape,
             color = containerColor,
             content = content
         )
-    }
-}
-
-@Composable
-fun SelectableTweakButton(
-    text: String,
-    selected: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val ext = LocalKitKatColors.current
-    if (selected) {
-        Button(
-            enabled = enabled,
-            onClick = onClick,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = ext.successContent,
-                contentColor = Color.White
-            ),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-            modifier = modifier
-        ) {
-            Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    } else {
-        OutlinedButton(
-            enabled = enabled,
-            onClick = onClick,
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-            modifier = modifier
-        ) {
-            Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
     }
 }
 
@@ -843,13 +699,13 @@ fun FeatureStatusBadge(
     strings: AppStrings,
     modifier: Modifier = Modifier
 ) {
-    val ext = LocalKitKatColors.current
+    val ext = LocalAppColors.current
     val (bg, fg, dot) = when (status.phase) {
         ApplyPhase.APPLIED -> Triple(ext.successContainer, ext.successContent, ext.successContent)
         ApplyPhase.APPLYING -> Triple(
             MaterialTheme.colorScheme.primaryContainer,
             MaterialTheme.colorScheme.onPrimaryContainer,
-            ext.holoCyan
+            ext.accentGreen
         )
         ApplyPhase.FAILED -> Triple(ext.errorContainer, ext.errorContent, ext.errorContent)
         ApplyPhase.UNAVAILABLE -> Triple(ext.warningContainer, ext.warningContent, ext.warningContent)
@@ -879,7 +735,7 @@ fun ErrorAlertBanner(
     modifier: Modifier = Modifier,
     onQuickFix: ((ErrorSuggestedAction) -> Unit)? = null
 ) {
-    val ext = LocalKitKatColors.current
+    val ext = LocalAppColors.current
     var showDetailsDialog by remember(error.timestampMs, error.title) { mutableStateOf(false) }
 
     if (showDetailsDialog) {
@@ -912,7 +768,7 @@ fun ErrorAlertBanner(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
-                    imageVector = KitKatIcons.ErrorTriangle,
+                    imageVector = AppIcons.ErrorTriangle,
                     contentDescription = null,
                     tint = ext.errorContent,
                     modifier = Modifier.size(16.dp)
@@ -928,7 +784,7 @@ fun ErrorAlertBanner(
                 )
                 TextButton(
                     onClick = onDismiss,
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                     modifier = Modifier.testTag("btn_error_dismiss")
                 ) {
                     Text(strings.errorDismiss, color = ext.errorContent, style = MaterialTheme.typography.labelLarge)
@@ -958,7 +814,7 @@ fun ErrorAlertBanner(
                             containerColor = ext.errorContent,
                             contentColor = Color.White
                         ),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier.testTag("btn_error_quick_fix")
                     ) {
                         Text(fixLabel, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -967,7 +823,7 @@ fun ErrorAlertBanner(
                 if (error.technicalDetails.isNotBlank() && error.technicalDetails != error.message) {
                     OutlinedButton(
                         onClick = { showDetailsDialog = true },
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier.testTag("btn_error_details")
                     ) {
                         Text(strings.errorViewDetails, color = ext.errorContent, style = MaterialTheme.typography.labelSmall)
@@ -975,7 +831,7 @@ fun ErrorAlertBanner(
                 }
                 OutlinedButton(
                     onClick = onReportGithub,
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     modifier = Modifier.testTag("btn_error_send_github")
                 ) {
                     Text(strings.errorSendGithub, color = ext.errorContent, style = MaterialTheme.typography.labelSmall)
@@ -992,7 +848,7 @@ fun ErrorDetailsDialog(
     onDismiss: () -> Unit,
     onReportGithub: () -> Unit
 ) {
-    val ext = LocalKitKatColors.current
+    val ext = LocalAppColors.current
     AlertDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier
@@ -1049,15 +905,15 @@ fun SuccessToastBanner(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val ext = LocalKitKatColors.current
+    val ext = LocalAppColors.current
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .testTag("success_banner"),
         shape = MaterialTheme.shapes.medium,
         color = ext.successContainer,
-        shadowElevation = 4.dp,
-        border = BorderStroke(1.dp, ext.successContent.copy(alpha = 0.45f))
+        shadowElevation = 2.dp,
+        border = BorderStroke(1.dp, ext.successContent.copy(alpha = 0.4f))
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -1070,7 +926,7 @@ fun SuccessToastBanner(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
-                    imageVector = KitKatIcons.CheckCircle,
+                    imageVector = AppIcons.CheckCircle,
                     contentDescription = null,
                     tint = ext.successContent,
                     modifier = Modifier.size(16.dp)
@@ -1086,7 +942,7 @@ fun SuccessToastBanner(
             }
             TextButton(
                 onClick = onDismiss,
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
             ) {
                 Text("OK", color = ext.successContent)
             }
@@ -1099,14 +955,14 @@ fun SuccessToastBanner(
 fun AppUpdateBanner(
     updateState: UpdateUiState,
     strings: AppStrings,
-    onDownload: (vn.xachandgo.adb.core.AppReleaseInfo) -> Unit,
-    onInstall: (java.io.File) -> Unit,
+    onDownload: (AppReleaseInfo) -> Unit,
+    onInstall: (File) -> Unit,
     onDismiss: () -> Unit,
     onOpenBrowser: (String) -> Unit = {},
     onOpenAppInfo: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val ext = LocalKitKatColors.current
+    val ext = LocalAppColors.current
     when (updateState) {
         is UpdateUiState.Available -> {
             val rel = updateState.release
@@ -1117,7 +973,7 @@ fun AppUpdateBanner(
                     .testTag("update_banner"),
                 shape = MaterialTheme.shapes.medium,
                 color = MaterialTheme.colorScheme.primaryContainer,
-                border = BorderStroke(1.dp, ext.holoCyan.copy(alpha = 0.35f))
+                border = BorderStroke(1.dp, ext.accentGreen.copy(alpha = 0.35f))
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
@@ -1125,7 +981,7 @@ fun AppUpdateBanner(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(
-                        imageVector = KitKatIcons.UpdateDownload,
+                        imageVector = AppIcons.UpdateDownload,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.size(16.dp)
@@ -1143,14 +999,14 @@ fun AppUpdateBanner(
                     )
                     Button(
                         onClick = { onDownload(rel) },
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier.testTag("btn_update_download")
                     ) {
                         Text(strings.updateDownloadInstall, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                     }
                     TextButton(
                         onClick = onDismiss,
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(strings.updateDismiss, style = MaterialTheme.typography.labelSmall)
                     }
@@ -1165,7 +1021,7 @@ fun AppUpdateBanner(
                     .testTag("update_banner"),
                 shape = MaterialTheme.shapes.medium,
                 color = MaterialTheme.colorScheme.primaryContainer,
-                border = BorderStroke(1.dp, ext.holoCyan.copy(alpha = 0.35f))
+                border = BorderStroke(1.dp, ext.accentGreen.copy(alpha = 0.35f))
             ) {
                 Column(
                     modifier = Modifier.padding(12.dp),
@@ -1213,18 +1069,10 @@ fun AppUpdateBanner(
                             updateState.installedCertSha256,
                             updateState.downloadedCertSha256
                         )?.let { pairLabel ->
-                            Text(
-                                text = pairLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = accent
-                            )
+                            Text(pairLabel, style = MaterialTheme.typography.labelSmall, color = accent)
                         }
                     } else if (updateState.sha256Verified) {
-                        Text(
-                            text = strings.updateShaVerifiedBadge,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = accent
-                        )
+                        Text(strings.updateShaVerifiedBadge, style = MaterialTheme.typography.bodySmall, color = accent)
                     }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1282,7 +1130,7 @@ fun SpecRow(label: String, value: String, modifier: Modifier = Modifier) {
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurface,
-            textAlign = androidx.compose.ui.text.style.TextAlign.End,
+            textAlign = TextAlign.End,
             modifier = Modifier.weight(0.58f)
         )
     }
@@ -1299,6 +1147,7 @@ fun BugReportDialog(
     val previewReport = remember(state, userNote) {
         DiagnosticReportBuilder.buildFullReport(state, userNote)
     }
+    val ext = LocalAppColors.current
     AlertDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier
@@ -1334,19 +1183,16 @@ fun BugReportDialog(
                         .fillMaxWidth()
                         .testTag("bug_report_input")
                 )
-                Text(
-                    text = strings.dialogBugPreviewLabel,
-                    style = MaterialTheme.typography.labelLarge
-                )
+                Text(strings.dialogBugPreviewLabel, style = MaterialTheme.typography.labelLarge)
                 Surface(
                     shape = MaterialTheme.shapes.small,
-                    color = LocalKitKatColors.current.terminalContainer,
-                    border = BorderStroke(1.dp, LocalKitKatColors.current.cardBorder)
+                    color = ext.terminalContainer,
+                    border = BorderStroke(1.dp, ext.cardBorder)
                 ) {
                     Text(
                         text = previewReport.take(700) + if (previewReport.length > 700) "\n..." else "",
                         style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                        color = LocalKitKatColors.current.terminalText,
+                        color = ext.terminalText,
                         modifier = Modifier.padding(10.dp),
                         maxLines = 8,
                         overflow = TextOverflow.Ellipsis

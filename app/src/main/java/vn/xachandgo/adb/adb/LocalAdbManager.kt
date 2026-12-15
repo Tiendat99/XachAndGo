@@ -559,7 +559,7 @@ internal object MinimalX509 {
         val notBefore = utcTime(Date(now - 86_400_000L))
         val notAfter = utcTime(Date(now + 10L * 365 * 86_400_000L))
 
-        val cn = "DroidTuneVN".toByteArray(StandardCharsets.UTF_8)
+        val cn = "XachAndGo".toByteArray(StandardCharsets.UTF_8)
         val attr = tlv(0x30, OID_CN + tlv(0x0C, cn))
         val rdn = tlv(0x31, attr)
         val name = tlv(0x30, rdn)

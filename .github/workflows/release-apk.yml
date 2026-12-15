@@ -57,10 +57,10 @@ jobs:
           DROIDTUNE_KEYSTORE_PASSWORD: ${{ secrets.DROIDTUNE_KEYSTORE_PASSWORD }}
           DROIDTUNE_KEY_ALIAS: ${{ secrets.DROIDTUNE_KEY_ALIAS }}
           DROIDTUNE_KEY_PASSWORD: ${{ secrets.DROIDTUNE_KEY_PASSWORD }}
-          DROIDTUNE_DRIVER_BASE_URL: ${{ vars.DRIVER_BASE_URL || format('https://raw.githubusercontent.com/{0}/main/drivers/', github.repository) }}
+          XACHANDGO_DRIVER_BASE_URL: ${{ vars.DRIVER_BASE_URL || format('https://raw.githubusercontent.com/{0}/main/drivers/', github.repository) }}
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest assembleRelease --no-daemon -PDROIDTUNE_DRIVER_BASE_URL="$DROIDTUNE_DRIVER_BASE_URL"
+          ./gradlew testDebugUnitTest assembleRelease --no-daemon -PXACHANDGO_DRIVER_BASE_URL="$XACHANDGO_DRIVER_BASE_URL"
           RELEASE_APK=$(find app/build/outputs/apk/release -maxdepth 1 -name "*.apk" | head -n 1)
           test -f "$RELEASE_APK"
           SIZE_BYTES=$(stat -c%s "$RELEASE_APK")

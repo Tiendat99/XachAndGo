@@ -2,6 +2,22 @@
 
 All notable changes to **Xach & Go** (`vn.xachandgo.adb`) are documented in this file.
 
+## [2.3.0] - 2026-12-15
+
+### Changed
+- **Minimalist UX/UI Overhaul & Code Consolidation**:
+  - Replaced legacy `KitKat*` UI files (`KitKatTheme`, `KitKatIcons`, `KitKatComponents`, `Theme.DroidTuneVN`, `DroidTuneApp`) with clean semantic modules (`AppTheme`, `AppIcons`, `AppComponents`, `Theme.XachAndGo`, `XachAndGoApp`).
+  - Simplified `HomeScreen` (single contextual connection hero card, single Developer Options/About Phone shortcut, unified Smart Audit accordion with preset alignment, strictly one progress indicator at a time).
+  - Simplified `AppsScreen` (compact 1-line rows revealing secondary actions on tap, unified `apps_list` tag, removed arbitrary 120-app cap) and `SettingsRestoreScreen` (clean 1-row expandable JSON profile card, stacked rollback values, collapsed Advanced Diagnostics).
+  - Updated `TweaksScreen` to reuse `DeviceAuditScanner.BUILTIN_COVERED_TWEAK_IDS`, hide `NOTIFICATIONS` filter when not needed, and support OEM autostart settings fallback via `openComponentOrBatterySettingsSafely`.
+  - Refactored `MainViewModel` with shared batch-step and state-sync helpers and derived `MainUiState.logs` dynamically from `logEntries`.
+
+### Fixed
+- Fixed `OptimizationEngine.probeUnrestrictedPackages` false positives by evaluating standby buckets and appops fields independently instead of substring-matching `"ignore"` across package names.
+- Eliminated duplicate ADB reads inside `OptimizationEngine.readDeviceDiagnostics` by passing already-probed `AppliedSystemInspection`.
+- Localized `WirelessPairingNotificationService` notification channels for Vietnamese & English and updated `MinimalX509` CN to `"XachAndGo"`.
+- Fixed `TweaksScreen` refresh-rate card visibility when `supportedRefreshRatesHz` has not been populated yet.
+
 ## [2.2.0] - 2026-12-06
 
 ### Added

@@ -24,7 +24,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import vn.xachandgo.adb.DroidTuneApp
+import vn.xachandgo.adb.XachAndGoApp
 import vn.xachandgo.adb.adb.ShellResult
 import vn.xachandgo.adb.adb.WirelessPairingBridge
 import vn.xachandgo.adb.core.ApkDownloadResult
@@ -46,7 +46,7 @@ import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp")
-class DroidTuneUiTest {
+class XachAndGoUiTest {
 
     @get:Rule
     val composeRule = createComposeRule()
@@ -104,7 +104,7 @@ class DroidTuneUiTest {
     fun `phone NavigationBar and tablet NavigationRail adapt cleanly across all 4 tabs`() {
         val phoneVm = createVm(isTablet = false, isConnected = true)
         composeRule.setContent {
-            XachAndGoTheme { DroidTuneApp(vm = phoneVm) }
+            XachAndGoTheme { XachAndGoApp(viewModel = phoneVm) }
         }
         composeRule.waitForIdle()
 
@@ -130,7 +130,7 @@ class DroidTuneUiTest {
     fun `tablet layout shows NavigationRail and hides phone NavigationBar`() {
         val tabletVm = createVm(isTablet = true, isConnected = true)
         composeRule.setContent {
-            XachAndGoTheme { DroidTuneApp(vm = tabletVm) }
+            XachAndGoTheme { XachAndGoApp(viewModel = tabletVm) }
         }
         composeRule.waitForIdle()
 
@@ -147,17 +147,17 @@ class DroidTuneUiTest {
     fun `Global ROM hides notification fix and force locale while CN ROM shows both`() {
         val globalVm = createVm(isConnected = true, supportsLocaleForce = false)
         composeRule.setContent {
-            XachAndGoTheme { DroidTuneApp(vm = globalVm) }
+            XachAndGoTheme { XachAndGoApp(viewModel = globalVm) }
         }
         composeRule.waitForIdle()
 
         // Expand checklist preview on Home
-        composeRule.onNodeWithTag("btn_toggle_home_checklist").performScrollTo().performClick()
+        composeRule.onNodeWithTag("btn_toggle_home_audit").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("checklist_feature_NOTIFICATIONS").assertDoesNotExist()
-        composeRule.onNodeWithTag("checklist_feature_FORCE_LOCALE_VI").assertDoesNotExist()
-        composeRule.onNodeWithTag("checklist_feature_PRIVATE_DNS").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("checklist_tweak_ble_scan_off").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("audit_item_feat_notifications").assertDoesNotExist()
+        composeRule.onNodeWithTag("audit_item_feat_locale_vi").assertDoesNotExist()
+        composeRule.onNodeWithTag("audit_item_feat_private_dns").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("audit_item_tweak_ble_scan_off").performScrollTo().assertIsDisplayed()
 
         // Switch to Tweaks tab -> verify notification & locale cards do not exist
         composeRule.onNodeWithTag("nav_tab_TWEAKS").performClick()
@@ -170,14 +170,14 @@ class DroidTuneUiTest {
     fun `CN ROM shows notification chips, force locale, and language switches cleanly`() {
         val cnVm = createVm(isConnected = true, supportsLocaleForce = true)
         composeRule.setContent {
-            XachAndGoTheme { DroidTuneApp(vm = cnVm) }
+            XachAndGoTheme { XachAndGoApp(viewModel = cnVm) }
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("btn_toggle_home_checklist").performScrollTo().performClick()
+        composeRule.onNodeWithTag("btn_toggle_home_audit").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("checklist_feature_NOTIFICATIONS").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("checklist_feature_FORCE_LOCALE_VI").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("audit_item_feat_notifications").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("audit_item_feat_locale_vi").performScrollTo().assertIsDisplayed()
 
         // Verify smart messaging picker chip exists on Tweaks tab
         composeRule.onNodeWithTag("nav_tab_TWEAKS").performClick()
@@ -191,7 +191,7 @@ class DroidTuneUiTest {
         composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("btn_lang_toggle"))
         composeRule.onNodeWithTag("btn_lang_toggle").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("ADB: On").assertIsDisplayed()
+        composeRule.onNodeWithText("Connected").assertIsDisplayed()
 
         composeRule.onNodeWithTag("nav_tab_TWEAKS").performClick()
         composeRule.waitForIdle()
@@ -202,7 +202,7 @@ class DroidTuneUiTest {
     fun `pre-2020 device disables optimization buttons even when ADB connected`() {
         val oldVm = createVm(firstApiLevel = 28, isConnected = true)
         composeRule.setContent {
-            XachAndGoTheme { DroidTuneApp(vm = oldVm) }
+            XachAndGoTheme { XachAndGoApp(viewModel = oldVm) }
         }
         composeRule.waitForIdle()
 
@@ -247,7 +247,7 @@ class DroidTuneUiTest {
         vm.refreshDeviceStatus()
 
         composeRule.setContent {
-            XachAndGoTheme { DroidTuneApp(vm = vm) }
+            XachAndGoTheme { XachAndGoApp(viewModel = vm) }
         }
         composeRule.waitForIdle()
 
@@ -266,7 +266,7 @@ class DroidTuneUiTest {
         awaitCondition { !vm.uiState.value.isAdbConnected && vm.uiState.value.bankingApplied }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("finish_done_banner").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("ADB: Tắt").assertIsDisplayed()
+        composeRule.onNodeWithText("Chưa kết nối").assertIsDisplayed()
     }
 
     private fun awaitCondition(timeoutMs: Long = 5000L, predicate: () -> Boolean) {
@@ -292,7 +292,7 @@ class DroidTuneUiTest {
         }
         val vm = createVm(isConnected = true, supportsLocaleForce = false, adbGateway = adb)
         composeRule.setContent {
-            XachAndGoTheme(darkTheme = true) { DroidTuneApp(vm = vm) }
+            XachAndGoTheme(darkTheme = true) { XachAndGoApp(viewModel = vm) }
         }
         composeRule.waitForIdle()
 
@@ -342,7 +342,7 @@ class DroidTuneUiTest {
             autoLoadDriver = false
         )
         composeRule.setContent {
-            XachAndGoTheme { DroidTuneApp(vm = vm) }
+            XachAndGoTheme { XachAndGoApp(viewModel = vm) }
         }
         composeRule.waitForIdle()
 
@@ -352,7 +352,7 @@ class DroidTuneUiTest {
             awaitCondition { vm.uiState.value.operationProgress != null }
             composeRule.onNodeWithTag("loading_progress_banner").assertIsDisplayed()
             composeRule.onNodeWithTag("loading_progress_percent").assertIsDisplayed()
-            composeRule.onNodeWithTag("global_top_progress").assertIsDisplayed()
+            composeRule.onNodeWithTag("global_top_progress").assertDoesNotExist()
             driverGate.countDown()
 
             awaitCondition { vm.uiState.value.driver != null && vm.uiState.value.operationProgress == null }
@@ -376,7 +376,7 @@ class DroidTuneUiTest {
     fun `Tweaks screen filters categories, searches, and applies refresh rate, blur, and cache trim`() {
         val vm = createVm(isConnected = true, supportsLocaleForce = true, sdkInt = 34)
         composeRule.setContent {
-            XachAndGoTheme { DroidTuneApp(vm = vm) }
+            XachAndGoTheme { XachAndGoApp(viewModel = vm) }
         }
         composeRule.waitForIdle()
 
@@ -418,7 +418,7 @@ class DroidTuneUiTest {
         cnVm.refreshDeviceStatus()
 
         composeRule.setContent {
-            XachAndGoTheme { DroidTuneApp(vm = cnVm) }
+            XachAndGoTheme { XachAndGoApp(viewModel = cnVm) }
         }
         composeRule.waitForIdle()
 
@@ -426,13 +426,13 @@ class DroidTuneUiTest {
         composeRule.waitForIdle()
 
         // Recommended tab shows analytics enabled
-        composeRule.onNodeWithTag("settings_tweaks_list").performScrollToNode(hasTestTag("btn_debloat_com.miui.analytics"))
+        composeRule.onNodeWithTag("apps_list").performScrollToNode(hasTestTag("btn_debloat_com.miui.analytics"))
         composeRule.onNodeWithTag("btn_debloat_com.miui.analytics").assertIsEnabled()
 
         // All driver tab locks Joyose disable, allows Freeze
         composeRule.onNodeWithTag("filter_chip_all").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_tweaks_list").performScrollToNode(hasTestTag("btn_debloat_com.xiaomi.joyose"))
+        composeRule.onNodeWithTag("apps_list").performScrollToNode(hasTestTag("btn_debloat_com.xiaomi.joyose"))
         composeRule.onNodeWithTag("btn_debloat_com.xiaomi.joyose").assertIsNotEnabled()
         composeRule.onNodeWithTag("btn_freeze_com.xiaomi.joyose").performClick()
         awaitCondition { "com.xiaomi.joyose" in cnVm.uiState.value.frozenPackages }
@@ -440,7 +440,7 @@ class DroidTuneUiTest {
         // All Installed tab lets user restrict third-party Shopee background
         composeRule.onNodeWithTag("filter_chip_installed").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_tweaks_list").performScrollToNode(hasTestTag("btn_restrict_com.shopee.vn"))
+        composeRule.onNodeWithTag("apps_list").performScrollToNode(hasTestTag("btn_restrict_com.shopee.vn"))
         composeRule.onNodeWithTag("btn_restrict_com.shopee.vn").performClick()
         awaitCondition { "com.shopee.vn" in cnVm.uiState.value.restrictedPackages }
 
@@ -471,8 +471,8 @@ class DroidTuneUiTest {
 
         composeRule.setContent {
             XachAndGoTheme {
-                DroidTuneApp(
-                    vm = vm,
+                XachAndGoApp(
+                    viewModel = vm,
                     notificationPermissionChecker = { hasNotifPerm },
                     onToggleNotificationPairing = { _, enable, _ ->
                         if (enable) {
@@ -525,7 +525,7 @@ class DroidTuneUiTest {
         val vm = createVm(isConnected = false, updateRepo = updater, autoCheckUpdates = true)
 
         composeRule.setContent {
-            XachAndGoTheme { DroidTuneApp(vm = vm) }
+            XachAndGoTheme { XachAndGoApp(viewModel = vm) }
         }
         composeRule.waitForIdle()
 
@@ -563,7 +563,7 @@ class DroidTuneUiTest {
         val vm = createVm(isConnected = false, updateRepo = updater, autoCheckUpdates = true)
 
         composeRule.setContent {
-            XachAndGoTheme { DroidTuneApp(vm = vm) }
+            XachAndGoTheme { XachAndGoApp(viewModel = vm) }
         }
         composeRule.waitForIdle()
 
@@ -604,7 +604,7 @@ class DroidTuneUiTest {
         )
 
         composeRule.setContent {
-            XachAndGoTheme { DroidTuneApp(vm = vm) }
+            XachAndGoTheme { XachAndGoApp(viewModel = vm) }
         }
         composeRule.waitForIdle()
 
@@ -656,7 +656,7 @@ class DroidTuneUiTest {
         vm.refreshDeviceStatus()
 
         composeRule.setContent {
-            XachAndGoTheme { DroidTuneApp(vm = vm) }
+            XachAndGoTheme { XachAndGoApp(viewModel = vm) }
         }
         composeRule.waitForIdle()
 
@@ -669,13 +669,13 @@ class DroidTuneUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("filter_chip_installed").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_tweaks_list").performScrollToNode(hasTestTag("btn_restrict_com.shopee.vn"))
+        composeRule.onNodeWithTag("apps_list").performScrollToNode(hasTestTag("btn_restrict_com.shopee.vn"))
         composeRule.onNodeWithTag("btn_restrict_com.shopee.vn").performClick()
         awaitCondition { "com.shopee.vn" in vm.uiState.value.restrictedPackages }
 
         composeRule.onNodeWithTag("filter_chip_frozen").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_tweaks_list").performScrollToNode(hasTestTag("btn_restrict_com.shopee.vn"))
+        composeRule.onNodeWithTag("apps_list").performScrollToNode(hasTestTag("btn_restrict_com.shopee.vn"))
         composeRule.onNodeWithTag("btn_restrict_com.shopee.vn").assertIsDisplayed()
 
         // Apply Animation Scale so Settings Rollback shows clean "1.0x" instead of raw "1.0|1.5|1.0"
@@ -721,7 +721,7 @@ class DroidTuneUiTest {
         vm.refreshDeviceStatus()
 
         composeRule.setContent {
-            XachAndGoTheme { DroidTuneApp(vm = vm) }
+            XachAndGoTheme { XachAndGoApp(viewModel = vm) }
         }
         composeRule.waitForIdle()
 
@@ -735,7 +735,10 @@ class DroidTuneUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("filter_chip_installed").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_tweaks_list").performScrollToNode(hasTestTag("btn_prioritize_com.shopee.vn"))
+        composeRule.onNodeWithTag("apps_list").performScrollToNode(hasTestTag("app_row_com.shopee.vn"))
+        composeRule.onNodeWithTag("app_row_com.shopee.vn").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("apps_list").performScrollToNode(hasTestTag("btn_prioritize_com.shopee.vn"))
         composeRule.onNodeWithTag("btn_prioritize_com.shopee.vn").performClick()
         awaitCondition { "com.shopee.vn" in vm.uiState.value.prioritizedPackages }
         composeRule.onNodeWithTag("btn_prioritize_com.shopee.vn").assertTextEquals("Đã ưu tiên")
@@ -770,7 +773,7 @@ class DroidTuneUiTest {
         vm.refreshDeviceStatus()
 
         composeRule.setContent {
-            XachAndGoTheme { DroidTuneApp(vm = vm) }
+            XachAndGoTheme { XachAndGoApp(viewModel = vm) }
         }
         composeRule.waitForIdle()
         awaitCondition { "com.miui.analytics" in vm.uiState.value.disabledPackages }
@@ -780,18 +783,18 @@ class DroidTuneUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("filter_chip_frozen").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_tweaks_list").performScrollToNode(hasTestTag("btn_restore_all_apps"))
+        composeRule.onNodeWithTag("apps_list").performScrollToNode(hasTestTag("btn_restore_all_apps"))
         composeRule.onNodeWithTag("btn_restore_all_apps").performClick()
         awaitCondition { !vm.uiState.value.isBusy && vm.uiState.value.disabledPackages.isEmpty() }
 
         // Expand Contextual App Groups card and save a new group
-        composeRule.onNodeWithTag("settings_tweaks_list").performScrollToNode(hasTestTag("btn_toggle_app_groups"))
+        composeRule.onNodeWithTag("apps_list").performScrollToNode(hasTestTag("btn_toggle_app_groups"))
         composeRule.onNodeWithTag("btn_toggle_app_groups").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_tweaks_list").performScrollToNode(hasTestTag("app_group_name_input"))
+        composeRule.onNodeWithTag("apps_list").performScrollToNode(hasTestTag("app_group_name_input"))
         composeRule.onNodeWithTag("app_group_name_input").performTextReplacement("Messaging Core")
         composeRule.onNodeWithTag("app_group_pkgs_input").performTextReplacement("com.zing.zalo")
-        composeRule.onNodeWithTag("settings_tweaks_list").performScrollToNode(hasTestTag("btn_save_app_group"))
+        composeRule.onNodeWithTag("apps_list").performScrollToNode(hasTestTag("btn_save_app_group"))
         composeRule.onNodeWithTag("btn_save_app_group").performClick()
         awaitCondition { vm.uiState.value.savedAppGroups.any { it.name == "Messaging Core" } }
 
@@ -807,8 +810,8 @@ class DroidTuneUiTest {
         """.trimIndent()
         composeRule.onNodeWithTag("nav_tab_SETTINGS").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("btn_import_profile_open"))
-        composeRule.onNodeWithTag("btn_import_profile_open").performClick()
+        composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("btn_toggle_profile_backup"))
+        composeRule.onNodeWithTag("btn_toggle_profile_backup").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("profile_import_input"))
         composeRule.onNodeWithTag("profile_import_input").performTextReplacement(sampleJson)

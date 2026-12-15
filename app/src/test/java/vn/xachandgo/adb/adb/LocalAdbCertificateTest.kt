@@ -23,7 +23,7 @@ class LocalAdbCertificateTest {
         cert.checkValidity()
         cert.verify(keyPair.public)
         assertEquals(3, cert.version)
-        assertTrue(cert.subjectX500Principal.name.contains("CN=DroidTuneVN"))
+        assertTrue(cert.subjectX500Principal.name.contains("CN=XachAndGo"))
         assertEquals(cert.subjectX500Principal, cert.issuerX500Principal)
         assertEquals(keyPair.public, cert.publicKey)
     }

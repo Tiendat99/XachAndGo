@@ -105,16 +105,14 @@ class OptimizationEngine(
             if (!clean.startsWith("__PKG__:")) return@forEach
             val body = clean.removePrefix("__PKG__:")
             val pkg = body.substringBefore("=").trim()
-            val detail = body.substringAfter("=", "").lowercase()
+            val payload = body.substringAfter("=", "")
+            val standbyPart = payload.substringBefore("|").trim().lowercase()
+            val appOpsPart = payload.substringAfter("|", "").trim().lowercase()
             if (pkg.isNotBlank()) {
                 parsedAny = true
-                val isRestricted = detail.contains("restricted") ||
-                    detail.contains("rare") ||
-                    detail.contains("ignore") ||
-                    detail.contains("deny") ||
-                    detail.contains("45") || // STANDBY_BUCKET_RESTRICTED = 45
-                    detail.contains("40")    // STANDBY_BUCKET_RARE = 40
-                if (!isRestricted) {
+                val bucketRestricted = Regex("\\b(restricted|rare|40|45)\\b").containsMatchIn(standbyPart)
+                val appOpsRestricted = Regex("\\b(ignore|deny)\\b").containsMatchIn(appOpsPart)
+                if (!bucketRestricted && !appOpsRestricted) {
                     unrestricted += pkg
                 }
             }
@@ -122,7 +120,9 @@ class OptimizationEngine(
         return if (parsedAny) unrestricted else valid.toSet()
     }
 
-    suspend fun readDeviceDiagnostics(): DeviceDiagnostics {
+    suspend fun readDeviceDiagnostics(
+        knownInspection: AppliedSystemInspection? = null
+    ): DeviceDiagnostics {
         if (!adb.isSessionConnected) return DeviceDiagnostics()
         val batteryOut = adb.exec("dumpsys battery").output
         val level = Regex("level:\\s*(\\d+)").find(batteryOut)?.groupValues?.getOrNull(1)?.toIntOrNull()
@@ -145,10 +145,21 @@ class OptimizationEngine(
         val memTotalKb = Regex("MemTotal:\\s*(\\d+)").find(memOut)?.groupValues?.getOrNull(1)?.toLongOrNull()
         val memAvailKb = Regex("MemAvailable:\\s*(\\d+)").find(memOut)?.groupValues?.getOrNull(1)?.toLongOrNull()
 
-        val densityOut = adb.exec("wm density").output
-        val (physDpi, ovrDpi) = parseWmDensity(densityOut)
-        val adbOn = normalizeSettingValue(adb.exec("settings get global adb_enabled").output) != "0"
-        val devOn = normalizeSettingValue(adb.exec("settings get global development_settings_enabled").output) != "0"
+        val (physDpi, ovrDpi) = if (knownInspection?.physicalDensity != null || knownInspection?.currentDensity != null) {
+            knownInspection.physicalDensity to knownInspection.currentDensity
+        } else {
+            parseWmDensity(adb.exec("wm density").output)
+        }
+        val adbOn = if (knownInspection != null && knownInspection.adbEnabled.isNotBlank()) {
+            knownInspection.adbEnabled != "0"
+        } else {
+            normalizeSettingValue(adb.exec("settings get global adb_enabled").output) != "0"
+        }
+        val devOn = if (knownInspection != null && knownInspection.devOptionsEnabled.isNotBlank()) {
+            knownInspection.devOptionsEnabled != "0"
+        } else {
+            normalizeSettingValue(adb.exec("settings get global development_settings_enabled").output) != "0"
+        }
 
         return DeviceDiagnostics(
             batteryLevel = level,

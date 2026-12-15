@@ -140,7 +140,7 @@ if (-not $SkipLocalKeystore) {
             -keyalg RSA `
             -keysize 2048 `
             -validity 3650 `
-            -dname "CN=DroidTuneVN-LocalTest, OU=QA, O=DroidTuneVN, L=HCM, C=VN"
+            -dname "CN=XachAndGo-LocalTest, OU=QA, O=XachAndGo, L=HCM, C=VN"
         $KtExit = $LASTEXITCODE
         $ErrorActionPreference = $PrevPrefKt
         if ($KtExit -ne 0) {

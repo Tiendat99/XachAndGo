@@ -2,31 +2,21 @@ package vn.xachandgo.adb.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -35,14 +25,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import vn.xachandgo.adb.BuildConfig
@@ -50,91 +38,142 @@ import vn.xachandgo.adb.core.ConfigProfileManager
 import vn.xachandgo.adb.core.ProfileParseResult
 import vn.xachandgo.adb.ui.AppLanguage
 import vn.xachandgo.adb.ui.AppStrings
-import vn.xachandgo.adb.ui.LogSeverity
 import vn.xachandgo.adb.ui.MainUiState
 import vn.xachandgo.adb.ui.MainViewModel
 import vn.xachandgo.adb.ui.ThemeMode
-import vn.xachandgo.adb.ui.UpdateUiState
-import vn.xachandgo.adb.ui.components.GmailGroupedSurface
-import vn.xachandgo.adb.ui.components.KitKatIcons
-import vn.xachandgo.adb.ui.components.KitKatSectionHeader
+import vn.xachandgo.adb.ui.components.GroupedRow
+import vn.xachandgo.adb.ui.components.GroupedSurface
 import vn.xachandgo.adb.ui.components.MinimalSegmentedControl
+import vn.xachandgo.adb.ui.components.PillActionButton
+import vn.xachandgo.adb.ui.components.SectionHeader
 import vn.xachandgo.adb.ui.components.SpecRow
-import vn.xachandgo.adb.ui.components.StatusPill
-import vn.xachandgo.adb.ui.theme.LocalKitKatColors
-import java.io.File
+import vn.xachandgo.adb.ui.components.groupPositionFor
+import vn.xachandgo.adb.ui.theme.LocalAppColors
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsRestoreScreen(
     state: MainUiState,
     strings: AppStrings,
-    vm: MainViewModel,
-    onOpenBugDialog: () -> Unit,
+    viewModel: MainViewModel,
+    importedProfileJsonDraft: String,
+    onImportedProfileJsonDraftChange: (String) -> Unit,
+    onPickProfileFile: () -> Unit,
+    onCopyProfileJson: () -> Unit,
+    onSaveProfileJson: () -> Unit,
+    onShareProfileJson: () -> Unit,
     onCopyLogs: () -> Unit,
     onShareLogs: () -> Unit,
-    onOpenBrowser: (String) -> Unit,
-    onInstallApk: (File) -> Unit,
-    onOpenAppInfo: () -> Unit = {},
-    onCopyProfileJson: (String) -> Unit = {},
-    onSaveProfileJson: (String) -> Unit = {},
-    onShareProfileJson: (String) -> Unit = {},
-    onPickProfileJson: (((String) -> Unit) -> Unit) = {}
+    onOpenBugDialog: () -> Unit,
+    onOpenUrl: (String) -> Unit
 ) {
-    val ext = LocalKitKatColors.current
-    var showAdvancedDiagnostics by rememberSaveable { mutableStateOf(false) }
-    var showImportPanel by rememberSaveable { mutableStateOf(false) }
-    var importJsonText by rememberSaveable { mutableStateOf("") }
+    val ext = LocalAppColors.current
+    val isVi = strings.language == AppLanguage.VI
+    var showProfileBackup by remember { mutableStateOf(false) }
+    var showAdvancedDiagnostics by remember { mutableStateOf(false) }
+    var showLogsCopiedHint by remember { mutableStateOf(false) }
+    var showProfileCopiedHint by remember { mutableStateOf(false) }
+
+    val canMutate = state.device.isYear2020OrNewer && state.isAdbConnected && !state.isBusy
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .testTag("settings_screen"),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        contentPadding = PaddingValues(bottom = 24.dp)
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. 1-Tap Rollback Section
-        item {
-            KitKatSectionHeader(
+        // 1. Rollback Center
+        item(key = "rollback_header") {
+            SectionHeader(
                 title = strings.sectionRollback,
                 trailingText = if (state.snapshots.isNotEmpty()) "${state.snapshots.size}" else null
             )
         }
 
-        if (state.snapshots.isEmpty()) {
-            item {
-                GmailGroupedSurface {
+        item(key = "rollback_card") {
+            if (state.snapshots.isEmpty()) {
+                GroupedSurface {
                     Text(
                         text = strings.rollbackEmpty,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
                             .padding(16.dp)
                             .testTag("rollback_empty")
                     )
                 }
-            }
-        } else {
-            item {
-                Button(
-                    enabled = state.isAdbConnected && !state.isBusy,
-                    onClick = { vm.rollbackAll() },
-                    shape = CircleShape,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("btn_rollback_all")
-                ) {
-                    Icon(KitKatIcons.HistoryRestore, contentDescription = null, modifier = Modifier.size(17.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(strings.btnRollbackAll(state.snapshots.size))
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (state.snapshots.size >= 2) {
+                        PillActionButton(
+                            text = strings.btnRollbackAll(state.snapshots.size),
+                            enabled = canMutate,
+                            highlighted = true,
+                            onClick = { viewModel.rollbackAll() },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("btn_rollback_all")
+                        )
+                    }
+                    GroupedSurface {
+                        state.snapshots.forEachIndexed { idx, snap ->
+                            GroupedRow(position = groupPositionFor(idx, state.snapshots.size)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            text = strings.friendlySnapshotTitle(snap.type, snap.target),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = strings.snapshotTypeLabel(snap.type),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = strings.formatSnapshotPreviousValue(snap),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    PillActionButton(
+                                        text = strings.btnRollbackOneTap,
+                                        enabled = canMutate,
+                                        onClick = { viewModel.rollback(snap) },
+                                        modifier = Modifier.testTag("btn_rollback_${snap.target}")
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
-            items(state.snapshots, key = { "${it.type}_${it.target}" }) { snap ->
-                GmailGroupedSurface {
+        }
+
+        // 2. Profile Backup & Restore (1-row expandable card)
+        item(key = "profile_backup_card") {
+            GroupedSurface {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
+                            .clickable { showProfileBackup = !showProfileBackup }
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                            .testTag("btn_toggle_profile_backup"),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -142,505 +181,362 @@ fun SettingsRestoreScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .padding(end = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            StatusPill(
-                                text = strings.snapshotTypeLabel(snap.type),
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            Text(
+                                text = strings.sectionProfileBackupTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = strings.friendlySnapshotTitle(snap.type, snap.target),
-                                style = MaterialTheme.typography.titleSmall
-                            )
-                            Text(
-                                text = strings.formatSnapshotPreviousValue(snap),
+                                text = strings.sectionProfileBackupDesc,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        OutlinedButton(
-                            enabled = state.isAdbConnected && !state.isBusy,
-                            onClick = { vm.rollback(snap) },
-                            shape = CircleShape,
-                            modifier = Modifier.testTag("btn_rollback_${snap.target}")
-                        ) {
-                            Text(strings.btnRollbackOneTap)
-                        }
-                    }
-                }
-            }
-        }
-
-        // 2. Language & Appearance
-        item {
-            Spacer(Modifier.height(2.dp))
-            KitKatSectionHeader(title = "${strings.labelLanguageSetting} & ${strings.labelThemeSetting}")
-        }
-        item {
-            GmailGroupedSurface {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(strings.labelLanguageSetting, style = MaterialTheme.typography.titleSmall)
-                        OutlinedButton(
-                            onClick = {
-                                val next = if (state.language == AppLanguage.VI) AppLanguage.EN else AppLanguage.VI
-                                vm.setLanguage(next)
-                            },
-                            shape = CircleShape,
-                            modifier = Modifier.testTag("btn_lang_toggle")
-                        ) {
-                            Text(strings.switchLangLabel)
-                        }
-                    }
-                    HorizontalDivider(color = ext.cardBorder)
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (ext.isDark) KitKatIcons.MoonDark else KitKatIcons.SunLight,
-                                contentDescription = strings.toggleThemeDesc,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(strings.labelThemeSetting, style = MaterialTheme.typography.titleSmall)
-                        }
-                        val themeOptions = remember(strings) {
-                            listOf(
-                                ThemeMode.SYSTEM to strings.themeSystemLabel,
-                                ThemeMode.LIGHT to strings.themeLightLabel,
-                                ThemeMode.DARK to strings.themeDarkLabel
-                            )
-                        }
-                        MinimalSegmentedControl(
-                            options = themeOptions,
-                            selected = state.themeMode,
-                            onSelect = { vm.setThemeMode(it) },
-                            itemTag = { "theme_chip_${it.name}" }
-                        )
-                    }
-                }
-            }
-        }
-
-        // 3. Device Summary & App Update
-        item {
-            KitKatSectionHeader(title = strings.sectionDeviceAndDriver)
-        }
-        item {
-            GmailGroupedSurface {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
                         Text(
-                            text = "${state.device.manufacturer} ${state.device.model}",
-                            style = MaterialTheme.typography.titleSmall,
-                            modifier = Modifier.weight(1f)
-                        )
-                        StatusPill(
-                            text = if (state.device.isYear2020OrNewer) strings.labelYearPassed else strings.labelYearFailed,
-                            containerColor = if (state.device.isYear2020OrNewer) ext.successContainer else ext.errorContainer,
-                            contentColor = if (state.device.isYear2020OrNewer) ext.successContent else ext.errorContent,
-                            modifier = Modifier.testTag("device_year_status")
-                        )
-                    }
-                    HorizontalDivider(color = ext.cardBorder)
-                    val formLabel = if (state.device.isTablet) strings.labelFormFactorTablet else strings.labelFormFactorPhone
-                    SpecRow(strings.labelDeviceModel, "${state.device.manufacturer} ${state.device.model} ($formLabel)")
-                    SpecRow(strings.labelAndroidSdk, "SDK ${state.device.sdkInt} (API ${state.device.firstApiLevel})")
-                    SpecRow(strings.labelRomRegion, strings.romRegionLabel(state.device.romRegion))
-                    SpecRow(strings.labelGmsStatus, strings.gmsLabel(state.device))
-                    SpecRow(strings.labelDriverProfile, state.driver?.brand ?: state.driverStatus)
-                    if (state.driver != null && state.driver.limitations.isNotEmpty()) {
-                        Surface(
-                            shape = MaterialTheme.shapes.small,
-                            color = MaterialTheme.colorScheme.surfaceVariant
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(strings.labelDriverNotes, style = MaterialTheme.typography.labelLarge)
-                                state.driver.limitations.forEach { note ->
-                                    Text("• $note", style = MaterialTheme.typography.bodySmall)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        item {
-            GmailGroupedSurface {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                Text(strings.sectionAppUpdate, style = MaterialTheme.typography.titleSmall)
-                Text(
-                    text = strings.currentVersionLabel(BuildConfig.VERSION_NAME),
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                when (val upd = state.updateState) {
-                    UpdateUiState.Checking -> {
-                        Text(strings.updateChecking, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                        LinearProgressIndicator(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(5.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .testTag("settings_update_progress"),
-                            color = ext.holoCyan
-                        )
-                    }
-                    is UpdateUiState.UpToDate -> Text(strings.updateUpToDate(upd.latestVersion), style = MaterialTheme.typography.bodySmall, color = ext.successContent)
-                    is UpdateUiState.Error -> Text(upd.message, style = MaterialTheme.typography.bodySmall, color = ext.errorContent)
-                    is UpdateUiState.Available -> {
-                        Text(strings.updateAvailableTitle(upd.release.versionTag), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                        if (upd.release.releaseNotes.isNotBlank()) {
-                            Text(
-                                text = upd.release.releaseNotes,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 4,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    is UpdateUiState.Downloading -> {
-                        val pct = (upd.progress * 100).toInt().coerceIn(0, 100)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(strings.updateDownloading(pct), style = MaterialTheme.typography.bodySmall)
-                            StatusPill(
-                                text = "$pct%",
-                                containerColor = ext.holoCyan,
-                                contentColor = Color.White
-                            )
-                        }
-                        LinearProgressIndicator(
-                            progress = { upd.progress.coerceIn(0f, 1f) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .testTag("settings_update_progress"),
-                            color = ext.holoCyan
-                        )
-                    }
-                    is UpdateUiState.ReadyToInstall -> {
-                        if (!upd.signatureMatchesInstalled) {
-                            Text(strings.updateSignatureConflictTitle, style = MaterialTheme.typography.titleSmall, color = ext.errorContent)
-                            Text(strings.updateSignatureConflictDesc, style = MaterialTheme.typography.bodySmall, color = ext.errorContent)
-                            strings.updateCertPairLabel(upd.installedCertSha256, upd.downloadedCertSha256)?.let { pairLabel ->
-                                Text(pairLabel, style = MaterialTheme.typography.labelSmall, color = ext.errorContent)
-                            }
-                        } else {
-                            Text(strings.updateReadyInstall, style = MaterialTheme.typography.bodySmall, color = ext.successContent)
-                        }
-                    }
-                    UpdateUiState.Idle -> Unit
-                }
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = { vm.checkForUpdates(userInitiated = true) },
-                        enabled = state.updateState !is UpdateUiState.Checking && state.updateState !is UpdateUiState.Downloading,
-                        modifier = Modifier.testTag("btn_update_check")
-                    ) {
-                        Icon(KitKatIcons.UpdateDownload, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(strings.updateCheckNow)
-                    }
-                    when (val upd = state.updateState) {
-                        is UpdateUiState.Available -> {
-                            Button(onClick = { vm.downloadUpdate(upd.release) }) {
-                                Text(strings.updateDownloadInstall)
-                            }
-                            if (upd.release.htmlUrl.isNotBlank()) {
-                                OutlinedButton(onClick = { onOpenBrowser(upd.release.htmlUrl) }) {
-                                    Text(strings.updateOpenBrowser)
-                                }
-                            }
-                        }
-                        is UpdateUiState.ReadyToInstall -> {
-                            if (!upd.signatureMatchesInstalled) {
-                                val releaseUrl = upd.release.htmlUrl.ifBlank { upd.release.apkDownloadUrl }
-                                Button(onClick = { onOpenBrowser(releaseUrl) }) {
-                                    Text(strings.updateOpenBrowser)
-                                }
-                                OutlinedButton(onClick = onOpenAppInfo) {
-                                    Text(strings.updateOpenAppInfo)
-                                }
-                            } else {
-                                Button(onClick = { onInstallApk(upd.apkFile) }) {
-                                    Text(strings.updateReadyInstall)
-                                }
-                            }
-                        }
-                        else -> Unit
-                    }
-                }
-            }
-        }
-        }
-
-        // 4. Configuration Profile Export / Import (JSON)
-        item {
-            GmailGroupedSurface(modifier = Modifier.testTag("profile_backup_card")) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                Text(strings.sectionProfileBackupTitle, style = MaterialTheme.typography.titleSmall)
-                Text(
-                    text = strings.sectionProfileBackupDesc,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = { onCopyProfileJson(vm.exportConfigProfileJson()) },
-                        modifier = Modifier.testTag("btn_export_profile_copy")
-                    ) {
-                        Text(strings.btnExportProfileCopy)
-                    }
-                    OutlinedButton(
-                        onClick = { onSaveProfileJson(vm.exportConfigProfileJson()) },
-                        modifier = Modifier.testTag("btn_export_profile_save")
-                    ) {
-                        Text(strings.btnExportProfileSave)
-                    }
-                    OutlinedButton(
-                        onClick = { onShareProfileJson(vm.exportConfigProfileJson()) },
-                        modifier = Modifier.testTag("btn_export_profile_share")
-                    ) {
-                        Text(strings.btnExportProfileShare)
-                    }
-                    Button(
-                        enabled = !state.isBusy,
-                        onClick = { showImportPanel = !showImportPanel },
-                        modifier = Modifier.testTag("btn_import_profile_open")
-                    ) {
-                        Text(strings.btnImportProfileOpen)
-                    }
-                }
-
-                AnimatedVisibility(visible = showImportPanel) {
-                    val parsedPreview = remember(importJsonText, state.device, state.driver) {
-                        if (importJsonText.isBlank()) null
-                        else ConfigProfileManager.parseAndValidate(importJsonText, state.device, state.driver)
-                    }
-                    Column(
-                        modifier = Modifier.testTag("profile_import_panel"),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        HorizontalDivider(color = ext.cardBorder)
-                        OutlinedButton(
-                            onClick = {
-                                onPickProfileJson { loaded ->
-                                    importJsonText = loaded
-                                }
-                            },
-                            modifier = Modifier.testTag("btn_pick_profile_file")
-                        ) {
-                            Text(strings.btnPickProfileFile)
-                        }
-                        OutlinedTextField(
-                            value = importJsonText,
-                            onValueChange = { importJsonText = it },
-                            label = { Text(strings.profileImportHint) },
-                            minLines = 3,
-                            maxLines = 6,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("profile_import_input")
-                        )
-                        when (parsedPreview) {
-                            is ProfileParseResult.Valid -> {
-                                Text(
-                                    text = strings.profilePreviewSummary(parsedPreview.profile),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = ext.successContent,
-                                    modifier = Modifier.testTag("profile_import_preview")
-                                )
-                                parsedPreview.warnings.forEach { warn ->
-                                    Text(
-                                        text = "• $warn",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = ext.warningContent
-                                    )
-                                }
-                            }
-                            is ProfileParseResult.Invalid -> {
-                                Text(
-                                    text = parsedPreview.reason,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = ext.errorContent,
-                                    modifier = Modifier.testTag("profile_import_error")
-                                )
-                            }
-                            null -> Unit
-                        }
-                        Button(
-                            enabled = parsedPreview is ProfileParseResult.Valid && !state.isBusy,
-                            onClick = {
-                                vm.importAndApplyProfile(importJsonText, applyToDevice = state.isAdbConnected)
-                                showImportPanel = false
-                            },
-                            shape = CircleShape,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("btn_apply_imported_profile")
-                        ) {
-                            Text(strings.btnApplyImportedProfile)
-                        }
-                    }
-                }
-                }
-            }
-        }
-
-        // 5. Advanced Diagnostics, Logs & GitHub Reporting
-        item {
-            GmailGroupedSurface {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                        Text(strings.sectionAdvancedDiagTitle, style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            text = strings.sectionAdvancedDiagDesc,
-                            style = MaterialTheme.typography.bodySmall,
+                            text = if (showProfileBackup) "▲" else "▼",
+                            style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    TextButton(
-                        onClick = { showAdvancedDiagnostics = !showAdvancedDiagnostics },
-                        modifier = Modifier.testTag("btn_toggle_advanced_diag")
-                    ) {
-                        Text(if (showAdvancedDiagnostics) strings.btnHideAdvanced else strings.btnShowAdvanced)
-                    }
-                }
 
-                AnimatedVisibility(visible = showAdvancedDiagnostics) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        HorizontalDivider(color = ext.cardBorder)
-                        OutlinedTextField(
-                            value = state.driverBaseUrl,
-                            onValueChange = { vm.updateDriverBaseUrl(it) },
-                            label = { Text(strings.labelDriverSourceUrl) },
-                            singleLine = true,
+                    AnimatedVisibility(visible = showProfileBackup) {
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .testTag("driver_url_input")
-                        )
-                        OutlinedButton(
-                            onClick = { vm.loadDriver(state.driverBaseUrl) },
-                            enabled = !state.isBusy,
-                            modifier = Modifier.testTag("btn_reload_driver")
+                                .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text(strings.btnReloadDriver)
-                        }
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Button(
-                                onClick = onOpenBugDialog,
-                                modifier = Modifier.testTag("btn_report_github")
+                            HorizontalDivider(color = ext.sectionDivider)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(KitKatIcons.BugReport, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(strings.btnReportGithub)
-                            }
-                            OutlinedButton(
-                                onClick = onCopyLogs,
-                                modifier = Modifier.testTag("btn_copy_logs")
-                            ) {
-                                Text(strings.btnCopyLogs)
-                            }
-                            OutlinedButton(
-                                onClick = onShareLogs,
-                                modifier = Modifier.testTag("btn_share_logs")
-                            ) {
-                                Text(strings.btnShareLogs)
-                            }
-                        }
-
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = MaterialTheme.shapes.medium,
-                            color = ext.terminalContainer,
-                            border = BorderStroke(1.dp, ext.cardBorder)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(2.dp)
-                                        .background(ext.holoCyan.copy(alpha = 0.7f))
+                                PillActionButton(
+                                    text = strings.btnExportProfileCopy,
+                                    enabled = true,
+                                    onClick = {
+                                        onCopyProfileJson()
+                                        showProfileCopiedHint = true
+                                    }
                                 )
-                                if (state.logEntries.isEmpty() && state.logs.isEmpty()) {
-                                    Text(
-                                        text = strings.logsEmpty,
-                                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                                        color = ext.terminalText.copy(alpha = 0.7f)
-                                    )
-                                } else {
-                                    state.logEntries.take(25).forEach { entry ->
-                                        val lineColor = when (entry.severity) {
-                                            LogSeverity.SUCCESS -> Color(0xFF4ADE80)
-                                            LogSeverity.ERROR -> Color(0xFFF87171)
-                                            LogSeverity.WARNING -> Color(0xFFFBBF24)
-                                            LogSeverity.INFO -> ext.holoCyan
-                                        }
+                                PillActionButton(
+                                    text = strings.btnExportProfileSave,
+                                    enabled = true,
+                                    onClick = onSaveProfileJson
+                                )
+                                PillActionButton(
+                                    text = strings.btnExportProfileShare,
+                                    enabled = true,
+                                    onClick = onShareProfileJson
+                                )
+                            }
+                            if (showProfileCopiedHint) {
+                                Text(
+                                    text = strings.profileCopiedToast,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ext.successContent
+                                )
+                            }
+                            OutlinedTextField(
+                                value = importedProfileJsonDraft,
+                                onValueChange = onImportedProfileJsonDraftChange,
+                                label = { Text(strings.btnImportProfileOpen) },
+                                placeholder = { Text(strings.profileImportHint) },
+                                minLines = 2,
+                                maxLines = 5,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("profile_import_input")
+                            )
+                            if (importedProfileJsonDraft.isNotBlank()) {
+                                when (val parsed = ConfigProfileManager.parseAndValidate(
+                                    importedProfileJsonDraft,
+                                    state.device,
+                                    state.driver
+                                )) {
+                                    is ProfileParseResult.Valid -> {
                                         Text(
-                                            text = entry.formattedLine(),
-                                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                                            color = lineColor
+                                            text = strings.profilePreviewSummary(parsed.profile),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = ext.successContent,
+                                            modifier = Modifier.testTag("profile_import_preview")
+                                        )
+                                    }
+                                    is ProfileParseResult.Invalid -> {
+                                        Text(
+                                            text = parsed.reason,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = ext.errorContent
                                         )
                                     }
                                 }
                             }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                PillActionButton(
+                                    text = strings.btnPickProfileFile,
+                                    enabled = !state.isBusy,
+                                    onClick = onPickProfileFile
+                                )
+                                PillActionButton(
+                                    text = strings.btnApplyImportedProfile,
+                                    enabled = !state.isBusy && importedProfileJsonDraft.isNotBlank(),
+                                    highlighted = true,
+                                    onClick = { viewModel.importAndApplyProfile(importedProfileJsonDraft) },
+                                    modifier = Modifier.testTag("btn_apply_imported_profile")
+                                )
+                            }
                         }
                     }
                 }
+            }
+        }
+
+        // 3. Appearance & Language
+        item(key = "appearance_language_section") {
+            SectionHeader(title = "${strings.labelThemeSetting} & ${strings.labelLanguageSetting}")
+        }
+
+        item(key = "appearance_language_card") {
+            GroupedSurface {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    MinimalSegmentedControl(
+                        options = listOf(
+                            ThemeMode.SYSTEM to strings.themeSystemLabel,
+                            ThemeMode.LIGHT to strings.themeLightLabel,
+                            ThemeMode.DARK to strings.themeDarkLabel
+                        ),
+                        selected = state.themeMode,
+                        onSelect = { viewModel.setThemeMode(it) },
+                        itemTag = { "theme_chip_${it.name}" }
+                    )
+                    HorizontalDivider(color = ext.sectionDivider)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = strings.labelLanguageSetting,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        PillActionButton(
+                            text = strings.switchLangLabel,
+                            enabled = true,
+                            onClick = {
+                                val next = if (state.language == AppLanguage.VI) AppLanguage.EN else AppLanguage.VI
+                                viewModel.setLanguage(next)
+                            },
+                            modifier = Modifier.testTag("btn_lang_toggle")
+                        )
+                    }
+                }
+            }
+        }
+
+        // 4. Device Info, Driver & Updates
+        item(key = "device_driver_header") {
+            SectionHeader(title = strings.sectionDeviceAndDriver)
+        }
+
+        item(key = "device_driver_card") {
+            GroupedSurface {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val formFactor = if (state.device.isTablet) {
+                        strings.labelFormFactorTablet
+                    } else {
+                        strings.labelFormFactorPhone
+                    }
+                    SpecRow(
+                        label = strings.labelDeviceModel,
+                        value = "${state.device.manufacturer} ${state.device.model} ($formFactor)"
+                    )
+                    SpecRow(
+                        label = strings.labelAndroidSdk,
+                        value = "API ${state.device.sdkInt} (first: API ${state.device.firstApiLevel})"
+                    )
+                    SpecRow(
+                        label = strings.labelRomRegion,
+                        value = strings.romRegionLabel(state.device.romRegion)
+                    )
+                    SpecRow(
+                        label = strings.labelYearEligibility,
+                        value = if (state.device.isYear2020OrNewer) strings.labelYearPassed else strings.labelYearFailed
+                    )
+                    SpecRow(
+                        label = strings.labelGmsStatus,
+                        value = strings.gmsLabel(state.device)
+                    )
+                    SpecRow(
+                        label = strings.labelDriverProfile,
+                        value = state.driver?.id ?: (if (isVi) "Chưa tải" else "Not loaded")
+                    )
+                    val limitations = state.driver?.limitations.orEmpty()
+                    if (limitations.isNotEmpty()) {
+                        Text(
+                            text = "${strings.labelDriverNotes}: ${limitations.joinToString(" • ")}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    HorizontalDivider(color = ext.sectionDivider)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = strings.currentVersionLabel(BuildConfig.VERSION_NAME),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PillActionButton(
+                                text = strings.updateCheckNow,
+                                enabled = !state.isBusy,
+                                onClick = { viewModel.checkForUpdates(userInitiated = true) },
+                                modifier = Modifier.testTag("btn_check_updates")
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5. Advanced Diagnostics (collapsed by default)
+        item(key = "advanced_diagnostics_card") {
+            GroupedSurface {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = strings.sectionAdvancedDiagTitle,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = strings.sectionAdvancedDiagDesc,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        PillActionButton(
+                            text = if (showAdvancedDiagnostics) strings.btnHideAdvanced else strings.btnShowAdvanced,
+                            enabled = true,
+                            onClick = { showAdvancedDiagnostics = !showAdvancedDiagnostics },
+                            modifier = Modifier.testTag("btn_toggle_advanced_diag")
+                        )
+                    }
+
+                    AnimatedVisibility(visible = showAdvancedDiagnostics) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            HorizontalDivider(color = ext.sectionDivider)
+
+                            OutlinedTextField(
+                                value = state.driverBaseUrl,
+                                onValueChange = { viewModel.updateDriverBaseUrl(it) },
+                                label = { Text(strings.labelDriverSourceUrl) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("driver_url_input")
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                PillActionButton(
+                                    text = strings.btnReloadDriver,
+                                    enabled = !state.isDriverLoading && !state.isBusy,
+                                    onClick = { viewModel.loadDriver() },
+                                    modifier = Modifier.testTag("btn_reload_driver")
+                                )
+                                TextButton(
+                                    onClick = { onOpenUrl("https://github.com/${BuildConfig.GITHUB_REPO}") }
+                                ) {
+                                    Text("GitHub", color = ext.accentGreen)
+                                }
+                            }
+
+                            Text(
+                                text = strings.sectionLogsAndReport,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = MaterialTheme.shapes.small,
+                                color = ext.terminalContainer,
+                                border = BorderStroke(1.dp, ext.cardBorder)
+                            ) {
+                                Text(
+                                    text = if (state.logs.isEmpty()) strings.logsEmpty else state.logs.joinToString("\n"),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                    color = ext.terminalText,
+                                    modifier = Modifier
+                                        .padding(10.dp)
+                                        .heightIn(max = 220.dp)
+                                )
+                            }
+
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                PillActionButton(
+                                    text = strings.btnCopyLogs,
+                                    enabled = true,
+                                    onClick = {
+                                        onCopyLogs()
+                                        showLogsCopiedHint = true
+                                    }
+                                )
+                                PillActionButton(
+                                    text = strings.btnShareLogs,
+                                    enabled = true,
+                                    onClick = onShareLogs
+                                )
+                                PillActionButton(
+                                    text = strings.btnReportGithub,
+                                    enabled = true,
+                                    highlighted = true,
+                                    onClick = onOpenBugDialog,
+                                    modifier = Modifier.testTag("btn_report_github")
+                                )
+                            }
+                            if (showLogsCopiedHint) {
+                                Text(
+                                    text = strings.copiedLogsToast,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ext.successContent
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

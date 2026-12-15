@@ -211,9 +211,10 @@ data class MainUiState(
     val lastSuccessBanner: String? = null,
     val updateState: UpdateUiState = UpdateUiState.Idle,
     val snapshots: List<SnapshotEntry> = emptyList(),
-    val logEntries: List<LogEntry> = emptyList(),
-    val logs: List<String> = emptyList()
+    val logEntries: List<LogEntry> = emptyList()
 ) {
+    val logs: List<String>
+        get() = logEntries.map { it.formattedLine() }
     /**
      * Core optimizations applicable to this exact device & ROM (omits UNAVAILABLE items such as
      * CN notification fixes on Global phones or vi-VN locale forcing on Global ROMs).

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Validates DroidTune VN OEM driver JSON files and manifest SHA-256 checksums.
+Validates Xach & Go OEM driver JSON files and manifest SHA-256 checksums.
 Usage:
   python scripts/validate_drivers.py            # Verify schema, safety rules, and SHA-256
   python scripts/validate_drivers.py --sync     # Normalize LF endings and sync sha256 in manifest.json

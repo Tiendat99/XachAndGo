@@ -12,7 +12,7 @@ class AppStringsTest {
     fun `Vietnamese strings contain no leftover mixed English UI labels and map all enums cleanly`() {
         val vi = AppStrings.Vietnamese
         val uiValues = listOf(
-            vi.settingsTitle, vi.settingsTabTweaks, vi.settingsTabRollback, vi.settingsTabApp,
+            vi.topStatusConnected, vi.topStatusDisconnected,
             vi.statusConnected, vi.statusDisconnected, vi.statusBusy,
             vi.sectionDeviceAndDriver, vi.sectionWirelessAdb, vi.sectionAppUpdate,
             vi.featNotifTitle, vi.featDnsTitle, vi.featAnimTitle,
@@ -21,14 +21,14 @@ class AppStringsTest {
             vi.sectionRollback, vi.sectionLogsAndReport,
             vi.btnQuickPairNotif, vi.btnStopQuickPairNotif, vi.quickPairNotifActiveBadge,
             vi.quickPairNotifDesc, vi.btnApplyAllOneTap, vi.btnApplyAllDone,
-            vi.stepConnectTitle, vi.stepOptimizeTitle, vi.stepFinishTitle, vi.btnAutoCloseAdb,
-            vi.finishDoneTitle, vi.finishDoneDesc, vi.sectionApplicableChecklist,
-            vi.sectionCoreTweaks, vi.sectionDriverTweaks, vi.sectionDebloatList, vi.toggleThemeDesc,
+            vi.stepFinishTitle, vi.btnAutoCloseAdb,
+            vi.finishDoneTitle, vi.finishDoneDesc,
+            vi.sectionDriverTweaks, vi.toggleThemeDesc,
             vi.navHome, vi.navTweaks, vi.navApps, vi.navSettings,
             vi.presetRecommendedTitle, vi.presetBatteryTitle, vi.presetSmoothTitle,
             vi.featRefreshTitle, vi.featBlurTitle, vi.featTrimCacheTitle, vi.featDozeTitle,
             vi.featFixedPerfTitle, vi.featDensityTitle, vi.featRamPlusTitle, vi.featCaptiveTitle,
-            vi.btnRollbackAll(3), vi.sectionAdvancedDiagTitle
+            vi.btnRollbackAll(3), vi.sectionAdvancedDiagTitle, vi.catCnBanking
         )
         val forbiddenMixedFragments = listOf(
             "ADB Online", "Whitelist Doze", "AppOps", "Port ghép", "Phone", "Tablet",
@@ -56,21 +56,21 @@ class AppStringsTest {
     fun `English strings contain no Vietnamese diacritics and map all enums cleanly`() {
         val en = AppStrings.English
         val uiValues = listOf(
-            en.settingsTitle, en.settingsTabTweaks, en.settingsTabRollback, en.settingsTabApp,
+            en.topStatusConnected, en.topStatusDisconnected,
             en.statusConnected, en.statusDisconnected,
             en.sectionDeviceAndDriver, en.sectionWirelessAdb,
             en.featNotifTitle, en.featDnsTitle, en.featAnimTitle,
             en.sectionRollback, en.sectionLogsAndReport,
             en.btnQuickPairNotif, en.btnStopQuickPairNotif, en.quickPairNotifActiveBadge,
             en.quickPairNotifDesc, en.btnApplyAllOneTap, en.btnApplyAllDone,
-            en.stepConnectTitle, en.stepOptimizeTitle, en.stepFinishTitle, en.btnAutoCloseAdb,
-            en.finishDoneTitle, en.finishDoneDesc, en.sectionApplicableChecklist,
-            en.sectionCoreTweaks, en.sectionDriverTweaks, en.sectionDebloatList, en.toggleThemeDesc,
+            en.stepFinishTitle, en.btnAutoCloseAdb,
+            en.finishDoneTitle, en.finishDoneDesc,
+            en.sectionDriverTweaks, en.toggleThemeDesc,
             en.navHome, en.navTweaks, en.navApps, en.navSettings,
             en.presetRecommendedTitle, en.presetBatteryTitle, en.presetSmoothTitle,
             en.featRefreshTitle, en.featBlurTitle, en.featTrimCacheTitle, en.featDozeTitle,
             en.featFixedPerfTitle, en.featDensityTitle, en.featRamPlusTitle, en.featCaptiveTitle,
-            en.btnRollbackAll(3), en.sectionAdvancedDiagTitle
+            en.btnRollbackAll(3), en.sectionAdvancedDiagTitle, en.catCnBanking
         )
         val viChars = Regex("[ăâđêôơưàáạảãằắặẳẵầấậẩẫèéẹẻẽềếệểễìíịỉĩòóọỏõồốộổỗờớợởỡùúụủũừứựửữỳýỵỷỹ]", RegexOption.IGNORE_CASE)
         uiValues.forEach { text ->

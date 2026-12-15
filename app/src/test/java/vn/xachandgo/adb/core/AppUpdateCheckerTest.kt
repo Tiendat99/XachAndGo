@@ -66,7 +66,7 @@ class AppUpdateCheckerTest {
               "draft": false,
               "tag_name": "v1.2.0",
               "name": "Xach & Go v1.2.0",
-              "body": "Fix bug & new KitKat theme",
+              "body": "Fix bug & new minimalist theme",
               "html_url": "https://github.com/Tiendat99/XachAndGo/releases/tag/v1.2.0",
               "assets": [
                 {"name": "debug.apk", "browser_download_url": "https://example.test/debug.apk", "size": 1000},
