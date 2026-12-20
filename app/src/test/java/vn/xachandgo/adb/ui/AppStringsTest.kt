@@ -28,7 +28,11 @@ class AppStringsTest {
             vi.presetRecommendedTitle, vi.presetBatteryTitle, vi.presetSmoothTitle,
             vi.featRefreshTitle, vi.featBlurTitle, vi.featTrimCacheTitle, vi.featDozeTitle,
             vi.featFixedPerfTitle, vi.featDensityTitle, vi.featRamPlusTitle, vi.featCaptiveTitle,
-            vi.btnRollbackAll(3), vi.sectionAdvancedDiagTitle, vi.catCnBanking
+            vi.btnRollbackAll(3), vi.sectionAdvancedDiagTitle, vi.catCnBanking,
+            vi.adbGateTitle, vi.adbGateTweaksDesc, vi.adbGateAppsDesc,
+            vi.adbGatePre2020Desc, vi.btnGoConnectAdb,
+            vi.rollbackNeedAdbHint, vi.profileApplyNeedAdbHint,
+            vi.dnsCustomToggle, vi.dnsCustomHide
         )
         val forbiddenMixedFragments = listOf(
             "ADB Online", "Whitelist Doze", "AppOps", "Port ghép", "Phone", "Tablet",
@@ -70,7 +74,11 @@ class AppStringsTest {
             en.presetRecommendedTitle, en.presetBatteryTitle, en.presetSmoothTitle,
             en.featRefreshTitle, en.featBlurTitle, en.featTrimCacheTitle, en.featDozeTitle,
             en.featFixedPerfTitle, en.featDensityTitle, en.featRamPlusTitle, en.featCaptiveTitle,
-            en.btnRollbackAll(3), en.sectionAdvancedDiagTitle, en.catCnBanking
+            en.btnRollbackAll(3), en.sectionAdvancedDiagTitle, en.catCnBanking,
+            en.adbGateTitle, en.adbGateTweaksDesc, en.adbGateAppsDesc,
+            en.adbGatePre2020Desc, en.btnGoConnectAdb,
+            en.rollbackNeedAdbHint, en.profileApplyNeedAdbHint,
+            en.dnsCustomToggle, en.dnsCustomHide
         )
         val viChars = Regex("[ăâđêôơưàáạảãằắặẳẵầấậẩẫèéẹẻẽềếệểễìíịỉĩòóọỏõồốộổỗờớợởỡùúụủũừứựửữỳýỵỷỹ]", RegexOption.IGNORE_CASE)
         uiValues.forEach { text ->

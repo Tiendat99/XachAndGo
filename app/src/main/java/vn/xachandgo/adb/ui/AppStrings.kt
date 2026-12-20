@@ -225,7 +225,16 @@ data class AppStrings(
     val sectionAdvancedDiagTitle: String,
     val sectionAdvancedDiagDesc: String,
     val btnShowAdvanced: String,
-    val btnHideAdvanced: String
+    val btnHideAdvanced: String,
+    val adbGateTitle: String,
+    val adbGateTweaksDesc: String,
+    val adbGateAppsDesc: String,
+    val adbGatePre2020Desc: String,
+    val btnGoConnectAdb: String,
+    val rollbackNeedAdbHint: String,
+    val profileApplyNeedAdbHint: String,
+    val dnsCustomToggle: String,
+    val dnsCustomHide: String
 ) {
     val btnOpenAboutPhone: String
         get() = if (language == AppLanguage.VI) "Mở Giới thiệu điện thoại" else "Open About Phone"
@@ -819,7 +828,16 @@ data class AppStrings(
             sectionAdvancedDiagTitle = "Chẩn đoán, Nhật ký & Nguồn nâng cao",
             sectionAdvancedDiagDesc = "Dành cho kiểm tra kỹ thuật, tùy chỉnh nguồn hồ sơ và gửi báo lỗi GitHub.",
             btnShowAdvanced = "Mở nâng cao",
-            btnHideAdvanced = "Thu gọn"
+            btnHideAdvanced = "Thu gọn",
+            adbGateTitle = "Cần kết nối ADB",
+            adbGateTweaksDesc = "Kết nối Gỡ lỗi không dây ở Trang chủ để xem và áp dụng tinh chỉnh.",
+            adbGateAppsDesc = "Kết nối Gỡ lỗi không dây ở Trang chủ để quét và quản lý ứng dụng trên máy.",
+            adbGatePre2020Desc = "Thiết bị ra mắt trước năm 2020 nên các thao tác hệ thống đã được khóa an toàn.",
+            btnGoConnectAdb = "Về trang Kết nối",
+            rollbackNeedAdbHint = "Kết nối ADB để khôi phục các thay đổi đã lưu.",
+            profileApplyNeedAdbHint = "Kết nối ADB để áp dụng cấu hình lên máy. Bạn vẫn có thể xuất tệp dự phòng.",
+            dnsCustomToggle = "DNS tùy chỉnh...",
+            dnsCustomHide = "Ẩn DNS tùy chỉnh"
         )
 
         val English = AppStrings(
@@ -1054,7 +1072,16 @@ data class AppStrings(
             sectionAdvancedDiagTitle = "Diagnostics, Logs & Driver Source",
             sectionAdvancedDiagDesc = "Technical logs, custom driver repo URL, and GitHub bug reporting.",
             btnShowAdvanced = "Show Advanced",
-            btnHideAdvanced = "Hide"
+            btnHideAdvanced = "Hide",
+            adbGateTitle = "ADB Connection Required",
+            adbGateTweaksDesc = "Connect Wireless ADB on Home to inspect and apply device tweaks.",
+            adbGateAppsDesc = "Connect Wireless ADB on Home to scan and manage installed apps.",
+            adbGatePre2020Desc = "Devices launched before 2020 have system actions safely locked.",
+            btnGoConnectAdb = "Go to Connect",
+            rollbackNeedAdbHint = "Connect ADB to restore saved snapshots.",
+            profileApplyNeedAdbHint = "Connect ADB to apply a profile to this device. Export still works offline.",
+            dnsCustomToggle = "Custom DNS...",
+            dnsCustomHide = "Hide custom DNS"
         )
     }
 }

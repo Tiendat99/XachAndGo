@@ -75,8 +75,8 @@ android {
         applicationId = "vn.xachandgo.adb"
         minSdk = 29
         targetSdk = 35
-        versionCode = 10
-        versionName = "2.3.0"
+        versionCode = 11
+        versionName = "2.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Configure your GitHub raw driver repository URL via -PXACHANDGO_DRIVER_BASE_URL=... or here

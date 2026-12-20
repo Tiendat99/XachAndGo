@@ -437,14 +437,15 @@ fun <T> MinimalSegmentedControl(
     selected: T,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     itemTag: ((T) -> String)? = null
 ) {
     val ext = LocalAppColors.current
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-        border = BorderStroke(1.dp, ext.cardBorder)
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (enabled) 0.7f else 0.4f),
+        border = BorderStroke(1.dp, ext.cardBorder.copy(alpha = if (enabled) 1f else 0.6f))
     ) {
         Row(
             modifier = Modifier
@@ -454,11 +455,17 @@ fun <T> MinimalSegmentedControl(
         ) {
             options.forEach { (value, label) ->
                 val isSelected = value == selected
+                val textColor = when {
+                    !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                    isSelected -> ext.successContent
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                }
                 Surface(
+                    enabled = enabled,
                     onClick = { onSelect(value) },
                     shape = CircleShape,
-                    color = if (isSelected) MaterialTheme.colorScheme.surface else Color.Transparent,
-                    shadowElevation = if (isSelected) 1.dp else 0.dp,
+                    color = if (isSelected) MaterialTheme.colorScheme.surface.copy(alpha = if (enabled) 1f else 0.7f) else Color.Transparent,
+                    shadowElevation = if (isSelected && enabled) 1.dp else 0.dp,
                     modifier = Modifier
                         .weight(1f)
                         .let { base ->
@@ -474,12 +481,76 @@ fun <T> MinimalSegmentedControl(
                             text = label,
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (isSelected) ext.successContent else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = textColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+fun AdbRequiredGate(
+    title: String,
+    description: String,
+    buttonLabel: String,
+    onGoConnect: () -> Unit,
+    modifier: Modifier = Modifier,
+    buttonTag: String = "btn_gate_go_connect"
+) {
+    val ext = LocalAppColors.current
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 28.dp),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        GroupedSurface(modifier = Modifier.widthIn(max = 460.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = ext.neutralBadgeBg,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = AppIcons.LockClosed,
+                            contentDescription = null,
+                            tint = ext.neutralBadgeText,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(2.dp))
+                PillActionButton(
+                    text = buttonLabel,
+                    enabled = true,
+                    highlighted = true,
+                    onClick = onGoConnect,
+                    modifier = Modifier.testTag(buttonTag)
+                )
             }
         }
     }

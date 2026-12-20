@@ -262,6 +262,7 @@ class MainViewModel(
     }
 
     fun toggleNotifPackage(pkg: String) {
+        if (!_uiState.value.isAdbConnected) return
         val clean = pkg.trim()
         if (clean.isEmpty()) return
         _uiState.update { cur ->
@@ -282,10 +283,12 @@ class MainViewModel(
     }
 
     fun setCustomNotifInput(input: String) {
+        if (!_uiState.value.isAdbConnected) return
         _uiState.update { rebuildAudit(it.copy(customNotifInput = input)) }
     }
 
     fun toggleIncludeArtInOneTap() {
+        if (!_uiState.value.isAdbConnected) return
         _uiState.update { cur ->
             val next = !cur.includeArtInOneTap
             prefs.edit().putBoolean(KEY_INCLUDE_ART, next).apply()
@@ -298,7 +301,7 @@ class MainViewModel(
     }
 
     fun toggleRecommendationSelection(rec: AuditRecommendation) {
-        if (rec.isApplied) return
+        if (!_uiState.value.isAdbConnected || rec.isApplied) return
         _uiState.update { cur ->
             if (rec.defaultSelected) {
                 val next = if (rec.id in cur.deselectedRecommendationIds) {
@@ -319,6 +322,7 @@ class MainViewModel(
     }
 
     fun setPreset(preset: OptimizationPreset) {
+        if (!_uiState.value.isAdbConnected) return
         _uiState.update {
             rebuildAudit(
                 it.copy(
@@ -484,6 +488,11 @@ class MainViewModel(
     }
 
     fun pairWirelessAdb(portText: String, code: String) {
+        val curState = _uiState.value
+        if (!curState.device.isYear2020OrNewer) {
+            requireReadyForMutation(curState.copy(isAdbConnected = true), curState.language, "WirelessADB")
+            return
+        }
         val parsed = PairingInputParser.parseAndValidate(portText, code)
         if (parsed is PairingParseResult.Invalid) {
             val lang = _uiState.value.language
@@ -550,7 +559,12 @@ class MainViewModel(
     }
 
     fun connectWirelessAdb(portText: String = "") {
-        if (_uiState.value.isBusy) return
+        val curState = _uiState.value
+        if (!curState.device.isYear2020OrNewer) {
+            requireReadyForMutation(curState.copy(isAdbConnected = true), curState.language, "WirelessADB")
+            return
+        }
+        if (curState.isBusy) return
         viewModelScope.launch {
             operationMutex.withLock {
                 performConnectInternal(portText = portText, startStep = 0, totalSteps = 2)
@@ -1655,7 +1669,9 @@ class MainViewModel(
     }
 
     fun applyAppGroup(group: SavedAppGroup) {
-        val lang = _uiState.value.language
+        val curState = _uiState.value
+        val lang = curState.language
+        if (!requireReadyForMutation(curState, lang, "AppGroups", requireYear2020 = false)) return
         val validPkgs = group.packages.map { it.trim() }.filter { SafetyGate.isValidPackageName(it) }.distinct()
         if (validPkgs.isEmpty()) return
 
@@ -1664,19 +1680,7 @@ class MainViewModel(
                 val mergedNotif = (_uiState.value.selectedNotifPackages + validPkgs).toSet()
                 prefs.edit().putStringSet(KEY_NOTIF_PACKAGES, mergedNotif).apply()
                 _uiState.update { rebuildAudit(it.copy(selectedNotifPackages = mergedNotif)) }
-                if (_uiState.value.isAdbConnected) {
-                    fixNotifications(validPkgs)
-                } else {
-                    _uiState.update {
-                        it.copy(
-                            lastSuccessBanner = if (lang == AppLanguage.VI) {
-                                "Đã nạp danh sách \"${group.name}\" (${validPkgs.size} app)."
-                            } else {
-                                "Loaded list \"${group.name}\" (${validPkgs.size} apps)."
-                            }
-                        )
-                    }
-                }
+                fixNotifications(validPkgs)
             }
             AppGroupContext.BATTERY_RESTRICT -> {
                 if (_uiState.value.isBusy) return
@@ -1741,6 +1745,7 @@ class MainViewModel(
         if (_uiState.value.isBusy) return
         val state = _uiState.value
         val lang = state.language
+        if (applyToDevice && !requireReadyForMutation(state, lang, "ConfigProfile")) return
         when (val parsed = ConfigProfileManager.parseAndValidate(jsonText, state.device, state.driver)) {
             is ProfileParseResult.Invalid -> {
                 _uiState.update {

@@ -281,4 +281,31 @@ object AppIcons {
             }
         }.build()
     }
+
+    val LockClosed: ImageVector by lazy {
+        ImageVector.Builder("LockClosed", 24.dp, 24.dp, 24f, 24f).apply {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2.0f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round
+            ) {
+                moveTo(7f, 11f)
+                horizontalLineTo(17f)
+                curveTo(18.1f, 11f, 19f, 11.9f, 19f, 13f)
+                verticalLineTo(19f)
+                curveTo(19f, 20.1f, 18.1f, 21f, 17f, 21f)
+                horizontalLineTo(7f)
+                curveTo(5.9f, 21f, 5f, 20.1f, 5f, 19f)
+                verticalLineTo(13f)
+                curveTo(5f, 11.9f, 5.9f, 11f, 7f, 11f)
+                close()
+                moveTo(8f, 11f)
+                verticalLineTo(8f)
+                curveTo(8f, 5.79f, 9.79f, 4f, 12f, 4f)
+                reflectiveCurveTo(16f, 5.79f, 16f, 8f)
+                verticalLineTo(11f)
+            }
+        }.build()
+    }
 }

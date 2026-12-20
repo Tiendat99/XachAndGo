@@ -41,6 +41,7 @@ import vn.xachandgo.adb.ui.AppLanguage
 import vn.xachandgo.adb.ui.AppStrings
 import vn.xachandgo.adb.ui.MainUiState
 import vn.xachandgo.adb.ui.MainViewModel
+import vn.xachandgo.adb.ui.components.AdbRequiredGate
 import vn.xachandgo.adb.ui.components.AppAvatar
 import vn.xachandgo.adb.ui.components.GroupPosition
 import vn.xachandgo.adb.ui.components.GroupedRow
@@ -65,8 +66,30 @@ private enum class AppsFilterMode {
 fun AppsScreen(
     state: MainUiState,
     strings: AppStrings,
-    viewModel: MainViewModel
+    viewModel: MainViewModel,
+    onGoConnect: () -> Unit = {}
 ) {
+    if (!state.isAdbConnected) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("apps_screen")
+        ) {
+            AdbRequiredGate(
+                title = strings.adbGateTitle,
+                description = if (!state.device.isYear2020OrNewer) {
+                    strings.adbGatePre2020Desc
+                } else {
+                    strings.adbGateAppsDesc
+                },
+                buttonLabel = strings.btnGoConnectAdb,
+                onGoConnect = onGoConnect,
+                modifier = Modifier.testTag("apps_adb_gate")
+            )
+        }
+        return
+    }
+
     val ext = LocalAppColors.current
     val isVi = strings.language == AppLanguage.VI
     var filterMode by remember { mutableStateOf(AppsFilterMode.RECOMMENDED) }
@@ -537,10 +560,11 @@ fun AppsScreen(
                                                 }
                                                 PillActionButton(
                                                     text = strings.btnApplyAppGroup,
-                                                    enabled = !state.isBusy,
+                                                    enabled = canMutate,
                                                     onClick = { viewModel.applyAppGroup(group) }
                                                 )
                                                 TextButton(
+                                                    enabled = canMutate,
                                                     onClick = { viewModel.deleteAppGroup(group.id) },
                                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                                                 ) {
@@ -555,6 +579,7 @@ fun AppsScreen(
                                     AppGroupContext.entries.forEach { ctx ->
                                         FilterChip(
                                             selected = groupContext == ctx,
+                                            enabled = canMutate,
                                             onClick = { groupContext = ctx },
                                             colors = appFilterChipColors(),
                                             label = {
@@ -570,6 +595,7 @@ fun AppsScreen(
                                 OutlinedTextField(
                                     value = groupNameInput,
                                     onValueChange = { groupNameInput = it },
+                                    enabled = canMutate,
                                     label = { Text(strings.appGroupNameHint) },
                                     singleLine = true,
                                     shape = RoundedCornerShape(14.dp),
@@ -581,6 +607,7 @@ fun AppsScreen(
                                 OutlinedTextField(
                                     value = groupPkgsInput,
                                     onValueChange = { groupPkgsInput = it },
+                                    enabled = canMutate,
                                     label = { Text(strings.appGroupPkgsHint) },
                                     singleLine = true,
                                     shape = RoundedCornerShape(14.dp),
@@ -592,7 +619,7 @@ fun AppsScreen(
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     PillActionButton(
                                         text = strings.btnSaveAppGroup,
-                                        enabled = !state.isBusy,
+                                        enabled = canMutate,
                                         onClick = {
                                             val pkgs = groupPkgsInput.split(",", ";", " ", "\n")
                                                 .map { it.trim() }
@@ -604,7 +631,7 @@ fun AppsScreen(
                                     if (state.selectedNotifPackages.isNotEmpty()) {
                                         PillActionButton(
                                             text = strings.btnSaveCurrentNotifGroup,
-                                            enabled = !state.isBusy,
+                                            enabled = canMutate,
                                             onClick = {
                                                 groupPkgsInput = state.selectedNotifPackages.joinToString(", ")
                                             }
@@ -752,7 +779,7 @@ private fun InstalledOrManagedAppRow(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(onClick = onToggleExpand)
+                    .clickable(enabled = canMutate, onClick = onToggleExpand)
                     .padding(horizontal = 14.dp, vertical = 10.dp)
                     .testTag("app_row_$pkg"),
                 verticalAlignment = Alignment.CenterVertically,

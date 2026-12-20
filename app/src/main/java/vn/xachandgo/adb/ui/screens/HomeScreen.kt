@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -69,9 +71,7 @@ fun HomeScreen(
     onStartNotificationPairing: () -> Unit,
     onStopNotificationPairing: () -> Unit,
     onOpenDeveloperSettings: () -> Unit,
-    onOpenAboutPhoneSettings: () -> Unit,
-    onOpenTweaksTab: () -> Unit,
-    onOpenAppsTab: () -> Unit
+    onOpenAboutPhoneSettings: () -> Unit
 ) {
     val scrollState = rememberScrollState()
 
@@ -87,33 +87,42 @@ fun HomeScreen(
             Pre2020SafetyBanner(strings = strings)
         }
 
-        if (isTabletWidth) {
+        if (!state.isAdbConnected) {
+            // Ultra-minimal offline Home: ONLY connection card (and finish banner after banking close)
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .let { if (isTabletWidth) it.widthIn(max = 560.dp) else it },
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    if (state.bankingApplied) {
+                        SafeFinishBankingCard(
+                            state = state,
+                            strings = strings,
+                            onHideAdb = { viewModel.hideAdbForBanking() }
+                        )
+                    }
+                    ConnectionHeroCard(
+                        state = state,
+                        strings = strings,
+                        viewModel = viewModel,
+                        onStartNotificationPairing = onStartNotificationPairing,
+                        onStopNotificationPairing = onStopNotificationPairing,
+                        onOpenDeveloperSettings = onOpenDeveloperSettings,
+                        onOpenAboutPhoneSettings = onOpenAboutPhoneSettings
+                    )
+                }
+            }
+        } else if (isTabletWidth) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.Top
             ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    if (!state.isAdbConnected && !state.bankingApplied) {
-                        ConnectionHeroCard(
-                            state = state,
-                            strings = strings,
-                            viewModel = viewModel,
-                            onStartNotificationPairing = onStartNotificationPairing,
-                            onStopNotificationPairing = onStopNotificationPairing,
-                            onOpenDeveloperSettings = onOpenDeveloperSettings,
-                            onOpenAboutPhoneSettings = onOpenAboutPhoneSettings
-                        )
-                    }
-                    SafeFinishBankingCard(
-                        state = state,
-                        strings = strings,
-                        onHideAdb = { viewModel.hideAdbForBanking() }
-                    )
-                }
                 Column(
                     modifier = Modifier.weight(1.15f),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -121,30 +130,25 @@ fun HomeScreen(
                     OptimizationSummaryCard(
                         state = state,
                         strings = strings,
-                        viewModel = viewModel,
-                        onOpenTweaksTab = onOpenTweaksTab,
-                        onOpenAppsTab = onOpenAppsTab
+                        viewModel = viewModel
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    SafeFinishBankingCard(
+                        state = state,
+                        strings = strings,
+                        onHideAdb = { viewModel.hideAdbForBanking() }
                     )
                 }
             }
         } else {
-            if (!state.isAdbConnected && !state.bankingApplied) {
-                ConnectionHeroCard(
-                    state = state,
-                    strings = strings,
-                    viewModel = viewModel,
-                    onStartNotificationPairing = onStartNotificationPairing,
-                    onStopNotificationPairing = onStopNotificationPairing,
-                    onOpenDeveloperSettings = onOpenDeveloperSettings,
-                    onOpenAboutPhoneSettings = onOpenAboutPhoneSettings
-                )
-            }
             OptimizationSummaryCard(
                 state = state,
                 strings = strings,
-                viewModel = viewModel,
-                onOpenTweaksTab = onOpenTweaksTab,
-                onOpenAppsTab = onOpenAppsTab
+                viewModel = viewModel
             )
             SafeFinishBankingCard(
                 state = state,
@@ -349,6 +353,7 @@ private fun ConnectionHeroCard(
                 }
 
                 TextButton(
+                    enabled = canMutate && !state.isBusy,
                     onClick = { showManualPair = !showManualPair },
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     modifier = Modifier.testTag("btn_toggle_manual_pair")
@@ -374,6 +379,7 @@ private fun ConnectionHeroCard(
                         OutlinedTextField(
                             value = pairPortInput,
                             onValueChange = { raw -> pairPortInput = raw.filter { it.isDigit() }.take(5) },
+                            enabled = canMutate && !state.isBusy,
                             label = { Text(strings.labelPairPort) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
@@ -385,6 +391,7 @@ private fun ConnectionHeroCard(
                         OutlinedTextField(
                             value = pairCodeInput,
                             onValueChange = { raw -> pairCodeInput = raw.filter { it.isDigit() }.take(6) },
+                            enabled = canMutate && !state.isBusy,
                             label = { Text(strings.labelPairCode) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
@@ -419,9 +426,7 @@ private fun ConnectionHeroCard(
 private fun OptimizationSummaryCard(
     state: MainUiState,
     strings: AppStrings,
-    viewModel: MainViewModel,
-    onOpenTweaksTab: () -> Unit,
-    onOpenAppsTab: () -> Unit
+    viewModel: MainViewModel
 ) {
     val ext = LocalAppColors.current
     val isVi = strings.language == AppLanguage.VI
@@ -551,6 +556,7 @@ private fun OptimizationSummaryCard(
                     OptimizationPreset.SMOOTH to if (isVi) "Mượt" else "Smooth"
                 ),
                 selected = state.selectedPreset,
+                enabled = state.device.isYear2020OrNewer && !state.isBusy,
                 onSelect = { viewModel.setPreset(it) },
                 itemTag = { "preset_chip_${it.name}" }
             )
@@ -752,26 +758,6 @@ private fun OptimizationSummaryCard(
                     text = applyLabel,
                     style = MaterialTheme.typography.labelLarge
                 )
-            }
-
-            if (state.isAdbConnected) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    PillActionButton(
-                        text = strings.navTweaks,
-                        enabled = true,
-                        onClick = onOpenTweaksTab,
-                        modifier = Modifier.weight(1f)
-                    )
-                    PillActionButton(
-                        text = strings.navApps,
-                        enabled = true,
-                        onClick = onOpenAppsTab,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
             }
         }
     }

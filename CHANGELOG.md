@@ -2,6 +2,27 @@
 
 All notable changes to **Xach & Go** (`vn.xachandgo.adb`) are documented in this file.
 
+## [2.4.0] - 2026-12-20
+
+### Added
+- **Strict ADB Connection Gate (`AdbRequiredGate` & `AppIcons.LockClosed`)**:
+  - Added a minimal centered `AdbRequiredGate` card with a quick `Go to Connect` / `Về trang Kết nối` action replacing full offline screens in `TweaksScreen` and `AppsScreen`.
+  - Added `enabled` support to `MinimalSegmentedControl` and bilingual VI/EN strings for offline gating, rollback/profile hints, and collapsible custom DNS controls.
+
+### Changed
+- **Ultra-Minimalist Offline Experience Across All Tabs**:
+  - `HomeScreen` now displays **only** `ConnectionHeroCard` (plus the pre-2020 safety banner if applicable, centered at `max 560dp` on tablets) when offline; hides `OptimizationSummaryCard` (`0%` un-scanned score ring) and `SafeFinishBankingCard` until connected. After closing ADB for banking (`bankingApplied = true`), shows only the completion banner and reconnect card.
+  - Removed duplicate `Tweaks` / `Apps` quick-jump pills from connected `OptimizationSummaryCard` and locked the preset selector when busy or pre-2020.
+  - `TweaksScreen` now hides search/filter bars and cards when offline, collapses custom Private DNS input behind a compact toggle (`DNS tùy chỉnh...`), and gates DNS/notification chip & text inputs with `canMutate`.
+  - `AppsScreen` no longer renders un-scanned OEM driver bloat lists offline; when connected, locks contextual app group inputs, chips, apply/delete/save buttons, and row expansion with `canMutate`.
+  - `SettingsRestoreScreen` keeps Language, Theme, Device Info, Update Check, Diagnostics, and JSON Export usable offline while showing concise ADB-required hints and locking JSON profile import/apply when offline.
+  - TopBar `adb_status_pill` now only invokes quick reconnect when `isYear2020OrNewer && !isBusy && (hasPairedPreviously || discoveredConnectPort != null)`; otherwise navigates directly to `HOME`.
+  - Bumped `versionCode` to `11` and `versionName` to `"2.4.0"`.
+
+### Fixed
+- Added defense-in-depth guards in `MainViewModel` blocking `pairWirelessAdb()` / `connectWirelessAdb()` on pre-2020 devices and preventing offline mutations in `toggleNotifPackage`, `setCustomNotifInput`, `toggleIncludeArtInOneTap`, `toggleRecommendationSelection`, `setPreset`, `applyAppGroup` (including `NOTIFY_KEEP_ALIVE`), and `importAndApplyProfile(..., applyToDevice = true)`.
+- Updated `DeviceAndAppSmokeTest`, `AppStringsTest`, and added offline ADB-gating coverage in `XachAndGoUiTest` (135 unit/Compose tests passing).
+
 ## [2.3.0] - 2026-12-15
 
 ### Changed

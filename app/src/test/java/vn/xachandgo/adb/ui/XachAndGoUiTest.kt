@@ -266,7 +266,8 @@ class XachAndGoUiTest {
         awaitCondition { !vm.uiState.value.isAdbConnected && vm.uiState.value.bankingApplied }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("finish_done_banner").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Chưa kết nối").assertIsDisplayed()
+        composeRule.onNodeWithTag("optimize_summary_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("adb_status_pill").assertTextEquals("Chưa kết nối")
     }
 
     private fun awaitCondition(timeoutMs: Long = 5000L, predicate: () -> Boolean) {
@@ -823,5 +824,61 @@ class XachAndGoUiTest {
         awaitCondition { !vm.uiState.value.isBusy && vm.uiState.value.selectedPreset == OptimizationPreset.SMOOTH }
         assertTrue(vm.uiState.value.includeArtInOneTap)
         assertTrue("org.telegram.messenger" in vm.uiState.value.selectedNotifPackages)
+    }
+
+    @Test
+    fun `offline mode hides optimization cards, gates Tweaks and Apps, and locks device mutations in Settings`() {
+        val vm = createVm(isConnected = false, supportsLocaleForce = true)
+        composeRule.setContent {
+            XachAndGoTheme { XachAndGoApp(viewModel = vm) }
+        }
+        composeRule.waitForIdle()
+
+        // Home offline shows ONLY connection card (no 0% summary card or Hide ADB card)
+        composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("optimize_summary_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("btn_hide_adb").assertDoesNotExist()
+
+        // Tapping topbar status pill when never paired does NOT start connect error flow
+        composeRule.onNodeWithTag("adb_status_pill").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("error_banner").assertDoesNotExist()
+
+        // Tweaks tab shows single minimal ADB gate and hides search/filters/cards
+        composeRule.onNodeWithTag("nav_tab_TWEAKS").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tweaks_adb_gate").assertIsDisplayed()
+        composeRule.onNodeWithTag("tweaks_search_input").assertDoesNotExist()
+        composeRule.onNodeWithTag("tweaks_list").assertDoesNotExist()
+        composeRule.onNodeWithTag("btn_gate_go_connect").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
+
+        // Apps tab shows single minimal ADB gate and hides fake un-scanned bloat list
+        composeRule.onNodeWithTag("nav_tab_APPS").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("apps_adb_gate").assertIsDisplayed()
+        composeRule.onNodeWithTag("apps_search_input").assertDoesNotExist()
+        composeRule.onNodeWithTag("apps_list").assertDoesNotExist()
+        composeRule.onNodeWithTag("btn_gate_go_connect").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
+
+        // Settings tab stays usable for Language/Theme/Update, but locks Profile import & apply
+        composeRule.onNodeWithTag("nav_tab_SETTINGS").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("btn_toggle_profile_backup"))
+        composeRule.onNodeWithTag("btn_toggle_profile_backup").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("profile_apply_need_adb_hint"))
+        composeRule.onNodeWithTag("profile_apply_need_adb_hint").assertIsDisplayed()
+        composeRule.onNodeWithTag("profile_import_input").assertIsNotEnabled()
+        composeRule.onNodeWithTag("btn_apply_imported_profile").assertIsNotEnabled()
+
+        // Language toggle still works offline
+        composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("btn_lang_toggle"))
+        composeRule.onNodeWithTag("btn_lang_toggle").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("adb_status_pill").assertTextEquals("Offline")
     }
 }

@@ -351,7 +351,11 @@ private fun XachAndGoAppContent(
                             contentColor = pillFg,
                             dotColor = dotColor,
                             onClick = {
-                                if (!state.isAdbConnected && !state.isBusy) {
+                                val canQuickReconnect = state.device.isYear2020OrNewer &&
+                                    !state.isAdbConnected &&
+                                    !state.isBusy &&
+                                    (state.hasPairedPreviously || state.discoveredConnectPort != null)
+                                if (canQuickReconnect) {
                                     viewModel.connectWirelessAdb()
                                 } else {
                                     selectedTab = MainTab.HOME
@@ -562,9 +566,7 @@ private fun XachAndGoAppContent(
                             onStartNotificationPairing = { triggerQuickPairingWithPermission() },
                             onStopNotificationPairing = { stopQuickPairingNotification() },
                             onOpenDeveloperSettings = { openDeveloperSettingsSafely(context) },
-                            onOpenAboutPhoneSettings = { openAboutPhoneSettingsSafely(context) },
-                            onOpenTweaksTab = { selectedTab = MainTab.TWEAKS },
-                            onOpenAppsTab = { selectedTab = MainTab.APPS }
+                            onOpenAboutPhoneSettings = { openAboutPhoneSettingsSafely(context) }
                         )
                         MainTab.TWEAKS -> TweaksScreen(
                             state = state,
@@ -572,12 +574,14 @@ private fun XachAndGoAppContent(
                             viewModel = viewModel,
                             onOpenAutostartSettings = { component ->
                                 openComponentOrBatterySettingsSafely(context, component)
-                            }
+                            },
+                            onGoConnect = { selectedTab = MainTab.HOME }
                         )
                         MainTab.APPS -> AppsScreen(
                             state = state,
                             strings = strings,
-                            viewModel = viewModel
+                            viewModel = viewModel,
+                            onGoConnect = { selectedTab = MainTab.HOME }
                         )
                         MainTab.SETTINGS -> SettingsRestoreScreen(
                             state = state,

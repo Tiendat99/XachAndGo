@@ -72,12 +72,12 @@ Source root: `app/src/main/java/vn/xachandgo/adb/`
 - **`MainViewModel.kt` & `MainUiState.kt`**: Holds `StateFlow<MainUiState>`, coordinates `DeviceInspector`, `OemDriverRepository`, `AdbShellGateway`, `SnapshotManager`, `OptimizationEngine`, `WirelessAdbDiscovery`, `WirelessPairingController`, and `AppUpdateRepository`, manages 1-tap presets (`RECOMMENDED`, `BATTERY`, `SMOOTH`), live `OperationProgress`, and keeps the last 40 log entries.
 - **`AppStrings.kt`**: Full bilingual Vietnamese (`VI`) and English (`EN`) string catalog (`LocalizedStrings`).
 - **`ui/screens/`**: Modular Compose Material 3 screens across 4 destinations:
-  - `HomeScreen.kt` (**Home** / *Tổng quan*)
-  - `TweaksScreen.kt` (**Tweaks** / *Tinh chỉnh*)
-  - `AppsScreen.kt` (**Apps** / *Ứng dụng*)
-  - `SettingsRestoreScreen.kt` (**Settings** / *Cài đặt*)
-- **`ui/components/` & `ui/theme/`**: Minimalist Material 3 components (`AppComponents.kt`: `MinimalSegmentedControl`, `MinimalScoreRing`, `MinimalSearchBar`, `GroupedSurface`, `GroupedRow`, `AppAvatar`, `BrandStateBadge`), vector icons (`AppIcons.kt`), friendly smartphone-check brand/launcher drawables (`ic_app_brand.xml`, `ic_stat_app.xml`, `ic_launcher_*`), and Light/Dark/System green theme (`AppTheme.kt`).
-- **`MainActivity.kt`**: Single-activity entry point (`XachAndGoApp`) with adaptive navigation (`NavigationBar` on Phone, `NavigationRail` on Tablet), notification permission handling, About Phone / Developer Options / Autostart shortcuts, and APK update/report sharing helpers.
+  - `HomeScreen.kt` (**Home** / *Tổng quan*) — shows only `ConnectionHeroCard` (plus pre-2020 lock banner or post-banking completion banner) while offline; reveals `OptimizationSummaryCard` + `SafeFinishBankingCard` once ADB is connected.
+  - `TweaksScreen.kt` (**Tweaks** / *Tinh chỉnh*) — gated by `AdbRequiredGate` while offline; collapses custom DNS input behind a toggle and binds mutating controls to `canMutate`.
+  - `AppsScreen.kt` (**Apps** / *Ứng dụng*) — gated by `AdbRequiredGate` while offline (avoiding un-scanned bloat lists) and binds app-group/row mutations to `canMutate`.
+  - `SettingsRestoreScreen.kt` (**Settings** / *Cài đặt*) — keeps Language/Theme/Updates/Diagnostics/JSON Export usable offline while locking Rollback and JSON profile import/apply with concise ADB-required hints.
+- **`ui/components/` & `ui/theme/`**: Minimalist Material 3 components (`AppComponents.kt`: `AdbRequiredGate`, `MinimalSegmentedControl`, `MinimalScoreRing`, `MinimalSearchBar`, `GroupedSurface`, `GroupedRow`, `AppAvatar`, `BrandStateBadge`), vector icons (`AppIcons.kt`, including `LockClosed`), friendly smartphone-check brand/launcher drawables (`ic_app_brand.xml`, `ic_stat_app.xml`, `ic_launcher_*`), and Light/Dark/System green theme (`AppTheme.kt`).
+- **`MainActivity.kt`**: Single-activity entry point (`XachAndGoApp`) with adaptive navigation (`NavigationBar` on Phone, `NavigationRail` on Tablet), guarded top-bar quick reconnect, notification permission handling, About Phone / Developer Options / Autostart shortcuts, and APK update/report sharing helpers.
 
 ---
 
@@ -86,7 +86,7 @@ Source root: `app/src/main/java/vn/xachandgo/adb/`
 - **SDK & Tooling** (`build.gradle.kts`, `app/build.gradle.kts`, `gradle.properties`):
   - AGP `8.7.2`, Kotlin `2.0.21`, Gradle `8.9`, JDK `17`
   - `compileSdk = 35`, `minSdk = 29`, `targetSdk = 35`
-  - `applicationId = "vn.xachandgo.adb"` (`versionCode = 10`, `versionName = "2.3.0"`)
+  - `applicationId = "vn.xachandgo.adb"` (`versionCode = 11`, `versionName = "2.4.0"`)
 - **Signing Resolution** (`app/build.gradle.kts`):
   1. `keystore.properties` (gitignored; template at `keystore.properties.example`)
   2. Environment variables (`XACHANDGO_KEYSTORE_*` with `DROIDTUNE_KEYSTORE_*` fallback)
@@ -121,7 +121,7 @@ Unit, Robolectric, and Compose UI tests live under `app/src/test/java/vn/xachand
 | `DeviceAuditScannerTest` | Hardware refresh-rate parsing (`dumpsys display`), ROM capability filtering, and tailored `DeviceAuditReport` synthesis |
 | `AppStringsTest` | Bilingual VI/EN string parity and non-empty localized resource validation |
 | `MainViewModelTest` | State updates across pairing, smart device audit, presets, tweaks, apps/battery-hog management, banking toggle, and rollback |
-| `XachAndGoUiTest` | Compose UI tests (`NavigationBar` vs `NavigationRail`, pre-2020 locks, presets, CN vs Global locale lock) |
+| `XachAndGoUiTest` | Compose UI tests (`NavigationBar` vs `NavigationRail`, offline ADB gating across tabs, pre-2020 locks, presets, CN vs Global locale lock) |
 | `LauncherIconAndResourcesTest` | Adaptive launcher icon, XML backup/extraction rules, and manifest resource integrity |
 
 On-device instrumented smoke checks live in `app/src/androidTest/java/vn/xachandgo/adb/DeviceAndAppSmokeTest.kt`.

@@ -48,6 +48,7 @@ import vn.xachandgo.adb.ui.FeatureStatus
 import vn.xachandgo.adb.ui.MainUiState
 import vn.xachandgo.adb.ui.MainViewModel
 import vn.xachandgo.adb.ui.TweakCategoryFilter
+import vn.xachandgo.adb.ui.components.AdbRequiredGate
 import vn.xachandgo.adb.ui.components.FeatureStatusBadge
 import vn.xachandgo.adb.ui.components.GroupedSurface
 import vn.xachandgo.adb.ui.components.MinimalSearchBar
@@ -63,13 +64,36 @@ fun TweaksScreen(
     state: MainUiState,
     strings: AppStrings,
     viewModel: MainViewModel,
-    onOpenAutostartSettings: (String?) -> Unit
+    onOpenAutostartSettings: (String?) -> Unit,
+    onGoConnect: () -> Unit = {}
 ) {
+    if (!state.isAdbConnected) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("tweaks_screen")
+        ) {
+            AdbRequiredGate(
+                title = strings.adbGateTitle,
+                description = if (!state.device.isYear2020OrNewer) {
+                    strings.adbGatePre2020Desc
+                } else {
+                    strings.adbGateTweaksDesc
+                },
+                buttonLabel = strings.btnGoConnectAdb,
+                onGoConnect = onGoConnect,
+                modifier = Modifier.testTag("tweaks_adb_gate")
+            )
+        }
+        return
+    }
+
     val ext = LocalAppColors.current
     val isVi = strings.language == AppLanguage.VI
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf(TweakCategoryFilter.ALL) }
     var showCustomNotifInput by remember { mutableStateOf(false) }
+    var showCustomDnsInput by remember { mutableStateOf(false) }
     var customDnsInput by remember { mutableStateOf("") }
 
     val canMutate = state.device.isYear2020OrNewer && state.isAdbConnected && !state.isBusy
@@ -298,24 +322,38 @@ fun TweaksScreen(
                                 modifier = Modifier.testTag("btn_dns_reset")
                             )
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        TextButton(
+                            enabled = canMutate,
+                            onClick = { showCustomDnsInput = !showCustomDnsInput },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                            modifier = Modifier.testTag("btn_toggle_custom_dns")
                         ) {
-                            OutlinedTextField(
-                                value = customDnsInput,
-                                onValueChange = { customDnsInput = it },
-                                placeholder = { Text(strings.dnsCustomHint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.weight(1f)
+                            Text(
+                                text = if (showCustomDnsInput) strings.dnsCustomHide else strings.dnsCustomToggle,
+                                style = MaterialTheme.typography.labelMedium
                             )
-                            PillActionButton(
-                                text = strings.btnDnsApplyCustom,
-                                enabled = canMutate && customDnsInput.isNotBlank(),
-                                onClick = { viewModel.applyPrivateDns(customDnsInput.trim()) }
-                            )
+                        }
+                        AnimatedVisibility(visible = showCustomDnsInput) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedTextField(
+                                    value = customDnsInput,
+                                    onValueChange = { customDnsInput = it },
+                                    enabled = canMutate,
+                                    placeholder = { Text(strings.dnsCustomHint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                PillActionButton(
+                                    text = strings.btnDnsApplyCustom,
+                                    enabled = canMutate && customDnsInput.isNotBlank(),
+                                    onClick = { viewModel.applyPrivateDns(customDnsInput.trim()) }
+                                )
+                            }
                         }
                     }
                 }
@@ -755,6 +793,7 @@ private fun NotificationTweakCard(
                 val selected = pkg in state.selectedNotifPackages
                 FilterChip(
                     selected = selected,
+                    enabled = canMutate,
                     onClick = { viewModel.toggleNotifPackage(pkg) },
                     colors = appFilterChipColors(),
                     label = {
@@ -772,6 +811,7 @@ private fun NotificationTweakCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             TextButton(
+                enabled = canMutate,
                 onClick = onToggleCustomInput,
                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
             ) {
@@ -782,6 +822,7 @@ private fun NotificationTweakCard(
             OutlinedTextField(
                 value = state.customNotifInput,
                 onValueChange = { viewModel.setCustomNotifInput(it) },
+                enabled = canMutate,
                 label = { Text(strings.featNotifInputLabel) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),

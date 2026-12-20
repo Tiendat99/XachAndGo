@@ -105,6 +105,14 @@ fun SettingsRestoreScreen(
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (!state.isAdbConnected) {
+                        Text(
+                            text = strings.rollbackNeedAdbHint,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("rollback_need_adb_hint")
+                        )
+                    }
                     if (state.snapshots.size >= 2) {
                         PillActionButton(
                             text = strings.btnRollbackAll(state.snapshots.size),
@@ -244,6 +252,7 @@ fun SettingsRestoreScreen(
                             OutlinedTextField(
                                 value = importedProfileJsonDraft,
                                 onValueChange = onImportedProfileJsonDraftChange,
+                                enabled = canMutate,
                                 label = { Text(strings.btnImportProfileOpen) },
                                 placeholder = { Text(strings.profileImportHint) },
                                 minLines = 2,
@@ -276,15 +285,23 @@ fun SettingsRestoreScreen(
                                     }
                                 }
                             }
+                            if (!state.isAdbConnected) {
+                                Text(
+                                    text = strings.profileApplyNeedAdbHint,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.testTag("profile_apply_need_adb_hint")
+                                )
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 PillActionButton(
                                     text = strings.btnPickProfileFile,
-                                    enabled = !state.isBusy,
+                                    enabled = canMutate,
                                     onClick = onPickProfileFile
                                 )
                                 PillActionButton(
                                     text = strings.btnApplyImportedProfile,
-                                    enabled = !state.isBusy && importedProfileJsonDraft.isNotBlank(),
+                                    enabled = canMutate && importedProfileJsonDraft.isNotBlank(),
                                     highlighted = true,
                                     onClick = { viewModel.importAndApplyProfile(importedProfileJsonDraft) },
                                     modifier = Modifier.testTag("btn_apply_imported_profile")
