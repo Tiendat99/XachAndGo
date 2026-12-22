@@ -21,10 +21,7 @@ import androidx.compose.ui.unit.sp
 @Immutable
 data class AppExtendedColors(
     val isDark: Boolean,
-    val headerContainer: Color,
-    val headerOnContainer: Color,
     val accentGreen: Color,
-    val accentGreenDark: Color,
     val cardBorder: Color,
     val sectionDivider: Color,
     val successContainer: Color,
@@ -41,10 +38,7 @@ data class AppExtendedColors(
 
 private val LightExtendedColors = AppExtendedColors(
     isDark = false,
-    headerContainer = Color(0xFFF7FAF8),
-    headerOnContainer = Color(0xFF131D17),
-    accentGreen = Color(0xFF168A48),
-    accentGreenDark = Color(0xFF106A37),
+    accentGreen = Color(0xFF106A37),
     cardBorder = Color(0xFFE4ECE7),
     sectionDivider = Color(0xFFE7EEEA),
     successContainer = Color(0xFFE7F5EC),
@@ -61,10 +55,7 @@ private val LightExtendedColors = AppExtendedColors(
 
 private val DarkExtendedColors = AppExtendedColors(
     isDark = true,
-    headerContainer = Color(0xFF0D110F),
-    headerOnContainer = Color(0xFFE8F0EB),
     accentGreen = Color(0xFF6DD58C),
-    accentGreenDark = Color(0xFF2EB866),
     cardBorder = Color(0xFF232C26),
     sectionDivider = Color(0xFF232C26),
     successContainer = Color(0xFF163322),
@@ -82,7 +73,7 @@ private val DarkExtendedColors = AppExtendedColors(
 val LocalAppColors = staticCompositionLocalOf { LightExtendedColors }
 
 private val GreenLightScheme = lightColorScheme(
-    primary = Color(0xFF168A48),
+    primary = Color(0xFF106A37),
     onPrimary = Color.White,
     primaryContainer = Color(0xFFE7F5EC),
     onPrimaryContainer = Color(0xFF106A37),

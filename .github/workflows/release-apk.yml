@@ -36,17 +36,17 @@ jobs:
 
       - name: Decode release keystore (required for tag releases)
         env:
-          KEYSTORE_B64: ${{ secrets.DROIDTUNE_KEYSTORE_BASE64 }}
-          KEYSTORE_PASS: ${{ secrets.DROIDTUNE_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.DROIDTUNE_KEY_ALIAS }}
-          KEY_PASS: ${{ secrets.DROIDTUNE_KEY_PASSWORD }}
+          KEYSTORE_B64: ${{ secrets.XACHANDGO_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.XACHANDGO_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.XACHANDGO_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.XACHANDGO_KEY_PASSWORD }}
         run: |
           if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
             printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > release-keystore.jks
             test -s release-keystore.jks
-            echo "DROIDTUNE_KEYSTORE_PATH=$GITHUB_WORKSPACE/release-keystore.jks" >> "$GITHUB_ENV"
+            echo "XACHANDGO_KEYSTORE_PATH=$GITHUB_WORKSPACE/release-keystore.jks" >> "$GITHUB_ENV"
           elif [[ "${{ github.ref }}" == refs/tags/v* ]]; then
-            echo "::error::Missing required release signing secrets (DROIDTUNE_KEYSTORE_BASE64, DROIDTUNE_KEYSTORE_PASSWORD, DROIDTUNE_KEY_ALIAS, DROIDTUNE_KEY_PASSWORD). Refusing to publish a v* release with an ephemeral debug keystore because it breaks in-app updates."
+            echo "::error::Missing required release signing secrets (XACHANDGO_KEYSTORE_BASE64, XACHANDGO_KEYSTORE_PASSWORD, XACHANDGO_KEY_ALIAS, XACHANDGO_KEY_PASSWORD). Refusing to publish a v* release with an ephemeral debug keystore because it breaks in-app updates."
             exit 1
           else
             echo "::warning::Signing secrets not configured; workflow_dispatch dry-run will use debug signing."
@@ -54,9 +54,9 @@ jobs:
 
       - name: Test & Build Release APK
         env:
-          DROIDTUNE_KEYSTORE_PASSWORD: ${{ secrets.DROIDTUNE_KEYSTORE_PASSWORD }}
-          DROIDTUNE_KEY_ALIAS: ${{ secrets.DROIDTUNE_KEY_ALIAS }}
-          DROIDTUNE_KEY_PASSWORD: ${{ secrets.DROIDTUNE_KEY_PASSWORD }}
+          XACHANDGO_KEYSTORE_PASSWORD: ${{ secrets.XACHANDGO_KEYSTORE_PASSWORD }}
+          XACHANDGO_KEY_ALIAS: ${{ secrets.XACHANDGO_KEY_ALIAS }}
+          XACHANDGO_KEY_PASSWORD: ${{ secrets.XACHANDGO_KEY_PASSWORD }}
           XACHANDGO_DRIVER_BASE_URL: ${{ vars.DRIVER_BASE_URL || format('https://raw.githubusercontent.com/{0}/main/drivers/', github.repository) }}
         run: |
           chmod +x gradlew
@@ -85,7 +85,7 @@ jobs:
             echo "- **APK SHA-256**: \`${APK_SHA256}\`"
             echo "- **Signing Certificate SHA-256**: \`${CERT_SHA256}\`"
             echo ""
-            echo "> **Upgrading from v1.x (\`vn.droidtune.adb\`)?** Starting with **v2.0.0**, Xach & Go uses the dedicated package ID \`vn.xachandgo.adb\` with the new green Material 3 UI and Android-hand icon. Restore any tweaks you want to revert on v1.x, install \`XachAndGo.apk\` (v2.0.0), and uninstall the legacy \`vn.droidtune.adb\` app once. All \`v2.0.0+\` releases share both \`vn.xachandgo.adb\` and this permanent signing key for seamless in-app updates."
+            echo "> **Standalone Wireless ADB Optimizer** — Android 10+ (\`first_api_level >= 29\`), minimalist smartphone-check Material 3 UI, fail-closed safety gate, and permanent signing key for seamless \`v2.0.0+\` in-app updates."
           } > release-notes-header.md
 
       - name: Scrub temporary release keystore

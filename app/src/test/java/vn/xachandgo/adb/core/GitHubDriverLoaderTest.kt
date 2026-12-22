@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -14,6 +15,7 @@ import org.robolectric.annotation.Config
 import vn.xachandgo.adb.testutil.TestFixtures
 import java.io.File
 import java.security.MessageDigest
+import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -66,14 +68,14 @@ class GitHubDriverLoaderTest {
         """.trimIndent()
 
         val requested = mutableListOf<String>()
-        val loader = GitHubDriverLoader(context) { url ->
+        val loader = GitHubDriverLoader(context, httpFetcher = { url ->
             requested += url
             when {
                 url.endsWith("manifest.json") -> manifest
                 url.endsWith("oppo_cn.json") -> oppoDriver
                 else -> null
             }
-        }
+        })
 
         val onePlus = TestFixtures.device(manufacturer = "OnePlus", brand = "OnePlus", romRegion = RomRegion.CN)
         val result = loader.loadForDevice(onePlus, "https://example.test/drivers/")
@@ -102,9 +104,9 @@ class GitHubDriverLoaderTest {
             }
         """.trimIndent()
 
-        val loader = GitHubDriverLoader(context) { url ->
+        val loader = GitHubDriverLoader(context, httpFetcher = { url ->
             if (url.endsWith("manifest.json")) manifest else driver
-        }
+        })
 
         val result = loader.loadForDevice(TestFixtures.device(), "https://example.test/drivers/")
         assertTrue(result is DriverLoadResult.Error)
@@ -124,13 +126,13 @@ class GitHubDriverLoaderTest {
             }
         """.trimIndent()
 
-        val onlineLoader = GitHubDriverLoader(context) { url ->
+        val onlineLoader = GitHubDriverLoader(context, httpFetcher = { url ->
             if (url.endsWith("manifest.json")) manifest else oppoDriver
-        }
+        })
         val onePlus = TestFixtures.device(manufacturer = "OnePlus", brand = "OnePlus", romRegion = RomRegion.CN)
         assertTrue(onlineLoader.loadForDevice(onePlus, "https://example.test/drivers/") is DriverLoadResult.Success)
 
-        val offlineLoader = GitHubDriverLoader(context) { null }
+        val offlineLoader = GitHubDriverLoader(context, httpFetcher = { null })
         val cachedResult = offlineLoader.loadForDevice(onePlus, "https://example.test/drivers/")
         assertTrue(cachedResult is DriverLoadResult.Success)
         val cachedDriver = (cachedResult as DriverLoadResult.Success).driver
@@ -151,9 +153,9 @@ class GitHubDriverLoaderTest {
             }
         """.trimIndent()
 
-        val loader = GitHubDriverLoader(context) { url ->
+        val loader = GitHubDriverLoader(context, httpFetcher = { url ->
             if (url.endsWith("manifest.json")) manifest else null
-        }
+        })
         val res = loader.loadForDevice(TestFixtures.device(), "https://example.test/drivers/")
         assertTrue(res is DriverLoadResult.Error)
         assertTrue((res as DriverLoadResult.Error).message.contains("SHA-256"))
@@ -161,7 +163,7 @@ class GitHubDriverLoaderTest {
 
     @Test
     fun `returns clear error on unconfigured placeholder URL without cache`() = runBlocking {
-        val loader = GitHubDriverLoader(context) { error("Must not hit network") }
+        val loader = GitHubDriverLoader(context, httpFetcher = { error("Must not hit network") })
         val res = loader.loadForDevice(
             TestFixtures.device(),
             "https://raw.githubusercontent.com/YOUR_GITHUB_USER/YOUR_REPO/main/drivers/"
@@ -205,9 +207,9 @@ class GitHubDriverLoaderTest {
               ]
             }
         """.trimIndent()
-        val loader = GitHubDriverLoader(context) { url ->
+        val loader = GitHubDriverLoader(context, httpFetcher = { url ->
             if (url.endsWith("manifest.json")) manifest else driverJson
-        }
+        })
         val res = loader.loadForDevice(
             TestFixtures.device(manufacturer = "samsung", romRegion = RomRegion.GLOBAL),
             "https://example.test/drivers/"
@@ -230,14 +232,98 @@ class GitHubDriverLoaderTest {
               ]
             }
         """.trimIndent()
-        val loader = GitHubDriverLoader(context) { url ->
+        val loader = GitHubDriverLoader(context, httpFetcher = { url ->
             if (url.endsWith("manifest.json")) manifest else "{bad_json"
-        }
+        })
         val unknownRegionDevice = TestFixtures.device(manufacturer = "Xiaomi", romRegion = RomRegion.UNKNOWN)
         val matched = loader.matchManifestEntry(manifest, unknownRegionDevice)
         assertEquals("xiaomi_global", matched?.getString("id"))
 
         val errRes = loader.loadForDevice(unknownRegionDevice, "https://example.test/drivers/")
         assertTrue(errRes is DriverLoadResult.Error)
+    }
+
+    @Test
+    fun `rejects path traversal filenames, non-HTTPS URLs, untrusted hosts, and missing sha256 fail-closed`() = runBlocking {
+        val traversalManifest = """
+            {
+              "schemaVersion": 1,
+              "drivers": [
+                {"id": "xiaomi_cn", "region": "CN", "file": "../evil.json", "manufacturers": ["xiaomi"], "sha256": "${sha256("{}")}"}
+              ]
+            }
+        """.trimIndent()
+        val loader = GitHubDriverLoader(context, httpFetcher = { url ->
+            if (url.endsWith("manifest.json")) traversalManifest else sampleDriverJson("xiaomi_cn", "Xiaomi CN")
+        })
+        val traversalRes = loader.loadForDevice(TestFixtures.device(), "https://example.test/drivers/")
+        assertTrue(traversalRes is DriverLoadResult.Error)
+        assertFalse(File(cacheDir, "manifest.json").exists())
+        assertNull(GitHubDriverLoader.resolveCacheFile(cacheDir, "../evil.json"))
+        assertNull(GitHubDriverLoader.resolveCacheFile(cacheDir, "sub/xiaomi_cn.json"))
+        assertNull(GitHubDriverLoader.resolveCacheFile(cacheDir, "foo..bar.json"))
+
+        val httpRes = loader.loadForDevice(TestFixtures.device(), "http://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/")
+        assertTrue(httpRes is DriverLoadResult.Error)
+
+        val strictHostLoader = GitHubDriverLoader(
+            context = context,
+            httpFetcher = { error("Untrusted host must not be fetched") },
+            enforceHostAllowlist = true
+        )
+        val untrustedHostRes = strictHostLoader.loadForDevice(TestFixtures.device(), "https://evil.example/drivers/")
+        assertTrue(untrustedHostRes is DriverLoadResult.Error)
+        assertTrue(GitHubDriverLoader.isAllowedDriverUrl("https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/manifest.json"))
+        assertFalse(GitHubDriverLoader.isAllowedDriverUrl("https://evil.example/drivers/manifest.json"))
+        assertFalse(GitHubDriverLoader.isAllowedDriverUrl("http://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/manifest.json"))
+
+        val missingShaManifest = """
+            {
+              "schemaVersion": 1,
+              "drivers": [
+                {"id": "xiaomi_cn", "region": "CN", "file": "xiaomi_cn.json", "manufacturers": ["xiaomi"], "sha256": ""}
+              ]
+            }
+        """.trimIndent()
+        val missingShaLoader = GitHubDriverLoader(context, httpFetcher = { url ->
+            if (url.endsWith("manifest.json")) missingShaManifest else sampleDriverJson("xiaomi_cn", "Xiaomi CN")
+        })
+        val missingShaRes = missingShaLoader.loadForDevice(TestFixtures.device(), "https://example.test/drivers/")
+        assertTrue(missingShaRes is DriverLoadResult.Error)
+        assertTrue((missingShaRes as DriverLoadResult.Error).message.contains("SHA-256"))
+        assertFalse(File(cacheDir, "manifest.json").exists())
+    }
+
+    @Test
+    fun `falls back to cached driver on malformed remote manifest and preserves Turkish locale matching`() = runBlocking {
+        val driverJson = sampleDriverJson("xiaomi_cn", "Xiaomi CN")
+        val sha = sha256(driverJson)
+        val validManifest = """
+            {
+              "schemaVersion": 1,
+              "drivers": [
+                {"id": "xiaomi_cn", "region": "CN", "file": "xiaomi_cn.json", "manufacturers": ["xiaomi"], "sha256": "$sha"}
+              ]
+            }
+        """.trimIndent()
+        File(cacheDir, "xiaomi_cn.json").writeText(driverJson)
+        File(cacheDir, "manifest.json").writeText(validManifest)
+
+        val brokenRemoteLoader = GitHubDriverLoader(context, httpFetcher = { "{not valid manifest json" })
+        val fallbackRes = brokenRemoteLoader.loadForDevice(TestFixtures.device(), "https://example.test/drivers/")
+        assertTrue(fallbackRes is DriverLoadResult.Success)
+        assertTrue((fallbackRes as DriverLoadResult.Success).driver.fromCache)
+
+        val prevLocale = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale("tr", "TR"))
+            val matched = brokenRemoteLoader.matchManifestEntry(
+                validManifest,
+                TestFixtures.device(manufacturer = "XIAOMI", brand = "REDMI", romRegion = RomRegion.CN)
+            )
+            assertEquals("xiaomi_cn", matched?.optString("id"))
+        } finally {
+            Locale.setDefault(prevLocale)
+        }
     }
 }

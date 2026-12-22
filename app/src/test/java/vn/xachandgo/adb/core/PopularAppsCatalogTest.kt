@@ -1,8 +1,10 @@
 package vn.xachandgo.adb.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 class PopularAppsCatalogTest {
 
@@ -24,5 +26,39 @@ class PopularAppsCatalogTest {
         val fallback = PopularAppsCatalog.messagingAppsOnDevice(emptySet())
         assertTrue(fallback.any { it.pkg == "com.zing.zalo" })
         assertTrue(fallback.any { it.pkg == "com.facebook.orca" })
+    }
+
+    @Test
+    fun `autoDetectNotificationPackages avoids overly broad token false positives and uses Locale ROOT`() {
+        val installed = setOf(
+            "com.camera.zoom",
+            "com.wifi.signalmeter",
+            "com.baking.cake",
+            "com.sports.teams",
+            "com.mservice.momotransfer",
+            "us.zoom.videomeetings",
+            "com.microsoft.teams",
+            "xyz.be.cake"
+        )
+        val detected = PopularAppsCatalog.autoDetectNotificationPackages(
+            installedPackages = installed,
+            thirdPartyPackages = installed
+        )
+        assertFalse("com.camera.zoom" in detected)
+        assertFalse("com.wifi.signalmeter" in detected)
+        assertFalse("com.baking.cake" in detected)
+        assertFalse("com.sports.teams" in detected)
+        assertTrue("com.mservice.momotransfer" in detected)
+        assertTrue("us.zoom.videomeetings" in detected)
+        assertTrue("com.microsoft.teams" in detected)
+        assertTrue("xyz.be.cake" in detected)
+
+        val prevLocale = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale("tr", "TR"))
+            assertEquals("Instagram", PopularAppsCatalog.displayNameFor("com.example.instagram"))
+        } finally {
+            Locale.setDefault(prevLocale)
+        }
     }
 }

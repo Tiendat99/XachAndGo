@@ -2,9 +2,15 @@ package vn.xachandgo.adb.ui
 
 import android.app.Application
 import android.os.Looper
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -297,7 +303,7 @@ class XachAndGoUiTest {
         }
         composeRule.waitForIdle()
 
-        vm.applyAllRecommended(emptyList())
+        vm.applyPreset(vm.uiState.value.selectedPreset, emptyList())
         awaitCondition { vm.uiState.value.activeError != null }
 
         // Error banner is visible AND compact, while Hero Card + Apply All button stay completely usable on tiny screen!
@@ -375,7 +381,28 @@ class XachAndGoUiTest {
 
     @Test
     fun `Tweaks screen filters categories, searches, and applies refresh rate, blur, and cache trim`() {
-        val vm = createVm(isConnected = true, supportsLocaleForce = true, sdkInt = 34)
+        val settingsMap = mutableMapOf<String, String>()
+        val adb = object : FakeAdbShellGateway(isSessionConnected = true) {
+            override suspend fun exec(command: String): ShellResult {
+                Regex("^settings put (global|secure|system) (\\S+) (.*)$").find(command)?.let { m ->
+                    settingsMap["${m.groupValues[1]}/${m.groupValues[2]}"] = m.groupValues[3]
+                    return ShellResult(0, "")
+                }
+                Regex("^settings get (global|secure|system) (\\S+)$").find(command)?.let { m ->
+                    return ShellResult(0, settingsMap["${m.groupValues[1]}/${m.groupValues[2]}"].orEmpty())
+                }
+                return super.exec(command)
+            }
+
+            override suspend fun execBatch(commands: List<String>): ShellResult {
+                commands.forEach { cmd ->
+                    val r = exec(cmd)
+                    if (!r.isSuccess) return r
+                }
+                return ShellResult(0, "")
+            }
+        }
+        val vm = createVm(isConnected = true, supportsLocaleForce = true, sdkInt = 34, adbGateway = adb)
         composeRule.setContent {
             XachAndGoTheme { XachAndGoApp(viewModel = vm) }
         }
@@ -497,12 +524,11 @@ class XachAndGoUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("pair_port_input").performScrollTo().performTextInput("0")
         composeRule.onNodeWithTag("pair_code_input").performScrollTo().performTextInput("12")
-        composeRule.onNodeWithTag("btn_pair_adb").performScrollTo().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("error_banner").assertIsDisplayed()
-        composeRule.onNodeWithTag("btn_error_dismiss").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("error_banner").assertDoesNotExist()
+        composeRule.onNodeWithTag("btn_pair_adb").performScrollTo().assertIsNotEnabled()
+
+        composeRule.onNodeWithTag("pair_port_input").performScrollTo().performTextReplacement("37123")
+        composeRule.onNodeWithTag("pair_code_input").performScrollTo().performTextReplacement("123456")
+        composeRule.onNodeWithTag("btn_pair_adb").performScrollTo().assertIsEnabled()
     }
 
     @Test
@@ -685,7 +711,7 @@ class XachAndGoUiTest {
 
         composeRule.onNodeWithTag("nav_tab_SETTINGS").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("btn_rollback_animation_scale"))
+        composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("btn_rollback_setting_global_animation_scale"))
         composeRule.onNodeWithText("Giá trị trước đó: 1.0x").assertIsDisplayed()
 
         // 3-way Theme chips work cleanly
@@ -766,7 +792,11 @@ class XachAndGoUiTest {
                 cmd == "pm list packages -e" -> ShellResult(0, "package:com.zing.zalo")
                 cmd == "pm list packages -d" -> ShellResult(0, disabled.joinToString("\n") { "package:$it" })
                 cmd == "pm list packages -3" -> ShellResult(0, "package:com.zing.zalo")
-                cmd.startsWith("pm enable ") -> { disabled -= cmd.removePrefix("pm enable ").trim(); ShellResult(0, "Success") }
+                cmd.startsWith("pm enable ") -> {
+                    val pkg = cmd.removePrefix("pm enable ").replace("--user 0", "").trim()
+                    disabled -= pkg
+                    ShellResult(0, "Success")
+                }
                 else -> ShellResult(0, "")
             }
         }
@@ -777,7 +807,7 @@ class XachAndGoUiTest {
             XachAndGoTheme { XachAndGoApp(viewModel = vm) }
         }
         composeRule.waitForIdle()
-        awaitCondition { "com.miui.analytics" in vm.uiState.value.disabledPackages }
+        awaitCondition { !vm.uiState.value.isBusy && "com.miui.analytics" in vm.uiState.value.disabledPackages }
 
         // Apps tab -> Disabled/Frozen shows quick restore button & restores cleanly
         composeRule.onNodeWithTag("nav_tab_APPS").performClick()
@@ -864,7 +894,7 @@ class XachAndGoUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("home_screen").assertIsDisplayed()
 
-        // Settings tab stays usable for Language/Theme/Update, but locks Profile import & apply
+        // Settings tab stays usable offline including JSON profile paste/preview, while device apply stays locked
         composeRule.onNodeWithTag("nav_tab_SETTINGS").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("btn_toggle_profile_backup"))
@@ -872,7 +902,7 @@ class XachAndGoUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("profile_apply_need_adb_hint"))
         composeRule.onNodeWithTag("profile_apply_need_adb_hint").assertIsDisplayed()
-        composeRule.onNodeWithTag("profile_import_input").assertIsNotEnabled()
+        composeRule.onNodeWithTag("profile_import_input").assertIsEnabled()
         composeRule.onNodeWithTag("btn_apply_imported_profile").assertIsNotEnabled()
 
         // Language toggle still works offline
@@ -880,5 +910,160 @@ class XachAndGoUiTest {
         composeRule.onNodeWithTag("btn_lang_toggle").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("adb_status_pill").assertTextEquals("Offline")
+    }
+
+    @Test
+    fun `Tweaks 0_5x animation scale does not highlight 0x and refresh rate requires APPLIED`() {
+        val adb = FakeAdbShellGateway(isSessionConnected = true)
+        adb.handler = { cmd ->
+            when {
+                cmd == "settings get global window_animation_scale" -> ShellResult(0, "0.5")
+                cmd == "settings get global transition_animation_scale" -> ShellResult(0, "0.5")
+                cmd == "settings get global animator_duration_scale" -> ShellResult(0, "0.5")
+                cmd == "settings get system min_refresh_rate" -> ShellResult(0, "60.0")
+                cmd == "settings get system peak_refresh_rate" -> ShellResult(0, "60.0")
+                else -> ShellResult(0, "")
+            }
+        }
+        val vm = createVm(isConnected = true, supportsLocaleForce = false, adbGateway = adb)
+        vm.refreshDeviceStatus()
+        awaitCondition {
+            vm.uiState.value.featureStatuses[FeatureId.ANIMATION_SCALE]?.phase == ApplyPhase.APPLIED &&
+                vm.uiState.value.featureStatuses[FeatureId.REFRESH_RATE]?.detail == "60Hz"
+        }
+
+        composeRule.setContent {
+            XachAndGoTheme { XachAndGoApp(viewModel = vm) }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("nav_tab_TWEAKS").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tweak_cat_DISPLAY_SMOOTH").performClick()
+        composeRule.waitForIdle()
+
+        // 0.5x is selected, 0x MUST NOT be selected
+        composeRule.onNodeWithTag("tweaks_list").performScrollToNode(hasTestTag("btn_anim_0_5"))
+        composeRule.onNodeWithTag("btn_anim_0_5").assertIsSelected()
+        composeRule.onNodeWithTag("btn_anim_0").assertIsNotSelected()
+
+        // 60Hz is NOT_APPLIED -> MUST NOT be highlighted even though detail is "60Hz"
+        composeRule.onNodeWithTag("tweaks_list").performScrollToNode(hasTestTag("btn_hz_60"))
+        composeRule.onNodeWithTag("btn_hz_60").assertIsNotSelected()
+    }
+
+    @Test
+    fun `offline JSON import allows preview and blocks invalid JSON while Apply remains disabled`() {
+        val vm = createVm(isConnected = false, supportsLocaleForce = true)
+        composeRule.setContent {
+            XachAndGoTheme { XachAndGoApp(viewModel = vm) }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("nav_tab_SETTINGS").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("btn_toggle_profile_backup"))
+        composeRule.onNodeWithTag("btn_toggle_profile_backup").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("profile_import_input"))
+        composeRule.onNodeWithTag("profile_import_input").assertIsEnabled().performTextReplacement("not-valid-json")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("profile_import_error"))
+        composeRule.onNodeWithTag("profile_import_error").assertIsDisplayed()
+        composeRule.onNodeWithTag("btn_apply_imported_profile").assertIsNotEnabled()
+
+        val validJson = """{"schemaVersion":1,"profileName":"Offline Draft","selectedPreset":"BATTERY"}"""
+        composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("profile_import_input"))
+        composeRule.onNodeWithTag("profile_import_input").performTextReplacement(validJson)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("profile_import_preview"))
+        composeRule.onNodeWithTag("profile_import_preview").assertIsDisplayed()
+        composeRule.onNodeWithTag("btn_apply_imported_profile").assertIsNotEnabled()
+    }
+
+    @Test
+    fun `Settings log terminal supports vertical scrolling and disables copy-share when empty`() {
+        val vm = createVm(isConnected = false, supportsLocaleForce = true, autoLoadDriver = false)
+        composeRule.setContent {
+            XachAndGoTheme { XachAndGoApp(viewModel = vm) }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("nav_tab_SETTINGS").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("btn_toggle_advanced_diag"))
+        composeRule.onNodeWithTag("btn_toggle_advanced_diag").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("logs_terminal_scroll"))
+        composeRule.onNodeWithTag("logs_terminal_scroll").assert(
+            SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy)
+        )
+        assertTrue(vm.uiState.value.logs.isEmpty())
+        composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("btn_copy_logs"))
+        composeRule.onNodeWithTag("btn_copy_logs").assertIsNotEnabled()
+        composeRule.onNodeWithTag("btn_share_logs").assertIsNotEnabled()
+    }
+
+    @Test
+    fun `Apps restrict all battery hogs shows confirmation preview dialog before applying`() {
+        val adb = FakeAdbShellGateway(isSessionConnected = true)
+        adb.handler = { cmd ->
+            when {
+                cmd == "pm list packages" -> ShellResult(0, "package:com.shopee.vn\npackage:com.ss.android.ugc.trill")
+                cmd == "pm list packages -e" -> ShellResult(0, "package:com.shopee.vn\npackage:com.ss.android.ugc.trill")
+                cmd == "pm list packages -d" -> ShellResult(0, "")
+                cmd == "pm list packages -3" -> ShellResult(0, "package:com.shopee.vn\npackage:com.ss.android.ugc.trill")
+                cmd.contains("__PKG__:") -> ShellResult(
+                    0,
+                    "__PKG__:com.shopee.vn=10|allow\n__PKG__:com.ss.android.ugc.trill=10|allow"
+                )
+                else -> ShellResult(0, "")
+            }
+        }
+        val vm = createVm(isConnected = true, supportsLocaleForce = false, adbGateway = adb)
+        vm.refreshDeviceStatus()
+        awaitCondition { "com.shopee.vn" in vm.uiState.value.unrestrictedHogPackages }
+
+        composeRule.setContent {
+            XachAndGoTheme { XachAndGoApp(viewModel = vm) }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("nav_tab_APPS").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("apps_list").performScrollToNode(hasTestTag("btn_restrict_all_hogs"))
+        composeRule.onNodeWithTag("btn_restrict_all_hogs").performClick()
+        composeRule.waitForIdle()
+
+        // Dialog must appear first, before mutating restrictedPackages
+        composeRule.onNodeWithTag("confirm_restrict_hogs_dialog").assertIsDisplayed()
+        assertTrue(vm.uiState.value.restrictedPackages.isEmpty())
+
+        composeRule.onNodeWithTag("btn_confirm_restrict_hogs").performClick()
+        awaitCondition { "com.shopee.vn" in vm.uiState.value.restrictedPackages }
+    }
+
+    @Test
+    fun `Home manual pairPortInput is preserved when mDNS discoveredPairingPort updates after user edit`() {
+        val vm = createVm(isConnected = false)
+        composeRule.setContent {
+            XachAndGoTheme { XachAndGoApp(viewModel = vm) }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("btn_toggle_manual_pair").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pair_port_input").performScrollTo().performTextReplacement("41234")
+        composeRule.waitForIdle()
+
+        // Simulate mDNS publishing a new discovered pairing port while user has already edited
+        WirelessPairingBridge.updateDiscoveredEndpoints(pairingPort = 39999, connectPort = null)
+        composeRule.waitForIdle()
+        shadowOf(Looper.getMainLooper()).idle()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("pair_port_input").assertTextContains("41234")
     }
 }

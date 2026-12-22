@@ -93,8 +93,8 @@ class MainViewModelTest {
                     disabled += cmd.removePrefix("pm disable-user --user 0 ").trim()
                     ShellResult(0, "Package disabled")
                 }
-                cmd.startsWith("pm enable ") -> {
-                    disabled -= cmd.removePrefix("pm enable ").trim()
+                cmd.startsWith("pm enable --user 0 ") -> {
+                    disabled -= cmd.removePrefix("pm enable --user 0 ").trim()
                     ShellResult(0, "Package enabled")
                 }
                 else -> ShellResult(0, "")
@@ -130,12 +130,12 @@ class MainViewModelTest {
         vm.pairWirelessAdb("37123", "123456")
         awaitCondition { vm.uiState.value.isAdbConnected }
         assertNull(vm.uiState.value.activeError)
-        assertEquals(setOf("com.miui.analytics", "com.xiaomi.joyose"), vm.uiState.value.enabledPackages)
+        assertEquals(setOf("com.miui.analytics", "com.xiaomi.joyose"), vm.uiState.value.installedPackages)
+        assertTrue(vm.uiState.value.disabledPackages.isEmpty())
 
         val recommended = driver.bloatware.first { it.pkg == "com.miui.analytics" }
         vm.debloatItem(recommended)
         awaitCondition { "com.miui.analytics" in vm.uiState.value.disabledPackages }
-        assertFalse("com.miui.analytics" in vm.uiState.value.enabledPackages)
 
         val joyose = driver.bloatware.first { it.pkg == "com.xiaomi.joyose" }
         vm.freezeItem(joyose)
@@ -144,7 +144,6 @@ class MainViewModelTest {
         val disableSnap = vm.uiState.value.snapshots.first { it.target == "com.miui.analytics" }
         vm.rollback(disableSnap)
         awaitCondition { "com.miui.analytics" !in vm.uiState.value.disabledPackages }
-        assertTrue("com.miui.analytics" in vm.uiState.value.enabledPackages)
     }
 
     @Test
@@ -189,7 +188,8 @@ class MainViewModelTest {
         vm.applyPrivateDns("dns.adguard-dns.com")
         awaitCondition { vm.uiState.value.featureStatuses[FeatureId.PRIVATE_DNS]?.phase == ApplyPhase.FAILED }
         assertNotNull(vm.uiState.value.activeError)
-        assertTrue(vm.uiState.value.activeError!!.message.contains("SecurityException"))
+        assertFalse(vm.uiState.value.activeError!!.message.contains("SecurityException"))
+        assertTrue(vm.uiState.value.activeError!!.technicalDetails.contains("SecurityException"))
 
         vm.clearError()
         vm.clearSuccessBanner()
@@ -412,7 +412,7 @@ class MainViewModelTest {
 
         // Partial failure on locale keeps the other 3 features APPLIED (75%) and shows activeError
         failLocale = true
-        vm.applyAllRecommended(listOf("com.zing.zalo"))
+        vm.applyPreset(vm.uiState.value.selectedPreset, listOf("com.zing.zalo"))
         awaitCondition { !vm.uiState.value.isBusy && vm.uiState.value.operationProgress == null && vm.uiState.value.appliedPercent == 75 }
         assertEquals(ApplyPhase.APPLIED, vm.uiState.value.featureStatuses[FeatureId.NOTIFICATIONS]?.phase)
         assertEquals(ApplyPhase.APPLIED, vm.uiState.value.featureStatuses[FeatureId.PRIVATE_DNS]?.phase)
@@ -422,7 +422,7 @@ class MainViewModelTest {
 
         // Retry 1-tap when locale succeeds -> reaches 100%
         failLocale = false
-        vm.applyAllRecommended(listOf("com.zing.zalo"))
+        vm.applyPreset(vm.uiState.value.selectedPreset, listOf("com.zing.zalo"))
         awaitCondition { !vm.uiState.value.isBusy && vm.uiState.value.appliedPercent == 100 }
         assertEquals(100, vm.uiState.value.appliedPercent)
         assertNull(vm.uiState.value.activeError)
@@ -460,7 +460,8 @@ class MainViewModelTest {
 
         vm.debloatAllRecommended()
         awaitCondition { !vm.uiState.value.isBusy && "com.miui.analytics" in vm.uiState.value.disabledPackages }
-        assertEquals(100, vm.uiState.value.debloatRecommendedPercent)
+        assertEquals(vm.uiState.value.recommendedDebloatTotalCount, vm.uiState.value.recommendedDebloatAppliedCount)
+        assertTrue(vm.uiState.value.recommendedDebloatTotalCount > 0)
         assertFalse("com.xiaomi.joyose" in vm.uiState.value.disabledPackages) // Advanced tier remains protected
         assertTrue(vm.uiState.value.snapshots.any { it.target == "com.miui.analytics" })
     }
@@ -539,7 +540,7 @@ class MainViewModelTest {
         assertEquals(0, vm.uiState.value.appliedPercent)
 
         // 1-Tap applies DNS + Anim + BLE tweak + Samsung Tips debloat -> 100%
-        vm.applyAllRecommended(emptyList())
+        vm.applyPreset(vm.uiState.value.selectedPreset, emptyList())
         awaitCondition { !vm.uiState.value.isBusy && vm.uiState.value.appliedPercent == 100 }
         assertEquals(100, vm.uiState.value.appliedPercent)
         assertEquals(ApplyPhase.APPLIED, vm.uiState.value.tweakStatuses["ble_scan_off"]?.phase)
@@ -565,7 +566,7 @@ class MainViewModelTest {
                 cmd == "pm list packages -d" -> ShellResult(0, disabled.joinToString("\n") { "package:$it" })
                 cmd == "pm list packages -3" -> ShellResult(0, "package:com.shopee.vn")
                 cmd.startsWith("pm disable-user --user 0 ") -> { disabled += cmd.removePrefix("pm disable-user --user 0 ").trim(); ShellResult(0, "Success") }
-                cmd.startsWith("pm enable ") -> { disabled -= cmd.removePrefix("pm enable ").trim(); ShellResult(0, "Success") }
+                cmd.startsWith("pm enable --user 0 ") -> { disabled -= cmd.removePrefix("pm enable --user 0 ").trim(); ShellResult(0, "Success") }
                 cmd.contains("private_dns_specifier dns.adguard-dns.com") -> { dnsMode = "hostname"; dnsHost = "dns.adguard-dns.com"; ShellResult(0, "") }
                 cmd.contains("private_dns_mode opportunistic") -> { dnsMode = "opportunistic"; dnsHost = ""; ShellResult(0, "") }
                 cmd == "settings get global private_dns_mode" -> ShellResult(0, dnsMode)
@@ -646,7 +647,7 @@ class MainViewModelTest {
         )
         awaitCondition { vm.uiState.value.driver != null }
 
-        vm.applyAllRecommended(listOf("com.zing.zalo"))
+        vm.applyPreset(vm.uiState.value.selectedPreset, listOf("com.zing.zalo"))
         awaitCondition { !vm.uiState.value.isBusy && vm.uiState.value.activeError != null }
 
         val err = vm.uiState.value.activeError!!
@@ -680,7 +681,7 @@ class MainViewModelTest {
                     ShellResult(1, "", "Failure [DELETE_FAILED_INTERNAL_ERROR]")
                 cmd == "pm suspend --user 0 com.bbk.iqoo.logsystem" ->
                     ShellResult(0, "\nException occurred while executing 'suspend':\njava.lang.SecurityException: Cannot suspend protected daemon no root permission")
-                cmd == "cmd package install-existing com.vivo.browser" -> {
+                cmd == "cmd package install-existing --user 0 com.vivo.browser" -> {
                     uninstalled -= "com.vivo.browser"
                     ShellResult(0, "Package com.vivo.browser installed")
                 }
@@ -712,7 +713,8 @@ class MainViewModelTest {
         awaitCondition { !vm.uiState.value.isBusy && vm.uiState.value.activeError != null }
 
         assertTrue("com.vivo.browser" in vm.uiState.value.uninstalledUser0Packages)
-        assertEquals(50, vm.uiState.value.debloatRecommendedPercent)
+        assertEquals(1, vm.uiState.value.recommendedDebloatAppliedCount)
+        assertEquals(2, vm.uiState.value.recommendedDebloatTotalCount)
         val errMsg = vm.uiState.value.activeError!!.message
         assertFalse("Error message must not end with colon only: $errMsg", errMsg.trim().endsWith(":"))
         assertTrue("Error message must include SecurityException or vivo hint: $errMsg", errMsg.contains("SecurityException") || errMsg.contains("vivo/OriginOS"))
@@ -850,7 +852,7 @@ class MainViewModelTest {
                 cmd == "pm list packages -d" -> ShellResult(0, disabled.joinToString("\n") { "package:$it" })
                 cmd == "pm list packages -3" -> ShellResult(0, "package:com.shopee.vn\npackage:com.zing.zalo")
                 cmd.startsWith("pm disable-user --user 0 ") -> { disabled += cmd.removePrefix("pm disable-user --user 0 ").trim(); ShellResult(0, "Success") }
-                cmd.startsWith("pm enable ") -> { disabled -= cmd.removePrefix("pm enable ").trim(); ShellResult(0, "Success") }
+                cmd.startsWith("pm enable --user 0 ") -> { disabled -= cmd.removePrefix("pm enable --user 0 ").trim(); ShellResult(0, "Success") }
                 cmd.startsWith("pm suspend --user 0 ") -> { suspended += cmd.removePrefix("pm suspend --user 0 ").trim(); ShellResult(0, "Success") }
                 cmd.startsWith("pm unsuspend --user 0 ") -> { suspended -= cmd.removePrefix("pm unsuspend --user 0 ").trim(); ShellResult(0, "Success") }
                 cmd.startsWith("dumpsys deviceidle whitelist +") -> {
@@ -997,7 +999,7 @@ class MainViewModelTest {
         assertEquals(ApplyPhase.NOT_APPLIED, vm.uiState.value.featureStatuses[FeatureId.NOTIFICATIONS]?.phase)
 
         // 1-tap Optimize automatically picks up missing detected messaging app & re-whitelists it
-        vm.applyAllRecommended(vm.uiState.value.selectedNotifPackages.toList())
+        vm.applyPreset(vm.uiState.value.selectedPreset, vm.uiState.value.selectedNotifPackages.toList())
         awaitCondition { !vm.uiState.value.isBusy && "org.telegram.messenger" in whitelisted }
         assertEquals(ApplyPhase.APPLIED, vm.uiState.value.featureStatuses[FeatureId.NOTIFICATIONS]?.phase)
     }
@@ -1028,6 +1030,15 @@ class MainViewModelTest {
                 )
                 cmd == "getprop ro.surface_flinger.supports_background_blur" -> ShellResult(0, "1")
                 cmd == "settings get global ram_expand_size" -> ShellResult(0, "0")
+                cmd.contains("echo \"__PKG__:") -> {
+                    val lines = Regex("echo \"__PKG__:([^=]+)=").findAll(cmd).map { match ->
+                        val pkg = match.groupValues[1]
+                        val ops = if (pkg in restricted) "RUN_ANY_IN_BACKGROUND: ignore" else "RUN_ANY_IN_BACKGROUND: allow"
+                        val bucket = if (pkg in restricted) "45" else "10"
+                        "__PKG__:$pkg=$bucket|$ops"
+                    }.joinToString("\n")
+                    ShellResult(0, lines)
+                }
                 cmd.contains("cmd appops get ") -> {
                     val pkg = Regex("cmd appops get (\\S+) RUN_ANY_IN_BACKGROUND").find(cmd)?.groupValues?.get(1).orEmpty()
                     ShellResult(0, if (pkg in restricted) "RUN_ANY_IN_BACKGROUND: ignore" else "RUN_ANY_IN_BACKGROUND: allow")
@@ -1062,8 +1073,8 @@ class MainViewModelTest {
         val before = vm.uiState.value
         val beforeRecs = before.auditReport!!.recommendations
         assertEquals(120, before.deviceCapabilities.maxRefreshRateHz)
-        assertTrue(before.detectedUniversalSafeJunkCount >= 1)
-        assertTrue(before.detectedBatteryHogsCount >= 1)
+        assertTrue((before.auditReport?.safeJunkCount ?: 0) >= 1)
+        assertTrue((before.auditReport?.batteryHogCount ?: 0) >= 1)
         assertTrue(beforeRecs.any { it.id == "junk_com.facebook.system" })
         assertTrue(beforeRecs.any { it.id == "hog_com.shopee.vn" })
 
@@ -1086,5 +1097,239 @@ class MainViewModelTest {
         vm.restrictAllBatteryHogs()
         awaitCondition { !vm.uiState.value.isBusy && "com.shopee.vn" in restricted }
         assertTrue("com.shopee.vn" in vm.uiState.value.restrictedPackages)
+    }
+
+    @Test
+    fun `applyAuditRecommendations applies CAPTIVE_PORTAL_OFF when selected`() {
+        var captiveMode = "1"
+        adb.isSessionConnected = true
+        adb.handler = { cmd ->
+            when {
+                cmd == "pm list packages" -> ShellResult(0, "package:com.zing.zalo")
+                cmd == "pm list packages -e" -> ShellResult(0, "package:com.zing.zalo")
+                cmd == "settings get global captive_portal_mode" -> ShellResult(0, captiveMode)
+                cmd.contains("captive_portal_mode 0") -> {
+                    captiveMode = "0"
+                    ShellResult(0, "")
+                }
+                else -> ShellResult(0, "")
+            }
+        }
+        val vm = MainViewModel(
+            application = app,
+            adb = adb,
+            driverLoader = FakeDriverRepository(DriverLoadResult.Success(TestFixtures.samsungGlobalDriver(tweaks = emptyList()))),
+            snapshotManager = snapshots,
+            initialDevice = TestFixtures.device(manufacturer = "samsung", romRegion = RomRegion.GLOBAL, sdkInt = 34),
+            autoLoadDriver = true
+        )
+        awaitCondition { vm.uiState.value.auditReport?.recommendations?.any { it.featureId == FeatureId.CAPTIVE_PORTAL_OFF } == true }
+        val captiveRec = vm.uiState.value.auditReport!!.recommendations.first { it.featureId == FeatureId.CAPTIVE_PORTAL_OFF }
+        assertFalse(vm.uiState.value.isRecommendationSelected(captiveRec))
+        vm.toggleRecommendationSelection(captiveRec)
+        vm.applyAuditRecommendations(extraNotifPackages = emptyList())
+        awaitCondition { !vm.uiState.value.isBusy && captiveMode == "0" }
+        assertEquals(ApplyPhase.APPLIED, vm.uiState.value.featureStatuses[FeatureId.CAPTIVE_PORTAL_OFF]?.phase)
+    }
+
+    @Test
+    fun `pendingCountForPreset does not count REFRESH_RATE for SMOOTH when recommendedSmoothHz is null`() {
+        val state = MainUiState(
+            device = TestFixtures.device(manufacturer = "samsung", romRegion = RomRegion.GLOBAL, sdkInt = 34),
+            isAdbConnected = true,
+            deviceCapabilities = vn.xachandgo.adb.features.DeviceCapabilities(supportedRefreshRatesHz = emptyList()),
+            featureStatuses = mapOf(
+                FeatureId.NOTIFICATIONS to FeatureStatus(ApplyPhase.UNAVAILABLE),
+                FeatureId.FORCE_LOCALE_VI to FeatureStatus(ApplyPhase.UNAVAILABLE),
+                FeatureId.PRIVATE_DNS to FeatureStatus(ApplyPhase.APPLIED),
+                FeatureId.ANIMATION_SCALE to FeatureStatus(ApplyPhase.APPLIED),
+                FeatureId.TRIM_CACHES to FeatureStatus(ApplyPhase.APPLIED)
+            )
+        )
+        assertNull(state.deviceCapabilities.recommendedSmoothHz())
+        assertEquals(0, state.pendingCountForPreset(OptimizationPreset.SMOOTH, includeArt = false))
+
+        val stateWith120 = state.copy(
+            deviceCapabilities = vn.xachandgo.adb.features.DeviceCapabilities(
+                supportedRefreshRatesHz = listOf(60, 120),
+                maxRefreshRateHz = 120
+            )
+        )
+        assertEquals(1, stateWith120.pendingCountForPreset(OptimizationPreset.SMOOTH, includeArt = false))
+    }
+
+    @Test
+    fun `banking_safe_lock persists across VM restarts and clears only on explicit connect`() {
+        adb.isSessionConnected = true
+        val vm = MainViewModel(
+            application = app,
+            adb = adb,
+            driverLoader = FakeDriverRepository(DriverLoadResult.Success(TestFixtures.xiaomiCnDriver())),
+            snapshotManager = snapshots,
+            initialDevice = TestFixtures.device(),
+            autoLoadDriver = true
+        )
+        awaitCondition { vm.uiState.value.driver != null }
+        vm.hideAdbForBanking()
+        awaitCondition { !vm.uiState.value.isAdbConnected && vm.uiState.value.bankingApplied }
+
+        val prefs = app.getSharedPreferences("xach_and_go_prefs", 0)
+        assertTrue(prefs.getBoolean("banking_safe_lock", false))
+
+        adb.hasPairedPreviously = true
+        adb.executedCommands.clear()
+        val restarted = MainViewModel(
+            application = app,
+            adb = adb,
+            driverLoader = FakeDriverRepository(DriverLoadResult.Success(TestFixtures.xiaomiCnDriver())),
+            snapshotManager = snapshots,
+            initialDevice = TestFixtures.device(),
+            autoLoadDriver = false
+        )
+        assertTrue(restarted.uiState.value.bankingApplied)
+        restarted.syncConnectionState()
+        Thread.sleep(60)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(0, adb.executedCommands.count { it.startsWith("CONNECT:") })
+
+        restarted.connectWirelessAdb("")
+        awaitCondition { !restarted.uiState.value.isBusy && restarted.uiState.value.isAdbConnected }
+        assertFalse(restarted.uiState.value.bankingApplied)
+        assertFalse(prefs.getBoolean("banking_safe_lock", true))
+    }
+
+    @Test
+    fun `dismissUpdateBanner cancels in-flight update job so stale result cannot overwrite Idle`() {
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val slowUpdater = object : vn.xachandgo.adb.core.AppUpdateRepository {
+            override suspend fun checkForUpdate(currentVersionName: String, repoSlug: String): UpdateCheckResult {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    gate.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                }
+                return UpdateCheckResult.UpToDate("9.9.9", currentVersionName)
+            }
+            override suspend fun downloadAndVerifyApk(
+                release: AppReleaseInfo,
+                onProgress: (Float) -> Unit
+            ): ApkDownloadResult = ApkDownloadResult.Error("unused")
+        }
+        val vm = MainViewModel(
+            application = app,
+            adb = adb,
+            driverLoader = FakeDriverRepository(DriverLoadResult.Success(TestFixtures.xiaomiCnDriver())),
+            snapshotManager = snapshots,
+            initialDevice = TestFixtures.device(),
+            autoLoadDriver = false,
+            updateChecker = slowUpdater
+        )
+        vm.checkForUpdates(userInitiated = true)
+        awaitCondition { vm.uiState.value.updateState is UpdateUiState.Checking }
+        vm.dismissUpdateBanner()
+        assertEquals(UpdateUiState.Idle, vm.uiState.value.updateState)
+        gate.countDown()
+        Thread.sleep(80)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(UpdateUiState.Idle, vm.uiState.value.updateState)
+    }
+
+    @Test
+    fun `disconnect and failed connect invoke clearLiveDeviceState`() {
+        adb.isSessionConnected = true
+        adb.handler = { cmd ->
+            when {
+                cmd == "pm list packages" -> ShellResult(0, "package:com.miui.analytics\npackage:com.shopee.vn")
+                cmd == "pm list packages -e" -> ShellResult(0, "package:com.shopee.vn")
+                cmd == "pm list packages -d" -> ShellResult(0, "package:com.miui.analytics")
+                cmd == "dumpsys deviceidle whitelist" -> ShellResult(0, "user,com.zing.zalo,1001")
+                cmd == "dumpsys battery" -> ShellResult(0, "level: 85\ntemperature: 310")
+                else -> ShellResult(0, "")
+            }
+        }
+        val vm = MainViewModel(
+            application = app,
+            adb = adb,
+            driverLoader = FakeDriverRepository(DriverLoadResult.Success(TestFixtures.xiaomiCnDriver())),
+            snapshotManager = snapshots,
+            initialDevice = TestFixtures.device(),
+            autoLoadDriver = true
+        )
+        awaitCondition { vm.uiState.value.installedPackages.isNotEmpty() && vm.uiState.value.auditReport != null }
+
+        adb.isSessionConnected = false
+        vm.refreshDeviceStatus()
+        awaitCondition { !vm.uiState.value.isAdbConnected && vm.uiState.value.installedPackages.isEmpty() }
+        val cleared = vm.uiState.value
+        assertTrue(cleared.installedPackages.isEmpty())
+        assertTrue(cleared.disabledPackages.isEmpty())
+        assertTrue(cleared.frozenPackages.isEmpty())
+        assertTrue(cleared.uninstalledUser0Packages.isEmpty())
+        assertTrue(cleared.prioritizedPackages.isEmpty())
+        assertTrue(cleared.unrestrictedHogPackages.isEmpty())
+        assertNull(cleared.diagnostics)
+        assertNull(cleared.auditReport)
+        assertTrue(cleared.featureStatuses.isEmpty())
+    }
+
+    @Test
+    fun `applyAppGroup and importAndApplyProfile remove packages from excluded_notif_packages`() {
+        adb.isSessionConnected = true
+        val prefs = app.getSharedPreferences("xach_and_go_prefs", 0)
+        val vm = MainViewModel(
+            application = app,
+            adb = adb,
+            driverLoader = FakeDriverRepository(DriverLoadResult.Success(TestFixtures.xiaomiCnDriver())),
+            snapshotManager = snapshots,
+            initialDevice = TestFixtures.device(),
+            autoLoadDriver = true
+        )
+        awaitCondition { vm.uiState.value.driver != null }
+
+        // Exclude org.telegram.messenger via toggleNotifPackage (add then remove)
+        vm.toggleNotifPackage("org.telegram.messenger")
+        vm.toggleNotifPackage("org.telegram.messenger")
+        assertTrue("org.telegram.messenger" in prefs.getStringSet("excluded_notif_packages", emptySet()).orEmpty())
+
+        // Applying NOTIFY_KEEP_ALIVE group clears it from excluded_notif_packages
+        vm.saveAppGroup("Chat", AppGroupContext.NOTIFY_KEEP_ALIVE, listOf("org.telegram.messenger"))
+        val group = vm.uiState.value.savedAppGroups.single { it.name == "Chat" }
+        vm.applyAppGroup(group)
+        awaitCondition { !vm.uiState.value.isBusy }
+        assertFalse("org.telegram.messenger" in prefs.getStringSet("excluded_notif_packages", emptySet()).orEmpty())
+
+        // Exclude com.viber.voip, then import JSON profile containing it
+        vm.toggleNotifPackage("com.viber.voip")
+        vm.toggleNotifPackage("com.viber.voip")
+        assertTrue("com.viber.voip" in prefs.getStringSet("excluded_notif_packages", emptySet()).orEmpty())
+
+        val json = """{"schemaVersion":1,"profileName":"NotifRestore","notificationPackages":["com.viber.voip"]}"""
+        vm.importAndApplyProfile(json, applyToDevice = false)
+        awaitCondition { "com.viber.voip" in vm.uiState.value.selectedNotifPackages }
+        assertFalse("com.viber.voip" in prefs.getStringSet("excluded_notif_packages", emptySet()).orEmpty())
+    }
+
+    @Test
+    fun `loadDriver rejects untrusted URL and importAndApplyProfile rejects oversized JSON`() {
+        var repoCalls = 0
+        val countingRepo = object : vn.xachandgo.adb.core.OemDriverRepository {
+            override suspend fun loadForDevice(device: vn.xachandgo.adb.core.DeviceInfo, baseUrl: String): DriverLoadResult {
+                repoCalls++
+                return DriverLoadResult.Success(TestFixtures.xiaomiCnDriver())
+            }
+        }
+        val vm = MainViewModel(
+            application = app,
+            adb = adb,
+            driverLoader = countingRepo,
+            snapshotManager = snapshots,
+            initialDevice = TestFixtures.device(),
+            autoLoadDriver = false
+        )
+        vm.loadDriver("http://evil.example/drivers/")
+        awaitCondition { vm.uiState.value.activeError?.source == "DriverLoader" }
+        assertEquals(0, repoCalls)
+
+        vm.importAndApplyProfile("a".repeat(256 * 1024 + 10), applyToDevice = false)
+        awaitCondition { vm.uiState.value.activeError?.source == "ConfigProfile" }
+        assertTrue(vm.uiState.value.activeError!!.message.contains("256"))
     }
 }

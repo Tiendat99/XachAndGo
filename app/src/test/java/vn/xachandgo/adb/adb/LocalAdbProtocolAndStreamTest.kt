@@ -26,6 +26,7 @@ import java.io.PipedOutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.charset.StandardCharsets
@@ -362,6 +363,136 @@ class LocalAdbProtocolAndStreamTest {
         assertTrue(res.isFailure)
         val err = res.exceptionOrNull() as? AdbFailureException
         assertEquals(AdbErrorKind.CONNECTION_REFUSED, err?.kind)
+    }
+
+    @Test
+    fun `LocalAdbManager isIdempotentReadCommand rejects shell chaining and metacharacters`() {
+        assertTrue(LocalAdbManager.isIdempotentReadCommand("pm list packages"))
+        assertTrue(LocalAdbManager.isIdempotentReadCommand("settings get global adb_enabled"))
+        assertTrue(LocalAdbManager.isIdempotentReadCommand("dumpsys deviceidle whitelist"))
+        assertTrue(LocalAdbManager.isIdempotentReadCommand("echo __XG_PING__"))
+        assertTrue(LocalAdbManager.isIdempotentReadCommand("getprop ro.product.model"))
+
+        assertFalse(LocalAdbManager.isIdempotentReadCommand("pm list packages; pm uninstall com.x"))
+        assertFalse(LocalAdbManager.isIdempotentReadCommand("echo ok && rm -rf /tmp/x"))
+        assertFalse(LocalAdbManager.isIdempotentReadCommand("getprop ro.build.type | sh"))
+        assertFalse(LocalAdbManager.isIdempotentReadCommand("echo hi\nsettings put global a 1"))
+        assertFalse(LocalAdbManager.isIdempotentReadCommand("echo hi\rsettings put global a 1"))
+        assertFalse(LocalAdbManager.isIdempotentReadCommand("echo `id`"))
+        assertFalse(LocalAdbManager.isIdempotentReadCommand("echo $(id)"))
+        assertFalse(LocalAdbManager.isIdempotentReadCommand("echo ok > /sdcard/x"))
+        assertFalse(LocalAdbManager.isIdempotentReadCommand("dumpsys deviceidle whitelist +com.x"))
+        assertFalse(LocalAdbManager.isIdempotentReadCommand("settings put global adb_enabled 0"))
+    }
+
+    @Test
+    fun `LocalAdbManager isStandaloneAdbDisableCommand only matches standalone write commands`() {
+        assertTrue(LocalAdbManager.isStandaloneAdbDisableCommand("settings put global adb_enabled 0"))
+        assertTrue(LocalAdbManager.isStandaloneAdbDisableCommand("  settings put global adb_wifi_enabled 0  "))
+
+        assertFalse(LocalAdbManager.isStandaloneAdbDisableCommand("echo settings put global adb_enabled 0"))
+        assertFalse(LocalAdbManager.isStandaloneAdbDisableCommand("settings put global foo 1 && settings put global adb_enabled 0"))
+        assertFalse(LocalAdbManager.isStandaloneAdbDisableCommand("settings get global adb_enabled"))
+        assertFalse(LocalAdbManager.isStandaloneAdbDisableCommand("settings put global adb_enabled 0; echo done"))
+    }
+
+    @Test
+    fun `LocalAdbManager clears hasPairedPreviously when generating fresh credentials`() {
+        val prefs = app.getSharedPreferences("test_adb_prefs", 0)
+        prefs.edit().putBoolean("has_paired_once", true).commit()
+        File(app.filesDir, "adb_private.pk8").delete()
+        File(app.filesDir, "adb_cert.der").delete()
+
+        val mgr = LocalAdbManager(app, prefsName = "test_adb_prefs")
+        assertTrue(mgr.hasPairedPreviously) // Lazy: init did not generate keys on caller thread
+        mgr.ensureCredentialsLoaded()
+        assertFalse(mgr.hasPairedPreviously)
+        assertTrue(File(app.filesDir, "adb_private.pk8").exists())
+        assertTrue(File(app.filesDir, "adb_cert.der").exists())
+    }
+
+    @Test
+    fun `PersistentAdbShellSession aborts hanging read on timeout and recovers mutex`() = runBlocking {
+        val streamIndex = AtomicInteger(0)
+        val onTimeoutCalled = AtomicBoolean(false)
+        val session = PersistentAdbShellSession {
+            if (streamIndex.incrementAndGet() == 1) {
+                // First stream hangs forever on command output until closed by abort timer.
+                object : AdbShellStream {
+                    private val pipedIn = PipedInputStream(4096)
+                    private val pipedOut = PipedOutputStream(pipedIn)
+                    private val outBuf = ByteArrayOutputStream()
+                    @Volatile private var closed = false
+                    private var initDone = false
+
+                    override val isClosed: Boolean get() = closed
+                    override val inputStream: InputStream = pipedIn
+                    override val outputStream: OutputStream = object : OutputStream() {
+                        override fun write(b: Int) {
+                            if (closed) throw IOException("Stream closed")
+                            outBuf.write(b)
+                            if (b == '\n'.code) {
+                                val line = outBuf.toString(StandardCharsets.UTF_8.name())
+                                outBuf.reset()
+                                if (!initDone) {
+                                    initDone = true
+                                    val nonce = Regex("'([a-f0-9]+)'").find(line)?.groupValues?.get(1) ?: return
+                                    pipedOut.write("__XG_INIT_${nonce}__\n".toByteArray(StandardCharsets.UTF_8))
+                                    pipedOut.flush()
+                                }
+                                // Intentionally never respond to commands -> triggers abort timeout!
+                            }
+                        }
+                    }
+
+                    override fun close() {
+                        closed = true
+                        runCatching { pipedOut.close() }
+                        runCatching { pipedIn.close() }
+                    }
+                }
+            } else {
+                FakePtyShellStream(echoInput = false, crlf = false) { 0 to "recovered\n" }
+            }
+        }
+
+        val timedOut = try {
+            session.exec(
+                command = "echo hang",
+                timeoutMs = 150L,
+                onTimeout = { onTimeoutCalled.set(true) }
+            )
+            false
+        } catch (_: SocketTimeoutException) {
+            true
+        }
+        assertTrue("Expected SocketTimeoutException", timedOut)
+        awaitCondition(timeoutMs = 1000L) { onTimeoutCalled.get() }
+        assertFalse(session.hasActiveStream)
+
+        // Mutex must be released and subsequent command must succeed on a fresh stream.
+        val recovered = session.exec("echo ok", timeoutMs = 1000L)
+        assertTrue(recovered.isSuccess)
+        assertEquals("recovered", recovered.output)
+        session.close()
+    }
+
+    @Test
+    fun `PersistentAdbShellSession caps runaway output while preserving exit code`() = runBlocking {
+        val session = PersistentAdbShellSession(maxOutputBytes = 512) {
+            FakePtyShellStream(echoInput = false, crlf = false) {
+                val big = buildString {
+                    repeat(100) { append("line_${it}_" + "x".repeat(40) + "\n") }
+                }
+                7 to big
+            }
+        }
+
+        val res = session.exec("spam")
+        assertEquals(7, res.exitCode)
+        assertTrue("Expected truncation marker, got length=${res.output.length}", res.output.contains("[...truncated]"))
+        assertTrue("Expected output capped near 512B, got ${res.output.length}", res.output.length <= 560)
+        session.close()
     }
 
     private fun awaitCondition(timeoutMs: Long = 5000L, predicate: () -> Boolean) {

@@ -14,7 +14,7 @@ enum class AppGroupContext(val code: String) {
     BATTERY_RESTRICT("battery_restrict");
 
     companion object {
-        fun fromCode(raw: String?): AppGroupContext = when (raw?.trim()?.lowercase(Locale.US)) {
+        fun fromCode(raw: String?): AppGroupContext = when (raw?.trim()?.lowercase(Locale.ROOT)) {
             BATTERY_RESTRICT.code -> BATTERY_RESTRICT
             else -> NOTIFY_KEEP_ALIVE
         }
@@ -74,7 +74,10 @@ object ConfigProfileManager {
     const val SCHEMA_VERSION = 1
     private val TWEAK_ID_REGEX = Regex("^[a-z][a-z0-9_]{1,47}$")
 
-    fun encodeAppGroups(groups: List<SavedAppGroup>): String {
+    fun encodeAppGroups(groups: List<SavedAppGroup>): String =
+        encodeAppGroupsJsonArray(groups).toString()
+
+    private fun encodeAppGroupsJsonArray(groups: List<SavedAppGroup>): JSONArray {
         val arr = JSONArray()
         groups.forEach { group ->
             val validPkgs = group.packages.map { it.trim() }
@@ -92,7 +95,7 @@ object ConfigProfileManager {
                 )
             }
         }
-        return arr.toString()
+        return arr
     }
 
     fun decodeAppGroups(raw: String?): List<SavedAppGroup> {
@@ -156,19 +159,19 @@ object ConfigProfileManager {
 
         val disabledPkgs = (state.disabledPackages + state.uninstalledUser0Packages)
             .map { it.trim() }
-            .filter { SafetyGate.isValidPackageName(it) && it !in ProtectedPackages.CORE_SYSTEM }
+            .filter { SafetyGate.isValidPackageName(it) && it !in ProtectedPackages.ESSENTIAL_PROTECTED }
             .distinct()
             .sorted()
 
         val frozenPkgs = state.frozenPackages
             .map { it.trim() }
-            .filter { SafetyGate.isValidPackageName(it) && it !in ProtectedPackages.CORE_SYSTEM }
+            .filter { SafetyGate.isValidPackageName(it) && it !in ProtectedPackages.ESSENTIAL_PROTECTED }
             .distinct()
             .sorted()
 
         val restrictedPkgs = state.restrictedPackages
             .map { it.trim() }
-            .filter { SafetyGate.isValidPackageName(it) && it !in ProtectedPackages.CORE_SYSTEM }
+            .filter { SafetyGate.isValidPackageName(it) && it !in ProtectedPackages.ESSENTIAL_PROTECTED }
             .distinct()
             .sorted()
 
@@ -229,7 +232,7 @@ object ConfigProfileManager {
             put("disabledPackages", JSONArray(profile.disabledPackages))
             put("frozenPackages", JSONArray(profile.frozenPackages))
             put("restrictedPackages", JSONArray(profile.restrictedPackages))
-            put("savedAppGroups", JSONArray(encodeAppGroups(profile.savedAppGroups)))
+            put("savedAppGroups", encodeAppGroupsJsonArray(profile.savedAppGroups))
         }.toString(2)
     }
 
@@ -369,7 +372,7 @@ object ConfigProfileManager {
     private fun readValidPackageArray(arr: JSONArray?, allowCore: Boolean): List<String> =
         readStringArray(arr)
             .filter { pkg ->
-                SafetyGate.isValidPackageName(pkg) && (allowCore || pkg !in ProtectedPackages.CORE_SYSTEM)
+                SafetyGate.isValidPackageName(pkg) && (allowCore || pkg !in ProtectedPackages.ESSENTIAL_PROTECTED)
             }
             .distinct()
 }

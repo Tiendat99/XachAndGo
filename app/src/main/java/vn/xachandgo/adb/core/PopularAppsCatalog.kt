@@ -1,5 +1,7 @@
 package vn.xachandgo.adb.core
 
+import java.util.Locale
+
 enum class PopularAppCategory {
     MESSAGING_NOTIFY,
     BACKGROUND_BATTERY_HOG
@@ -64,7 +66,7 @@ object PopularAppsCatalog {
 
     fun displayNameFor(pkg: String): String =
         LABEL_MAP[pkg.trim()] ?: pkg.trim().substringAfterLast('.')
-            .replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+            .replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() }
             .ifBlank { pkg }
 
     fun messagingAppsOnDevice(installedPackages: Set<String>): List<PopularAppEntry> {
@@ -103,8 +105,9 @@ object PopularAppsCatalog {
             .asSequence()
             .filter { it in installedPackages && it !in blocked }
             .filter { pkg ->
-                val lower = pkg.lowercase()
-                AUTO_DETECT_NOTIFY_TOKENS.any { token -> lower.contains(token) }
+                val lower = pkg.lowercase(Locale.ROOT)
+                AUTO_DETECT_NOTIFY_TOKENS.any { token -> lower.contains(token) } ||
+                    AUTO_DETECT_SPECIFIC_PATTERNS.any { pattern -> lower.contains(pattern) }
             }
             .toSet()
 
@@ -113,10 +116,21 @@ object PopularAppsCatalog {
 
     private val AUTO_DETECT_NOTIFY_TOKENS = listOf(
         "zalo", "messenger", "telegram", "whatsapp", "viber", "discord",
-        "teams", "outlook", "slack", "wechat", "tencent.mm", "kakao",
-        "signal", "securesms", "line.android", "momo", "zalopay", "vnid",
-        "vneid", "skype", "zoom", "gmail", "techcombank", "mbmobile",
-        "bidv", "vpbank", "tpb.mb", "acb.com", "cake"
+        "outlook", "slack", "wechat", "tencent.mm", "kakao",
+        "securesms", "line.android", "zalopay", "vnid",
+        "vneid", "skype", "gmail", "techcombank", "mbmobile",
+        "bidv", "vpbank", "tpb.mb", "acb.com"
+    )
+
+    // Tighter package-qualified patterns to avoid false positives like camera.zoom, signalmeter, cake recipes, etc.
+    private val AUTO_DETECT_SPECIFIC_PATTERNS = listOf(
+        "microsoft.teams",
+        "us.zoom.",
+        "mservice.momo",
+        ".momotransfer",
+        "be.cake",
+        "signal.app",
+        "org.thoughtcrime.securesms"
     )
 
     private val DEFAULT_MESSAGING_FALLBACK = setOf(

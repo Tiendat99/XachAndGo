@@ -147,4 +147,44 @@ class ConfigProfileManagerTest {
         assertTrue("com.shopee.vn" in valid.profile.frozenPackages)
         assertTrue(valid.warnings.size >= 5)
     }
+
+    @Test
+    fun `filters essential protected and VN banking packages and encodes savedAppGroups as JSON array`() {
+        val dev = TestFixtures.device()
+        val drv = TestFixtures.xiaomiCnDriver()
+        val state = MainUiState(
+            device = dev,
+            driver = drv,
+            disabledPackages = setOf("com.VCB", "com.android.permissioncontroller", "com.miui.analytics"),
+            frozenPackages = setOf("com.mservice.momotransfer", "com.shopee.vn"),
+            restrictedPackages = setOf("vn.com.techcombank.bb.app", "com.ss.android.ugc.trill"),
+            savedAppGroups = listOf(
+                SavedAppGroup("g1", "Chat", AppGroupContext.NOTIFY_KEEP_ALIVE, listOf("com.zing.zalo"))
+            )
+        )
+        val exported = ConfigProfileManager.exportFromState(state, "BankingGuard")
+        val jsonObj = org.json.JSONObject(exported)
+        // Must be a real JSONArray (not a double-encoded JSONArray of a JSON string)
+        val rawGroups = jsonObj.getJSONArray("savedAppGroups")
+        assertEquals(1, rawGroups.length())
+        assertTrue(rawGroups.get(0) is org.json.JSONObject)
+
+        val parsed = ConfigProfileManager.parseAndValidate(exported, dev, drv) as ProfileParseResult.Valid
+        assertEquals(listOf("com.miui.analytics"), parsed.profile.disabledPackages)
+        assertEquals(listOf("com.shopee.vn"), parsed.profile.frozenPackages)
+        assertEquals(listOf("com.ss.android.ugc.trill"), parsed.profile.restrictedPackages)
+
+        val importUnsafe = """
+            {
+              "schemaVersion": 1,
+              "disabledPackages": ["com.VCB", "com.android.telecom", "com.miui.analytics"],
+              "frozenPackages": ["vn.com.vng.zalopay", "com.shopee.vn"],
+              "restrictedPackages": ["com.mbmobile", "com.ss.android.ugc.trill"]
+            }
+        """.trimIndent()
+        val importRes = ConfigProfileManager.parseAndValidate(importUnsafe, dev, drv) as ProfileParseResult.Valid
+        assertEquals(listOf("com.miui.analytics"), importRes.profile.disabledPackages)
+        assertEquals(listOf("com.shopee.vn"), importRes.profile.frozenPackages)
+        assertEquals(listOf("com.ss.android.ugc.trill"), importRes.profile.restrictedPackages)
+    }
 }

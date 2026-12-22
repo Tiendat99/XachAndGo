@@ -43,7 +43,7 @@ No Shizuku • No PC after pairing • Fail-Closed Safety Gate • 1-Tap Snapsho
 
 - **Standalone Wireless ADB**: Uses `LocalAdbManager` (RSA-2048 + X.509 v3 in app-private `filesDir`), persistent shell streaming (`PersistentAdbShellSession`), mDNS discovery with stale-port refresh (`WirelessAdbDiscovery`), pre-ADB readiness detection (`AdbSetupInspector` with 1-line OEM hints), and inline 6-digit notification pairing (`WirelessPairingNotificationService`).
 - **Strict Offline Minimalism (`AdbRequiredGate`)**: While ADB is disconnected, `Home` shows only the connection card (no un-scanned `0%` summary or disabled cards), `Tweaks` and `Apps` show a single clean gate leading back to Connect, and `Settings` keeps Theme, Language, Updates, Diagnostics, and JSON Export available while locking device mutations with defense-in-depth `MainViewModel` guards.
-- **Auto-Detected Junk, Hardware Audit & Minimalist UI**: Features a friendly minimalist smartphone + checkmark adaptive icon (`#34A853` -> `#0F9D58`) and a clean, breathable Material 3 UI (`XachAndGoTheme`, `MinimalSegmentedControl`, `MinimalScoreRing`, `GroupedSurface`) paired with `SmartJunkCatalog` (cross-OEM bloatware, ad/telemetry heuristics, and background battery hogs) and `DeviceAuditScanner` (personalized 1-tap recommendations tailored to detected Hz/blur/RAM/storage).
+- **Auto-Detected Junk, Hardware Audit & Minimalist UI**: Features a friendly minimalist smartphone + checkmark adaptive icon (`#34A853` -> `#1E8E3E` -> `#137333`) and a WCAG AA calm green Material 3 UI (`XachAndGoTheme`, `MinimalSegmentedControl`, `MinimalScoreRing`, `GroupedSurface`, `ExpandableSectionCard`) paired with `SmartJunkCatalog` (cross-OEM bloatware, ad/telemetry heuristics, and background battery hogs) and `DeviceAuditScanner` (personalized 1-tap recommendations tailored to detected Hz/blur/RAM/storage).
 - **Lean APK Footprint (< 50 MB)**: Built with R8 Full Mode and standard Android `HttpURLConnection` + `org.json` (~12.2 MB release APK).
 - **On-Demand Single-Driver Fetch**: Detects brand, ROM region, form factor (`Phone` vs. `Tablet >= 600dp`), and GMS status first, then downloads `manifest.json` + **1 SHA-256-verified OEM driver** with offline cache fallback.
 - **1-Tap Snapshot Rollback**: Saves prior state before mutating across 11 reversible snapshot types (`SnapshotManager`), removes snapshots on shell failure, and restores changes in one tap.
@@ -168,9 +168,9 @@ chmod +x gradlew
 
 ## 8. CI/CD & Custom Driver Hosting
 
-- **Driver URL**: Defaults to `https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/`. Override via `-PXACHANDGO_DRIVER_BASE_URL=...` (or `-PDROIDTUNE_DRIVER_BASE_URL=...`) or GitHub Actions variable `DRIVER_BASE_URL`.
+- **Driver URL**: Defaults to `https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/`. Override via `-PXACHANDGO_DRIVER_BASE_URL=...` or GitHub Actions variable `DRIVER_BASE_URL` (HTTPS + allowlisted GitHub hosts enforced).
 - **Sync Driver Digests**: Run `python3 scripts/validate_drivers.py --sync` before committing changes under `drivers/`.
-- **Release Signing**: Copy [`keystore.properties.example`](keystore.properties.example) to `keystore.properties` locally, and set `DROIDTUNE_KEYSTORE_BASE64`, `DROIDTUNE_KEYSTORE_PASSWORD`, `DROIDTUNE_KEY_ALIAS`, `DROIDTUNE_KEY_PASSWORD` in GitHub Secrets for `v*` tag releases.
+- **Release Signing**: Copy [`keystore.properties.example`](keystore.properties.example) to `keystore.properties` locally, and set `XACHANDGO_KEYSTORE_BASE64`, `XACHANDGO_KEYSTORE_PASSWORD`, `XACHANDGO_KEY_ALIAS`, `XACHANDGO_KEY_PASSWORD` in GitHub Secrets for `v*` tag releases.
 
 ---
 
@@ -179,6 +179,5 @@ chmod +x gradlew
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — PR workflow and coding rules
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — Module map & technical design
 - [`docs/DRIVER_GUIDE.md`](docs/DRIVER_GUIDE.md) — OEM driver schema + worked examples
-- [`PLAN.md`](PLAN.md) — Implemented capabilities vs. planned roadmap
 - [`CHANGELOG.md`](CHANGELOG.md) — Release history
 - [`SECURITY.md`](SECURITY.md) • [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) • [`LICENSE`](LICENSE)

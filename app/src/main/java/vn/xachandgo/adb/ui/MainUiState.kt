@@ -7,10 +7,10 @@ import vn.xachandgo.adb.core.DeviceInfo
 import vn.xachandgo.adb.core.DriverTweak
 import vn.xachandgo.adb.core.OemDriver
 import vn.xachandgo.adb.core.SavedAppGroup
-import vn.xachandgo.adb.core.SmartJunkCatalog
 import vn.xachandgo.adb.core.SnapshotEntry
 import vn.xachandgo.adb.features.AuditRecommendation
 import vn.xachandgo.adb.features.DeviceAuditReport
+import vn.xachandgo.adb.features.DeviceAuditScanner
 import vn.xachandgo.adb.features.DeviceCapabilities
 import vn.xachandgo.adb.features.DeviceDiagnostics
 import java.io.File
@@ -190,14 +190,13 @@ data class MainUiState(
     val customSelectedRecommendationIds: Set<String> = emptySet(),
     val showAllHardwareTweaks: Boolean = false,
     val installedPackages: Set<String> = emptySet(),
-    val enabledPackages: Set<String> = emptySet(),
     val disabledPackages: Set<String> = emptySet(),
     val uninstalledUser0Packages: Set<String> = emptySet(),
     val thirdPartyPackages: Set<String> = emptySet(),
     val frozenPackages: Set<String> = emptySet(),
     val restrictedPackages: Set<String> = emptySet(),
     val prioritizedPackages: Set<String> = emptySet(),
-    val selectedNotifPackages: Set<String> = setOf("com.zing.zalo", "com.facebook.orca"),
+    val selectedNotifPackages: Set<String> = PresetStepBuilder.DEFAULT_NOTIF_PACKAGES,
     val savedAppGroups: List<SavedAppGroup> = emptyList(),
     val customNotifInput: String = "",
     val includeArtInOneTap: Boolean = false,
@@ -206,12 +205,13 @@ data class MainUiState(
     val activeDnsHost: String = "",
     val activeAnimationScale: String = "",
     val activeRefreshRateLabel: String = "",
-    val activeDensityLabel: String = "",
     val activeError: AppErrorInfo? = null,
     val lastSuccessBanner: String? = null,
     val updateState: UpdateUiState = UpdateUiState.Idle,
     val snapshots: List<SnapshotEntry> = emptyList(),
-    val logEntries: List<LogEntry> = emptyList()
+    val logEntries: List<LogEntry> = emptyList(),
+    val activeRefreshRateMinHz: String? = null,
+    val activeRefreshRatePeakHz: String? = null
 ) {
     val logs: List<String>
         get() = logEntries.map { it.formattedLine() }
@@ -231,7 +231,9 @@ data class MainUiState(
         get() = (driver?.tweaks ?: emptyList()).filter { device.sdkInt >= it.minSdk }
 
     val recommendedTweaks: List<DriverTweak>
-        get() = applicableTweaks.filter { it.recommendedDefault && it.id != "disable_window_blurs" }
+        get() = applicableTweaks.filter {
+            it.recommendedDefault && it.id !in DeviceAuditScanner.BUILTIN_COVERED_TWEAK_IDS
+        }
 
     val effectiveSelectedRecommendations: List<AuditRecommendation>
         get() = auditReport?.recommendations.orEmpty().filter { rec ->
@@ -245,17 +247,6 @@ data class MainUiState(
         if (rec.isApplied) true
         else if (rec.defaultSelected) rec.id !in deselectedRecommendationIds
         else rec.id in customSelectedRecommendationIds
-
-    val detectedUniversalSafeJunkCount: Int
-        get() = auditReport?.safeJunkCount ?: recommendedDebloatCandidatesCount
-
-    val detectedBatteryHogsCount: Int
-        get() = auditReport?.batteryHogCount ?: SmartJunkCatalog.scanBatteryHogs(
-            installedPackages = installedPackages,
-            disabledPackages = disabledPackages,
-            frozenPackages = frozenPackages,
-            restrictedPackages = restrictedPackages
-        ).size
 
     val coreAppliedCount: Int
         get() = coreOptimizeFeatures.count { featureStatuses[it]?.phase == ApplyPhase.APPLIED }
@@ -289,6 +280,9 @@ data class MainUiState(
     val recommendedDebloatAppliedCount: Int
         get() = driver?.bloatware?.count { entry ->
             entry.removal.equals("Recommended", ignoreCase = true) &&
+                (installedPackages.isEmpty() ||
+                    entry.pkg in installedPackages ||
+                    entry.pkg in uninstalledUser0Packages) &&
                 (entry.pkg in disabledPackages ||
                     entry.pkg in uninstalledUser0Packages ||
                     entry.pkg in frozenPackages)
@@ -297,39 +291,7 @@ data class MainUiState(
     fun pendingCountForPreset(
         preset: OptimizationPreset = selectedPreset,
         includeArt: Boolean = includeArtInOneTap
-    ): Int {
-        var pending = coreOptimizeFeatures.count { featureStatuses[it]?.phase != ApplyPhase.APPLIED }
-        pending += applicableTweaks.count { tweak ->
-            val matchesPreset = when (preset) {
-                OptimizationPreset.RECOMMENDED -> tweak.recommendedDefault
-                OptimizationPreset.BATTERY -> tweak.recommendedDefault || tweak.category == "battery"
-                OptimizationPreset.SMOOTH -> tweak.recommendedDefault || tweak.category == "performance" || tweak.category == "display"
-            }
-            matchesPreset && tweakStatuses[tweak.id]?.phase != ApplyPhase.APPLIED
-        }
-        if (hasDebloatMilestone && recommendedDebloatCandidatesCount > 0) {
-            pending += 1
-        }
-        if (preset == OptimizationPreset.BATTERY && device.sdkInt >= 30 &&
-            featureStatuses[FeatureId.AGGRESSIVE_DOZE]?.phase != ApplyPhase.APPLIED
-        ) {
-            pending += 1
-        }
-        if (preset == OptimizationPreset.SMOOTH &&
-            featureStatuses[FeatureId.REFRESH_RATE]?.phase != ApplyPhase.APPLIED
-        ) {
-            pending += 1
-        }
-        if ((preset == OptimizationPreset.BATTERY || preset == OptimizationPreset.SMOOTH) &&
-            featureStatuses[FeatureId.TRIM_CACHES]?.phase != ApplyPhase.APPLIED
-        ) {
-            pending += 1
-        }
-        if (includeArt && featureStatuses[FeatureId.ART_DEXOPT]?.phase != ApplyPhase.APPLIED) {
-            pending += 1
-        }
-        return pending
-    }
+    ): Int = PresetStepBuilder.pendingCountForPreset(this, preset, includeArt)
 
     val hasDebloatMilestone: Boolean
         get() = driver != null &&
@@ -352,12 +314,5 @@ data class MainUiState(
             0
         } else {
             ((appliedOptimizationCount * 100) / totalOptimizationCount).coerceIn(0, 100)
-        }
-
-    val debloatRecommendedPercent: Int
-        get() = if (recommendedDebloatTotalCount == 0) {
-            0
-        } else {
-            ((recommendedDebloatAppliedCount * 100) / recommendedDebloatTotalCount).coerceIn(0, 100)
         }
 }

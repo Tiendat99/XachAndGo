@@ -1,10 +1,12 @@
 package vn.xachandgo.adb.ui
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import vn.xachandgo.adb.core.RomRegion
 import vn.xachandgo.adb.testutil.TestFixtures
+import java.util.Locale
 
 class AppStringsTest {
 
@@ -84,9 +86,10 @@ class AppStringsTest {
         uiValues.forEach { text ->
             assertFalse("English UI text '$text' leaked Vietnamese characters", viChars.containsMatchIn(text))
         }
-        assertTrue(en.tierLabel("Recommended") == "Recommended")
+        assertTrue(en.tierLabel("recommended") == "Recommended")
+        assertTrue(en.tierLabel("advanced") == "Advanced")
         assertTrue(en.snapshotTypeLabel("package_disable") == "Disabled App")
-        assertTrue(en.snapshotTypeLabel("package_uninstall_user0") == "Removed (User 0)")
+        assertTrue(en.snapshotTypeLabel("package_uninstall_user0") == "Removed (Current User)")
         assertTrue(en.snapshotTypeLabel("tweak_settings") == "System Tweak")
 
         val vi = AppStrings.Vietnamese
@@ -98,5 +101,53 @@ class AppStringsTest {
         val dnsSnap = vn.xachandgo.adb.core.SnapshotEntry("3", "setting_global", "private_dns", "opportunistic|", 1L)
         assertTrue(vi.formatSnapshotPreviousValue(dnsSnap).contains("Mặc định"))
         assertTrue(en.formatSnapshotPreviousValue(dnsSnap).contains("Default"))
+        assertFalse(vi.dialogBugTitle.contains("@Tiendat99"))
+        assertFalse(en.dialogBugTitle.contains("@Tiendat99"))
+        assertFalse(vi.quickPairNotifDesc.contains("->"))
+        assertFalse(en.quickPairNotifDesc.contains("->"))
+        assertTrue(vi.quickPairNotifDesc.contains("→"))
+        assertTrue(en.quickPairNotifDesc.contains("→"))
+    }
+
+    @Test
+    fun `formatSnapshotPreviousValue distinguishes private_dns off and non-positive refresh rates`() {
+        val vi = AppStrings.Vietnamese
+        val en = AppStrings.English
+
+        val dnsOff = vn.xachandgo.adb.core.SnapshotEntry("10", "setting_global", "private_dns", "off|", 1L)
+        assertTrue(vi.formatSnapshotPreviousValue(dnsOff).contains("Tắt"))
+        assertFalse(vi.formatSnapshotPreviousValue(dnsOff).contains("Mặc định"))
+        assertTrue(en.formatSnapshotPreviousValue(dnsOff).contains("Off"))
+        assertFalse(en.formatSnapshotPreviousValue(dnsOff).contains("Default"))
+
+        val hzZero = vn.xachandgo.adb.core.SnapshotEntry("11", "setting_refresh_rate", "refresh_rate", "60|0", 1L)
+        val hzNeg = vn.xachandgo.adb.core.SnapshotEntry("12", "setting_refresh_rate", "refresh_rate", "60|-1.0", 1L)
+        assertTrue(vi.formatSnapshotPreviousValue(hzZero).contains("Mặc định"))
+        assertTrue(en.formatSnapshotPreviousValue(hzZero).contains("Auto"))
+        assertFalse(en.formatSnapshotPreviousValue(hzZero).contains("0Hz"))
+        assertTrue(vi.formatSnapshotPreviousValue(hzNeg).contains("Mặc định"))
+        assertTrue(en.formatSnapshotPreviousValue(hzNeg).contains("Auto"))
+        assertFalse(en.formatSnapshotPreviousValue(hzNeg).contains("-1Hz"))
+
+        val hz120 = vn.xachandgo.adb.core.SnapshotEntry("13", "setting_refresh_rate", "refresh_rate", "60|120.0", 1L)
+        assertTrue(en.formatSnapshotPreviousValue(hz120).contains("120Hz"))
+    }
+
+    @Test
+    fun `tierLabel and decimal formatting are safe under Turkish locale`() {
+        val previous = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale("tr", "TR"))
+            val vi = AppStrings.Vietnamese
+            val en = AppStrings.English
+            assertEquals("Recommended", en.tierLabel("RECOMMENDED"))
+            assertEquals("Khuyên dùng", vi.tierLabel("RECOMMENDED"))
+            assertTrue(en.healthBatteryLabel(80, 36.5).contains("36.5°C"))
+            assertTrue(vi.healthBatteryLabel(80, 36.5).contains("36.5°C"))
+            assertTrue(en.healthStorageLabel(12.3).contains("12.3 GB"))
+            assertTrue(vi.healthStorageLabel(12.3).contains("12.3 GB"))
+        } finally {
+            Locale.setDefault(previous)
+        }
     }
 }

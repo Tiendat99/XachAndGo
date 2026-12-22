@@ -3,6 +3,8 @@ package vn.xachandgo.adb.core
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.os.Build
+import java.lang.reflect.Method
+import java.util.Locale
 
 enum class RomRegion { CN, GLOBAL, CARRIER, UNKNOWN }
 
@@ -71,6 +73,7 @@ object DeviceInspector {
         val firstApiLevel = propReader("ro.product.first_api_level")
             .trim()
             .toIntOrNull()
+            ?.takeIf { it > 0 }
             ?: sdkInt
 
         val romRegion = detectRegion(manufacturer, brand, propReader)
@@ -93,19 +96,19 @@ object DeviceInspector {
         brand: String = "",
         propReader: (String) -> String = ::getSystemProp
     ): RomRegion {
-        val id = "${manufacturer.lowercase()} ${brand.lowercase()}"
-        val miuiRegion = propReader("ro.miui.region").uppercase()
-        val miuiBuildRegion = propReader("ro.miui.build.region").uppercase()
-        val hwc = propReader("ro.boot.hwc").uppercase()
-        val oppoRegion = propReader("persist.sys.oppo.region").uppercase()
-        val oplusRegion = propReader("ro.oplus.region").uppercase()
-        val oplusMark = propReader("ro.oplus.regionmark").uppercase()
-        val vendorOplusMark = propReader("ro.vendor.oplus.regionmark").uppercase()
-        val persistOplusRegion = propReader("persist.sys.oplus.region").uppercase()
-        val localeRegion = propReader("ro.product.locale.region").uppercase()
-        val vivoCountry = propReader("ro.vivo.product.overseas").lowercase()
-        val cscCountry = propReader("ro.csc.countryiso_code").uppercase()
-        val cscSales = propReader("ro.csc.sales_code").uppercase()
+        val id = "${manufacturer.lowercase(Locale.ROOT)} ${brand.lowercase(Locale.ROOT)}"
+        val miuiRegion = propReader("ro.miui.region").uppercase(Locale.ROOT)
+        val miuiBuildRegion = propReader("ro.miui.build.region").uppercase(Locale.ROOT)
+        val hwc = propReader("ro.boot.hwc").uppercase(Locale.ROOT)
+        val oppoRegion = propReader("persist.sys.oppo.region").uppercase(Locale.ROOT)
+        val oplusRegion = propReader("ro.oplus.region").uppercase(Locale.ROOT)
+        val oplusMark = propReader("ro.oplus.regionmark").uppercase(Locale.ROOT)
+        val vendorOplusMark = propReader("ro.vendor.oplus.regionmark").uppercase(Locale.ROOT)
+        val persistOplusRegion = propReader("persist.sys.oplus.region").uppercase(Locale.ROOT)
+        val localeRegion = propReader("ro.product.locale.region").uppercase(Locale.ROOT)
+        val vivoCountry = propReader("ro.vivo.product.overseas").lowercase(Locale.ROOT)
+        val cscCountry = propReader("ro.csc.countryiso_code").uppercase(Locale.ROOT)
+        val cscSales = propReader("ro.csc.sales_code").uppercase(Locale.ROOT)
 
         if (miuiRegion == "CN" || miuiBuildRegion == "CN" || hwc == "CN" ||
             oppoRegion == "CN" || oplusRegion == "CN" || oplusMark == "CN" ||
@@ -129,8 +132,8 @@ object DeviceInspector {
 
         if (id.contains("lenovo")) {
             val zuiVersion = propReader("ro.zui.version")
-            val lenovoRegion = propReader("ro.lenovo.region").uppercase()
-            val zuiRegion = propReader("persist.sys.zui.region").uppercase()
+            val lenovoRegion = propReader("ro.lenovo.region").uppercase(Locale.ROOT)
+            val zuiRegion = propReader("persist.sys.zui.region").uppercase(Locale.ROOT)
             if (lenovoRegion == "CN" || zuiRegion == "CN" ||
                 (zuiVersion.isNotBlank() && localeRegion == "CN")
             ) {
@@ -140,7 +143,7 @@ object DeviceInspector {
         }
 
         if (id.contains("honor")) {
-            val mscCountry = propReader("msc.config.country").uppercase()
+            val mscCountry = propReader("msc.config.country").uppercase(Locale.ROOT)
             val hwOptb = propReader("ro.config.hw_optb")
             if (mscCountry == "CN" || hwOptb == "156" || localeRegion == "CN") {
                 return RomRegion.CN
@@ -149,7 +152,7 @@ object DeviceInspector {
         }
 
         if (id.contains("zte") || id.contains("nubia") || id.contains("redmagic")) {
-            val nubiaRom = propReader("ro.build.nubia.rom.code").uppercase()
+            val nubiaRom = propReader("ro.build.nubia.rom.code").uppercase(Locale.ROOT)
             if (localeRegion == "CN" || nubiaRom.contains("CN")) {
                 return RomRegion.CN
             }
@@ -163,9 +166,15 @@ object DeviceInspector {
         return RomRegion.GLOBAL
     }
 
+    private val systemPropGetMethod: Method? by lazy {
+        runCatching {
+            val clazz = Class.forName("android.os.SystemProperties")
+            clazz.getMethod("get", String::class.java, String::class.java)
+        }.getOrNull()
+    }
+
     private fun getSystemProp(key: String): String = runCatching {
-        val clazz = Class.forName("android.os.SystemProperties")
-        val get = clazz.getMethod("get", String::class.java, String::class.java)
-        get.invoke(null, key, "") as? String ?: ""
+        val method = systemPropGetMethod ?: return@runCatching ""
+        method.invoke(null, key, "") as? String ?: ""
     }.getOrDefault("")
 }

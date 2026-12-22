@@ -2,6 +2,7 @@ package vn.xachandgo.adb.features
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -65,7 +66,7 @@ class OptimizationEngineTest {
 
         val rb = engine.rollback(saved[0])
         assertTrue(rb.isSuccess)
-        assertTrue(adb.executedCommands.contains("pm enable com.miui.analytics"))
+        assertTrue(adb.executedCommands.contains("pm enable --user 0 com.miui.analytics"))
         assertTrue(snapshots.loadAll().isEmpty())
     }
 
@@ -137,6 +138,7 @@ class OptimizationEngineTest {
 
         assertTrue(engine.rollback(snap).isSuccess)
         assertTrue(adb.executedCommands.contains("settings put global private_dns_mode opportunistic"))
+        assertTrue(adb.executedCommands.contains("settings delete global private_dns_specifier"))
     }
 
     @Test
@@ -411,7 +413,7 @@ class OptimizationEngineTest {
         adb.handler = { cmd ->
             when {
                 cmd == "dumpsys battery" -> ShellResult(0, "level: 85\ntemperature: 345")
-                cmd == "df -k /data" -> ShellResult(0, "Filesystem 1K-blocks Used Available Use% Mounted on\n/dev/sda 104857600 52428800 52428800 50% /data")
+                cmd == "df -Pk /data" -> ShellResult(0, "Filesystem 1K-blocks Used Available Use% Mounted on\n/dev/sda 104857600 52428800 52428800 50% /data")
                 cmd == "cat /proc/meminfo" -> ShellResult(0, "MemTotal: 8192000 kB\nMemAvailable: 4096000 kB")
                 cmd == "wm density" -> ShellResult(0, "Physical density: 440\nOverride density: 400")
                 cmd == "settings get global adb_enabled" -> ShellResult(0, "1")
@@ -476,9 +478,9 @@ class OptimizationEngineTest {
                     ShellResult(1, "", "Failure [DELETE_FAILED_INTERNAL_ERROR]")
                 cmd == "pm suspend --user 0 com.bbk.iqoo.logsystem" ->
                     ShellResult(0, "Package com.bbk.iqoo.logsystem new suspended state: true")
-                cmd == "cmd package install-existing com.vivo.browser" ->
+                cmd == "cmd package install-existing --user 0 com.vivo.browser" ->
                     ShellResult(1, "", "Unknown command: install-existing")
-                cmd == "pm install-existing com.vivo.browser" ->
+                cmd == "pm install-existing --user 0 com.vivo.browser" ->
                     ShellResult(0, "Package com.vivo.browser installed for user: 0")
                 else -> ShellResult(0, "")
             }
@@ -500,8 +502,8 @@ class OptimizationEngineTest {
 
         // Rollback uninstall-user0 via install-existing (including pm fallback) and unsuspend
         assertTrue(engine.rollback(u0Snap).isSuccess)
-        assertTrue(adb.executedCommands.contains("cmd package install-existing com.vivo.browser"))
-        assertTrue(adb.executedCommands.contains("pm install-existing com.vivo.browser"))
+        assertTrue(adb.executedCommands.contains("cmd package install-existing --user 0 com.vivo.browser"))
+        assertTrue(adb.executedCommands.contains("pm install-existing --user 0 com.vivo.browser"))
         assertTrue(engine.rollback(suspSnap).isSuccess)
         assertTrue(adb.executedCommands.contains("pm unsuspend --user 0 com.bbk.iqoo.logsystem"))
         assertTrue(snapshots.loadAll().isEmpty())
@@ -604,5 +606,195 @@ class OptimizationEngineTest {
             "Expected SecurityException promoted to first line, got: ${res.error}",
             res.error.lineSequence().first().contains("SecurityException")
         )
+    }
+
+    @Test
+    fun `rollback rejects injection in setting_system, private_dns, animation_scale, and refresh_rate`() = runBlocking {
+        val badSystemKey = SnapshotEntry("s1", "setting_system", "screen_off_timeout; reboot", "15000", 1L)
+        val badLocaleVal = SnapshotEntry("s2", "setting_system", "system_locales", "vi-VN; id", 1L)
+        val badDnsMode = SnapshotEntry("d1", "setting_global", "private_dns", "invalid;reboot|", 1L)
+        val badDnsHost = SnapshotEntry("d2", "setting_global", "private_dns", "hostname|dns.com;reboot", 1L)
+        val badDnsHostEmpty = SnapshotEntry("d3", "setting_global", "private_dns", "HOSTNAME|", 1L)
+        val badAnim = SnapshotEntry("a1", "setting_global", "animation_scale", "1.0|0.5;id|1.0", 1L)
+        val badRefresh = SnapshotEntry("r1", "setting_refresh_rate", "refresh_rate", "60.0|999;id", 1L)
+        snapshots.record(badRefresh)
+
+        listOf(badSystemKey, badLocaleVal, badDnsMode, badDnsHost, badDnsHostEmpty, badAnim, badRefresh).forEach {
+            assertFalse("Expected rollback to reject $it", engine.rollback(it).isSuccess)
+        }
+        assertTrue("No ADB command should have run for rejected rollbacks", adb.executedCommands.isEmpty())
+        assertEquals("Invalid refresh_rate snapshot must stay recorded", 1, snapshots.loadAll().size)
+
+        // Valid uppercase HOSTNAME restores case-insensitively
+        val okDns = SnapshotEntry("d4", "setting_global", "private_dns", "HOSTNAME|dns.quad9.net", 1L)
+        assertTrue(engine.rollback(okDns).isSuccess)
+        assertTrue(adb.executedCommands.contains("settings put global private_dns_mode hostname"))
+        assertTrue(adb.executedCommands.contains("settings put global private_dns_specifier dns.quad9.net"))
+    }
+
+    @Test
+    fun `fixGmsNotifications and doze delete tolerate partial failures without aborting remaining commands`() = runBlocking {
+        adb.handler = { cmd ->
+            when {
+                cmd.contains("com.missing.app") -> ShellResult(1, "", "Unknown package: com.missing.app")
+                cmd == "cmd device_config delete device_idle light_after_inactive_to" -> ShellResult(1, "", "not found")
+                else -> ShellResult(0, "")
+            }
+        }
+        val notifRes = engine.fixGmsNotifications(
+            TestFixtures.device(),
+            TestFixtures.xiaomiCnDriver(),
+            listOf("com.missing.app", "com.zing.zalo")
+        )
+        assertFalse(notifRes.isSuccess)
+        assertTrue(adb.executedCommands.contains("dumpsys deviceidle whitelist +com.zing.zalo"))
+        assertTrue(adb.executedCommands.contains("am set-standby-bucket com.zing.zalo active"))
+
+        val dozeRes = engine.setAggressiveDoze(TestFixtures.device(sdkInt = 34), TestFixtures.xiaomiCnDriver(), false)
+        assertFalse(dozeRes.isSuccess)
+        assertTrue(adb.executedCommands.contains("cmd device_config delete device_idle inactive_to"))
+        assertTrue(adb.executedCommands.contains("cmd device_config delete device_idle locating_to"))
+
+        adb.executedCommands.clear()
+        val dozeRb = engine.rollback(SnapshotEntry("doze", "device_config_doze", "aggressive_doze", "|||", 1L))
+        assertFalse(dozeRb.isSuccess)
+        assertTrue(adb.executedCommands.contains("cmd device_config delete device_idle sensing_to"))
+        assertTrue(adb.executedCommands.contains("cmd device_config delete device_idle locating_to"))
+    }
+
+    @Test
+    fun `banking check requires adb_wifi_enabled off and hideAdbForBanking disables it`() = runBlocking {
+        adb.handler = { cmd ->
+            when (cmd) {
+                "settings get global adb_enabled" -> ShellResult(0, "0")
+                "settings get global development_settings_enabled" -> ShellResult(0, "0")
+                "settings get global adb_wifi_enabled" -> ShellResult(0, "1")
+                else -> ShellResult(0, "")
+            }
+        }
+        val inspected = engine.inspectAppliedFeatures(TestFixtures.device(), TestFixtures.xiaomiCnDriver(), emptyList())
+        assertEquals(ApplyPhase.NOT_APPLIED, inspected.featureStatuses[FeatureId.BANKING_HIDE_ADB]?.phase)
+
+        assertTrue(engine.hideAdbForBanking(TestFixtures.device(), TestFixtures.xiaomiCnDriver()).isSuccess)
+        assertTrue(adb.executedCommands.contains("settings put global adb_wifi_enabled 0"))
+        val wifiIdx = adb.executedCommands.indexOf("settings put global adb_wifi_enabled 0")
+        val adbIdx = adb.executedCommands.indexOf("settings put global adb_enabled 0")
+        assertTrue(wifiIdx in 0 until adbIdx)
+    }
+
+    @Test
+    fun `readDeviceDiagnostics handles wrapped df -Pk lines and negative battery temp`() = runBlocking {
+        adb.handler = { cmd ->
+            when (cmd) {
+                "dumpsys battery" -> ShellResult(0, "level: 50\ntemperature: -15")
+                "df -Pk /data" -> ShellResult(
+                    0,
+                    "Filesystem 1024-blocks Used Available Capacity Mounted on\n" +
+                        "/dev/block/platform/soc/1d84000.ufshc/by-name/userdata\n" +
+                        "    104857600 52428800 41943040 50% /data"
+                )
+                "cat /proc/meminfo" -> ShellResult(1, "", "Permission denied")
+                else -> ShellResult(0, "")
+            }
+        }
+        val diag = engine.readDeviceDiagnostics()
+        assertEquals(50, diag.batteryLevel)
+        assertEquals(-1.5, diag.batteryTempC!!, 0.01)
+        assertEquals(40.0, diag.freeStorageGb!!, 0.1)
+        assertEquals(null, diag.totalRamMb)
+    }
+
+    @Test
+    fun `inspectAppliedFeatures checks locales regex, stock 60Hz refresh rate, and failed setting errors`() = runBlocking {
+        adb.handler = { cmd ->
+            when (cmd) {
+                "settings get system system_locales" -> ShellResult(0, "device")
+                "settings get system peak_refresh_rate" -> ShellResult(0, "60.0")
+                "dumpsys display" -> ShellResult(0, "DisplayMode{id=1, fps=60.0}\nDisplayMode{id=2, fps=120.0}")
+                "settings get global ram_expand_size" -> ShellResult(1, "", "SecurityException: denied")
+                else -> ShellResult(0, "")
+            }
+        }
+        val inspected = engine.inspectAppliedFeatures(TestFixtures.device(sdkInt = 34), TestFixtures.xiaomiCnDriver(), emptyList())
+        assertEquals(ApplyPhase.NOT_APPLIED, inspected.featureStatuses[FeatureId.FORCE_LOCALE_VI]?.phase)
+        assertEquals(ApplyPhase.NOT_APPLIED, inspected.featureStatuses[FeatureId.REFRESH_RATE]?.phase)
+        assertFalse(inspected.ramExpandSupported)
+        assertEquals(ApplyPhase.UNAVAILABLE, inspected.featureStatuses[FeatureId.RAM_PLUS_OFF]?.phase)
+    }
+
+    @Test
+    fun `probeUnrestrictedPackages fails closed on error or unparsed output and chunks over 20 packages`() = runBlocking {
+        adb.handler = { ShellResult(1, "", "shell error") }
+        assertEquals(emptySet<String>(), engine.probeUnrestrictedPackages(listOf("com.a.one", "com.b.two")))
+
+        adb.handler = { ShellResult(0, "garbled non-matching output") }
+        assertEquals(emptySet<String>(), engine.probeUnrestrictedPackages(listOf("com.a.one", "com.b.two")))
+
+        adb.executedCommands.clear()
+        val many = (1..25).map { "com.test.app$it" }
+        adb.handler = { cmd ->
+            val lines = many.filter { cmd.contains("__PKG__:$it=") }.joinToString("\n") {
+                "__PKG__:$it=10|allow"
+            }
+            ShellResult(0, lines)
+        }
+        val result = engine.probeUnrestrictedPackages(many)
+        assertEquals(25, result.size)
+        assertEquals(2, adb.executedCommands.size)
+    }
+
+    @Test
+    fun `disableBloatwareSafe returns last fallback error and normalizes not allowed`() = runBlocking {
+        adb.handler = { cmd ->
+            when {
+                cmd.startsWith("pm disable-user") -> ShellResult(0, "Exception: not allowed to disable")
+                cmd.startsWith("pm uninstall") -> ShellResult(1, "", "Failure [DELETE_FAILED_INTERNAL_ERROR]")
+                cmd.startsWith("pm suspend") -> ShellResult(1, "", "Suspend denied on OEM ROM")
+                else -> ShellResult(0, "")
+            }
+        }
+        val res = engine.disableBloatwareSafe(
+            TestFixtures.device(),
+            TestFixtures.xiaomiCnDriver(),
+            BloatwareEntry("com.oem.bloat", "Bloat", "Recommended", "Desc")
+        )
+        assertFalse(res.isSuccess)
+        assertTrue(res.error.contains("Suspend denied on OEM ROM"))
+    }
+
+    @Test
+    fun `runArtDexopt times out cleanly and prior state snapshots are removed on direct disable`() = runBlocking {
+        val slowAdb = object : FakeAdbShellGateway(isSessionConnected = true) {
+            override suspend fun exec(command: String): ShellResult {
+                if (command == "cmd package bg-dexopt-job") {
+                    delay(250L)
+                }
+                return super.exec(command)
+            }
+        }
+        val shortEngine = OptimizationEngine(slowAdb, snapshots, dexoptTimeoutMs = 40L)
+        val artRes = shortEngine.runArtDexopt(TestFixtures.device(), TestFixtures.xiaomiCnDriver())
+        assertFalse(artRes.isSuccess)
+        assertTrue(artRes.error.contains("quá thời gian chờ"))
+
+        adb.handler = { cmd ->
+            when (cmd) {
+                "dumpsys power" -> ShellResult(0, "mFixedPerformanceModeEnabled=true")
+                "am get-standby-bucket com.shopee.vn" -> ShellResult(0, "20")
+                "cmd appops get com.shopee.vn RUN_ANY_IN_BACKGROUND" -> ShellResult(0, "RUN_ANY_IN_BACKGROUND: ignore")
+                else -> ShellResult(0, "")
+            }
+        }
+        val dev = TestFixtures.device(sdkInt = 34)
+        val drv = TestFixtures.xiaomiCnDriver()
+        assertTrue(engine.setFixedPerformanceMode(dev, drv, true).isSuccess)
+        assertEquals("true", snapshots.loadAll().single { it.type == "power_fixed_perf" }.previousValue)
+        assertTrue(engine.setFixedPerformanceMode(dev, drv, false).isSuccess)
+        assertTrue(snapshots.loadAll().none { it.type == "power_fixed_perf" })
+
+        assertTrue(engine.setAppStandbyRestriction(dev, drv, "com.shopee.vn", true).isSuccess)
+        assertEquals("working_set|ignore", snapshots.loadAll().single { it.type == "app_standby" }.previousValue)
+        assertTrue(engine.setAppStandbyRestriction(dev, drv, "com.shopee.vn", false).isSuccess)
+        assertTrue(snapshots.loadAll().none { it.type == "app_standby" })
     }
 }

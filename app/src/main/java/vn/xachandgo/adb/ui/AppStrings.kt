@@ -4,6 +4,7 @@ import vn.xachandgo.adb.core.AppGroupContext
 import vn.xachandgo.adb.core.DeviceInfo
 import vn.xachandgo.adb.core.ExportedConfigProfile
 import vn.xachandgo.adb.core.RomRegion
+import java.util.Locale
 
 data class AppStrings(
     val language: AppLanguage,
@@ -21,7 +22,6 @@ data class AppStrings(
     val topStatusDisconnected: String,
     val statusBusy: String,
     val statusBlockedPre2020: String,
-    val errorCardTitle: String,
     val errorDismiss: String,
     val errorSendGithub: String,
     val updateChecking: String,
@@ -76,7 +76,6 @@ data class AppStrings(
     val optimizeNeedAdbHint: String,
     val stepFinishTitle: String,
     val btnApplyAllOneTap: String,
-    val btnApplyAllRemaining: (Int) -> String,
     val btnApplyAllDone: String,
     val btnAutoCloseAdb: String,
     val finishDoneTitle: String,
@@ -111,20 +110,16 @@ data class AppStrings(
     val featBankingTitle: String,
     val featBankingDesc: String,
     val btnHideAdb: String,
-    val checklistDebloatTitle: String,
-    val checklistDebloatDesc: (Int, Int) -> String,
     val debloatNoDriver: String,
     val debloatSearchHint: String,
     val btnDebloatAllRecommended: (Int) -> String,
     val debloatProgressLabel: (Int, Int, Int) -> String,
     val filterAll: String,
     val filterRecommended: String,
-    val filterDisabled: String,
     val filterFrozen: String,
     val debloatEmptyFilter: String,
     val btnDisableApp: String,
     val btnDisabledApp: String,
-    val btnNotInstalledApp: String,
     val btnLockedTier: String,
     val btnFreezeApp: String,
     val btnFrozenApp: String,
@@ -164,8 +159,6 @@ data class AppStrings(
     val presetBatteryDesc: String,
     val presetSmoothTitle: String,
     val presetSmoothDesc: String,
-    val btnPreviewPresetItems: (Int) -> String,
-    val btnHidePresetItems: String,
     val tweaksSearchHint: String,
     val catAll: String,
     val catNotif: String,
@@ -297,13 +290,9 @@ data class AppStrings(
     val btnRevertTweak: String
         get() = if (language == AppLanguage.VI) "Khôi phục" else "Revert"
     val badgeUninstalledUser0: String
-        get() = if (language == AppLanguage.VI) "Đã gỡ an toàn" else "Removed (U0)"
-    val badgeRestrictedApp: String
-        get() = if (language == AppLanguage.VI) "Hạn chế nền" else "BG Restricted"
+        get() = if (language == AppLanguage.VI) "Đã gỡ an toàn" else "Removed (Safe)"
     val clearSearchDesc: String
         get() = if (language == AppLanguage.VI) "Xóa tìm kiếm" else "Clear search"
-    val btnRetryProfile: String
-        get() = if (language == AppLanguage.VI) "Thử tải lại hồ sơ" else "Retry profile"
     val updateSignatureConflictTitle: String
         get() = if (language == AppLanguage.VI) "Xung đột chữ ký APK" else "APK Signature Mismatch"
     val updateSignatureConflictDesc: String
@@ -407,12 +396,27 @@ data class AppStrings(
     val profileSavedToast: String
         get() = if (language == AppLanguage.VI) "Đã lưu file cấu hình JSON." else "Saved JSON profile file."
 
+    val profileSaveFailedToast: String
+        get() = if (language == AppLanguage.VI) "Không thể lưu file cấu hình." else "Could not save profile file."
+
+    val profileImportFailedToast: String
+        get() = if (language == AppLanguage.VI) "Không thể đọc file cấu hình JSON." else "Could not read JSON profile file."
+
+    val quickPairStartFailedToast: String
+        get() = if (language == AppLanguage.VI) "Không thể bật thông báo ghép đôi." else "Could not start pairing notification."
+
+    val statusPillReconnectAction: String
+        get() = if (language == AppLanguage.VI) "Chạm để kết nối lại nhanh" else "Tap to quick-reconnect"
+
+    val statusPillOpenHomeAction: String
+        get() = if (language == AppLanguage.VI) "Chạm để mở trang Kết nối" else "Tap to open Connection tab"
+
     fun profilePreviewSummary(profile: ExportedConfigProfile): String = if (language == AppLanguage.VI) {
         val src = listOf(profile.manufacturer, profile.model).filter { it.isNotBlank() }.joinToString(" ").ifBlank { profile.profileName }
-        "Nguồn: $src • Driver: ${profile.driverId.ifBlank { "?" }} • ${profile.appliedDriverTweakIds.size} tinh chỉnh OEM • ${profile.notificationPackages.size} app thông báo • ${profile.disabledPackages.size + profile.frozenPackages.size + profile.restrictedPackages.size} app quản lý • ${profile.savedAppGroups.size} nhóm app"
+        "Nguồn: $src • Hồ sơ: ${profile.driverId.ifBlank { "?" }} • ${profile.appliedDriverTweakIds.size} tinh chỉnh OEM • ${profile.notificationPackages.size} app thông báo • ${profile.disabledPackages.size + profile.frozenPackages.size + profile.restrictedPackages.size} app quản lý • ${profile.savedAppGroups.size} nhóm app"
     } else {
         val src = listOf(profile.manufacturer, profile.model).filter { it.isNotBlank() }.joinToString(" ").ifBlank { profile.profileName }
-        "Source: $src • Driver: ${profile.driverId.ifBlank { "?" }} • ${profile.appliedDriverTweakIds.size} OEM tweaks • ${profile.notificationPackages.size} notif apps • ${profile.disabledPackages.size + profile.frozenPackages.size + profile.restrictedPackages.size} managed apps • ${profile.savedAppGroups.size} lists"
+        "Source: $src • Profile: ${profile.driverId.ifBlank { "?" }} • ${profile.appliedDriverTweakIds.size} OEM tweaks • ${profile.notificationPackages.size} notif apps • ${profile.disabledPackages.size + profile.frozenPackages.size + profile.restrictedPackages.size} managed apps • ${profile.savedAppGroups.size} lists"
     }
 
     fun updateCertPairLabel(installedHex: String?, downloadedHex: String?): String? {
@@ -447,20 +451,26 @@ data class AppStrings(
     }
 
     fun tierLabel(removal: String): String = when (language) {
-        AppLanguage.VI -> when (removal.lowercase()) {
+        AppLanguage.VI -> when (removal.lowercase(Locale.US)) {
             "recommended" -> "Khuyên dùng"
             "advanced" -> "Nâng cao"
             "expert" -> "Chuyên sâu"
             "unsafe" -> "Hạn chế"
             else -> removal
         }
-        AppLanguage.EN -> removal
+        AppLanguage.EN -> when (removal.lowercase(Locale.US)) {
+            "recommended" -> "Recommended"
+            "advanced" -> "Advanced"
+            "expert" -> "Expert"
+            "unsafe" -> "Restricted"
+            else -> removal.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.US) else it.toString() }
+        }
     }
 
     fun snapshotTypeLabel(type: String): String = when (language) {
         AppLanguage.VI -> when (type) {
             "package_disable" -> "Tắt ứng dụng"
-            "package_uninstall_user0" -> "Gỡ an toàn (User 0)"
+            "package_uninstall_user0" -> "Gỡ an toàn (người dùng chính)"
             "package_suspend" -> "Đóng băng ứng dụng"
             "setting_global" -> "Cài đặt hệ thống"
             "setting_system" -> "Ngôn ngữ hệ thống"
@@ -474,7 +484,7 @@ data class AppStrings(
         }
         AppLanguage.EN -> when (type) {
             "package_disable" -> "Disabled App"
-            "package_uninstall_user0" -> "Removed (User 0)"
+            "package_uninstall_user0" -> "Removed (Current User)"
             "package_suspend" -> "Frozen App"
             "setting_global" -> "Global Setting"
             "setting_system" -> "System Setting"
@@ -540,10 +550,13 @@ data class AppStrings(
             "setting_global" -> when (snap.target) {
                 "private_dns" -> {
                     val parts = raw.split("|", limit = 2)
-                    val mode = parts.getOrNull(0).orEmpty()
+                    val mode = parts.getOrNull(0).orEmpty().lowercase(Locale.US)
                     val host = parts.getOrNull(1).orEmpty()
-                    if (mode == "hostname" && host.isNotBlank()) host
-                    else if (isVi) "Mặc định (Tự động)" else "Default (Auto)"
+                    when {
+                        mode == "hostname" && host.isNotBlank() -> host
+                        mode == "off" -> if (isVi) "Tắt" else "Off"
+                        else -> if (isVi) "Mặc định (Tự động)" else "Default (Auto)"
+                    }
                 }
                 "animation_scale" -> {
                     val first = raw.split("|").firstOrNull()?.takeIf { it.isNotBlank() && it != "null" } ?: "1.0"
@@ -553,8 +566,9 @@ data class AppStrings(
             }
             "setting_refresh_rate" -> {
                 val peak = raw.split("|").getOrNull(1)?.trim().orEmpty()
-                if (peak.isBlank() || peak == "null") {
-                    if (isVi) "Mặc định" else "Default"
+                val peakValue = peak.toDoubleOrNull()
+                if (peak.isBlank() || peak == "null" || (peakValue != null && peakValue <= 0.0)) {
+                    if (isVi) "Mặc định" else "Auto"
                 } else {
                     "${peak.substringBefore('.')}Hz"
                 }
@@ -611,8 +625,7 @@ data class AppStrings(
             topStatusConnected = "Đã kết nối",
             topStatusDisconnected = "Chưa kết nối",
             statusBusy = "Đang xử lý...",
-            statusBlockedPre2020 = "Khóa an toàn (< 2020)",
-            errorCardTitle = "Phát hiện lỗi",
+            statusBlockedPre2020 = "Chỉ xem (<2020)",
             errorDismiss = "Đóng",
             errorSendGithub = "Gửi lỗi GitHub",
             updateChecking = "Đang kiểm tra bản cập nhật...",
@@ -668,7 +681,7 @@ data class AppStrings(
             btnQuickPairNotif = "Ghép đôi qua thông báo",
             btnStopQuickPairNotif = "Tắt thông báo ghép đôi",
             quickPairNotifActiveBadge = "Thông báo ghép đôi đang bật",
-            quickPairNotifDesc = "Mở Ghép đôi bằng mã -> kéo thanh thông báo -> gõ đúng 6 số.",
+            quickPairNotifDesc = "Mở Ghép đôi bằng mã → kéo thanh thông báo → gõ đúng 6 số.",
             btnToggleManualPair = "Nhập cổng & mã thủ công",
             btnHideManualPair = "Ẩn nhập thủ công",
             sectionAppUpdate = "Cập nhật ứng dụng",
@@ -678,7 +691,6 @@ data class AppStrings(
             optimizeNeedAdbHint = "Kết nối ADB ở bước 1 để tự động đồng bộ và áp dụng tối ưu.",
             stepFinishTitle = "Tự đóng ADB để dùng Ngân hàng",
             btnApplyAllOneTap = "Tối ưu ngay (1 chạm)",
-            btnApplyAllRemaining = { rem -> "Tối ưu ngay ($rem mục)" },
             btnApplyAllDone = "Đã tối ưu 100%",
             btnAutoCloseAdb = "Tự đóng ADB & Kết thúc",
             finishDoneTitle = "Đã đóng ADB an toàn",
@@ -713,20 +725,16 @@ data class AppStrings(
             featBankingTitle = "Ẩn gỡ lỗi cho Ngân hàng & VNeID",
             featBankingDesc = "Tắt gỡ lỗi và Tùy chọn nhà phát triển rồi ngắt phiên kết nối an toàn.",
             btnHideAdb = "Đóng ADB ngay",
-            checklistDebloatTitle = "Dọn ứng dụng rác khuyên dùng",
-            checklistDebloatDesc = { done, total -> "Đã tắt $done/$total ứng dụng rác an toàn" },
             debloatNoDriver = "Chưa có hồ sơ máy hợp lệ.",
             debloatSearchHint = "Tìm tên ứng dụng hoặc mã gói...",
             btnDebloatAllRecommended = { count -> "Dọn nhanh Khuyên dùng ($count app)" },
             debloatProgressLabel = { pct, done, total -> "Đã dọn $pct% ($done/$total app Khuyên dùng)" },
             filterAll = "Tất cả",
             filterRecommended = "Khuyên dùng",
-            filterDisabled = "Đã tắt",
             filterFrozen = "Đã đóng băng",
             debloatEmptyFilter = "Không có ứng dụng nào khớp bộ lọc.",
             btnDisableApp = "Tắt",
             btnDisabledApp = "Đã tắt",
-            btnNotInstalledApp = "Chưa cài",
             btnLockedTier = "Khóa",
             btnFreezeApp = "Đóng băng",
             btnFrozenApp = "Đã đóng băng",
@@ -740,12 +748,12 @@ data class AppStrings(
             btnCopyLogs = "Sao chép nhật ký",
             btnShareLogs = "Chia sẻ tệp nhật ký",
             copiedLogsToast = "Đã sao chép nhật ký chẩn đoán (đã che mã ghép đôi).",
-            dialogBugTitle = "Gửi báo lỗi lên GitHub (@Tiendat99)",
+            dialogBugTitle = "Gửi báo lỗi lên GitHub",
             dialogBugSubtitle = "Nhật ký chẩn đoán tự động ẩn mã ghép đôi 6 số trước khi gửi.",
             dialogBugDescLabel = "Mô tả lỗi bạn gặp phải",
             dialogBugDescPlaceholder = "Ví dụ: Ghép đôi báo lỗi hoặc không tắt được ứng dụng...",
             dialogBugPreviewLabel = "Xem trước dữ liệu chẩn đoán",
-            dialogBugSubmitGithub = "Sao chép & Mở trang báo lỗi GitHub",
+            dialogBugSubmitGithub = "Sao chép & Mở GitHub",
             dialogCancel = "Hủy",
             navHome = "Trang chủ",
             navTweaks = "Tinh chỉnh",
@@ -757,9 +765,9 @@ data class AppStrings(
             errorFixPairAdb = "Mở ghép đôi ADB",
             errorFixReloadDriver = "Thử tải lại hồ sơ",
             healthBatteryLabel = { pct, temp ->
-                if (temp != null) "Pin $pct% (${"%.1f".format(temp)}°C)" else "Pin $pct%"
+                if (temp != null) "Pin $pct% (${"%.1f".format(Locale.US, temp)}°C)" else "Pin $pct%"
             },
-            healthStorageLabel = { freeGb -> "Trống ${"%.1f".format(freeGb)} GB" },
+            healthStorageLabel = { freeGb -> "Trống ${"%.1f".format(Locale.US, freeGb)} GB" },
             healthRamLabel = { freeMb -> "RAM trống ${freeMb} MB" },
             presetRecommendedTitle = "Chuẩn (Khuyên dùng)",
             presetRecommendedDesc = "Mượt, chặn quảng cáo DNS, chống trễ thông báo, dọn rác an toàn.",
@@ -767,8 +775,6 @@ data class AppStrings(
             presetBatteryDesc = "Thêm đóng băng nền sâu, ngủ sâu Doze nhanh, dọn bộ nhớ đệm.",
             presetSmoothTitle = "Mượt & Game",
             presetSmoothDesc = "Hiệu ứng 0.5x, tắt làm mờ nặng, chạm nhạy 250ms, làm mới mượt.",
-            btnPreviewPresetItems = { count -> "Xem danh sách mục tối ưu ($count)" },
-            btnHidePresetItems = "Thu gọn danh sách",
             tweaksSearchHint = "Tìm tinh chỉnh (ví dụ: DNS, 120Hz, Pin, Mờ)...",
             catAll = "Tất cả",
             catNotif = "Thông báo",
@@ -809,7 +815,7 @@ data class AppStrings(
             featRamPlusDesc = "Giảm ghi bộ nhớ flash trên máy Samsung / tương thích (khởi động lại sau khi đổi).",
             btnRamPlusOff = "Tắt (0 MB)",
             btnRamPlusDefault = "Mặc định (4 GB)",
-            featCaptiveTitle = "Tắt kiểm tra cổng Wi-Fi (Captive Portal)",
+            featCaptiveTitle = "Tắt kiểm tra dấu chấm than Wi-Fi",
             featCaptiveDesc = "Khắc phục tình trạng Wi-Fi báo dấu chấm than (!) dù vẫn có mạng trên ROM nội địa.",
             btnCaptiveOff = "Tắt kiểm tra",
             btnCaptiveDefault = "Mặc định",
@@ -855,8 +861,7 @@ data class AppStrings(
             topStatusConnected = "Connected",
             topStatusDisconnected = "Offline",
             statusBusy = "Working...",
-            statusBlockedPre2020 = "Safety Lock (< 2020)",
-            errorCardTitle = "Error Detected",
+            statusBlockedPre2020 = "Read-only (<2020)",
             errorDismiss = "Dismiss",
             errorSendGithub = "Report on GitHub",
             updateChecking = "Checking for updates...",
@@ -912,7 +917,7 @@ data class AppStrings(
             btnQuickPairNotif = "Pair via Notification",
             btnStopQuickPairNotif = "Stop Pairing Notification",
             quickPairNotifActiveBadge = "Pairing notification active",
-            quickPairNotifDesc = "Open Pair with code -> pull down notification -> enter 6 digits.",
+            quickPairNotifDesc = "Open Pair with code → pull down notification → enter 6 digits.",
             btnToggleManualPair = "Enter port & code manually",
             btnHideManualPair = "Hide manual input",
             sectionAppUpdate = "App Updates",
@@ -922,7 +927,6 @@ data class AppStrings(
             optimizeNeedAdbHint = "Connect Wireless ADB in Step 1 to verify and apply optimizations.",
             stepFinishTitle = "Close ADB for Banking",
             btnApplyAllOneTap = "Optimize Now (1-Tap)",
-            btnApplyAllRemaining = { rem -> "Optimize Now ($rem items)" },
             btnApplyAllDone = "100% Optimized",
             btnAutoCloseAdb = "Close ADB & Finish",
             finishDoneTitle = "ADB Closed Safely",
@@ -936,7 +940,7 @@ data class AppStrings(
             badgeUnavailable = "Unavailable",
             featNotifTitle = "Notification Delay Fix",
             featNotifDesc = "Whitelists Google Services and messaging apps from Doze limits.",
-            featNotifInputLabel = "Package IDs (comma separated)",
+            featNotifInputLabel = "App package names (comma separated)",
             btnApplyNotif = "Apply Background Whitelist",
             btnOpenAutostart = "Open OEM Autostart",
             featDnsTitle = "Ad-Blocking Private DNS",
@@ -952,25 +956,21 @@ data class AppStrings(
             featLocaleDesc = "Applies vi-VN system locale on supported China ROMs.",
             btnApplyLocaleVi = "Apply vi-VN",
             featArtTitle = "ART App Compilation",
-            featArtDesc = "Runs background dexopt compilation for smoother app launches.",
+            featArtDesc = "Runs background optimization for smoother app launches.",
             btnRunArt = "Run Now",
             featBankingTitle = "Hide ADB for Banking / VNeID",
             featBankingDesc = "Disables ADB & Developer Options, then safely closes the session.",
             btnHideAdb = "Close ADB Now",
-            checklistDebloatTitle = "Clean Recommended Bloatware",
-            checklistDebloatDesc = { done, total -> "Safely disabled $done/$total recommended apps" },
             debloatNoDriver = "No valid OEM profile loaded.",
-            debloatSearchHint = "Filter by app name or package ID...",
+            debloatSearchHint = "Filter by app name or package...",
             btnDebloatAllRecommended = { count -> "Clean All Recommended ($count)" },
             debloatProgressLabel = { pct, done, total -> "$pct% Cleaned ($done/$total Recommended)" },
             filterAll = "All",
             filterRecommended = "Recommended",
-            filterDisabled = "Disabled",
             filterFrozen = "Frozen",
             debloatEmptyFilter = "No packages match the selected filter.",
             btnDisableApp = "Disable",
             btnDisabledApp = "Disabled",
-            btnNotInstalledApp = "Not Installed",
             btnLockedTier = "Locked",
             btnFreezeApp = "Freeze",
             btnFrozenApp = "Frozen",
@@ -984,12 +984,12 @@ data class AppStrings(
             btnCopyLogs = "Copy Logs",
             btnShareLogs = "Share Log File",
             copiedLogsToast = "Copied sanitized diagnostic logs to clipboard.",
-            dialogBugTitle = "Report Bug to GitHub (@Tiendat99)",
+            dialogBugTitle = "Report Bug to GitHub",
             dialogBugSubtitle = "Diagnostic logs automatically redact 6-digit pairing codes.",
             dialogBugDescLabel = "Describe what went wrong",
-            dialogBugDescPlaceholder = "Example: Pairing failed or debloat returned SecurityException...",
+            dialogBugDescPlaceholder = "Example: Pairing failed or disabling an app was blocked...",
             dialogBugPreviewLabel = "Diagnostic Payload Preview",
-            dialogBugSubmitGithub = "Copy Logs & Open GitHub Issue",
+            dialogBugSubmitGithub = "Copy & Open Issue",
             dialogCancel = "Cancel",
             navHome = "Home",
             navTweaks = "Tweaks",
@@ -1001,9 +1001,9 @@ data class AppStrings(
             errorFixPairAdb = "Open ADB Pairing",
             errorFixReloadDriver = "Retry Profile Load",
             healthBatteryLabel = { pct, temp ->
-                if (temp != null) "Battery $pct% (${"%.1f".format(temp)}°C)" else "Battery $pct%"
+                if (temp != null) "Battery $pct% (${"%.1f".format(Locale.US, temp)}°C)" else "Battery $pct%"
             },
-            healthStorageLabel = { freeGb -> "${"%.1f".format(freeGb)} GB free" },
+            healthStorageLabel = { freeGb -> "${"%.1f".format(Locale.US, freeGb)} GB free" },
             healthRamLabel = { freeMb -> "${freeMb} MB RAM free" },
             presetRecommendedTitle = "Balanced (Recommended)",
             presetRecommendedDesc = "Smooth UI, ad-blocking DNS, instant alerts, safe bloat cleanup.",
@@ -1011,8 +1011,6 @@ data class AppStrings(
             presetBatteryDesc = "Adds deep background freeze, faster Doze sleep, and cache trim.",
             presetSmoothTitle = "Smooth & Gaming",
             presetSmoothDesc = "0.5x animations, no window blur, 250ms touch, high refresh rate.",
-            btnPreviewPresetItems = { count -> "Preview items to apply ($count)" },
-            btnHidePresetItems = "Hide item preview",
             tweaksSearchHint = "Search tweaks (e.g. DNS, 120Hz, Battery, Blur)...",
             catAll = "All",
             catNotif = "Notifications",
@@ -1021,7 +1019,7 @@ data class AppStrings(
             catPrivacyNet = "Privacy & Network",
             catCnBanking = "System & Banking",
             notifPickerHint = "Tap apps to keep instant notifications alive:",
-            notifCustomToggle = "Add custom package ID",
+            notifCustomToggle = "Add custom app package",
             featAnimInstant = "Instant (0.0x)",
             featRefreshTitle = "Display Refresh Rate",
             featRefreshDesc = "Lock 120Hz/90Hz smoothness or 60Hz battery saver (reversible to default).",
@@ -1053,12 +1051,12 @@ data class AppStrings(
             featRamPlusDesc = "Reduces swap overhead on Samsung & compatible OEMs (reboot applies).",
             btnRamPlusOff = "Off (0 MB)",
             btnRamPlusDefault = "Default (4 GB)",
-            featCaptiveTitle = "Disable Wi-Fi Captive Portal Probe",
+            featCaptiveTitle = "Disable Wi-Fi 'No Internet' Check",
             featCaptiveDesc = "Fixes false 'No Internet (!)' Wi-Fi warnings on China ROMs or restricted networks.",
-            btnCaptiveOff = "Disable Probe",
+            btnCaptiveOff = "Disable Check",
             btnCaptiveDefault = "Default",
             btnDnsQuad9 = "Quad9",
-            dnsCustomHint = "Custom DoT hostname (e.g. dns.nextdns.io)",
+            dnsCustomHint = "Custom DNS address (e.g. dns.nextdns.io)",
             btnDnsApplyCustom = "Set DNS",
             appsFilterAllInstalled = "All Installed",
             appsSearchAllHint = "Search any installed app to freeze or restrict background...",

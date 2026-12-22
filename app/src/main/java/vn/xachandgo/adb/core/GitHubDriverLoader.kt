@@ -5,10 +5,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import vn.xachandgo.adb.BuildConfig
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
 import java.security.MessageDigest
+import java.util.Locale
 
 data class BloatwareEntry(
     val pkg: String,
@@ -68,7 +71,8 @@ interface OemDriverRepository {
  */
 class GitHubDriverLoader(
     context: Context,
-    private val httpFetcher: DriverHttpFetcher = DefaultDriverHttpFetcher
+    private val httpFetcher: DriverHttpFetcher = DefaultDriverHttpFetcher,
+    private val enforceHostAllowlist: Boolean = (httpFetcher === DefaultDriverHttpFetcher)
 ) : OemDriverRepository {
 
     private val cacheDir = File(context.applicationContext.filesDir, "drivers").apply { mkdirs() }
@@ -81,44 +85,81 @@ class GitHubDriverLoader(
                     ?: DriverLoadResult.Error("Chưa cấu hình địa chỉ nguồn hồ sơ máy GitHub.")
             }
 
+            if (!isHttpsUrl(trimmedBase)) {
+                return@withContext DriverLoadResult.Error(
+                    "Lỗi bảo mật: Địa chỉ nguồn hồ sơ máy phải sử dụng HTTPS."
+                )
+            }
             val normalizedBase = if (trimmedBase.endsWith("/")) trimmedBase else "$trimmedBase/"
-            val manifestJson = httpFetcher.fetchText("${normalizedBase}manifest.json")
+            if (enforceHostAllowlist && !isAllowedDriverUrl(normalizedBase)) {
+                return@withContext DriverLoadResult.Error(
+                    "Lỗi bảo mật: Máy chủ nguồn hồ sơ máy không nằm trong danh sách tin cậy."
+                )
+            }
+
+            val manifestUrl = "${normalizedBase}manifest.json"
+            val manifestJson = httpFetcher.fetchText(manifestUrl)
             if (manifestJson == null) {
                 return@withContext loadAnyCachedFallback(device)
                     ?: DriverLoadResult.Error("Không tải được danh mục hồ sơ từ GitHub (hãy kiểm tra mạng hoặc đường dẫn nguồn).")
             }
 
-            val matched = runCatching { matchManifestEntry(manifestJson, device) }.getOrNull()
-                ?: return@withContext DriverLoadResult.Error("Không tìm thấy hồ sơ máy phù hợp cho ${device.manufacturer} (${device.romRegion}).")
+            val matched = try {
+                matchManifestEntry(manifestJson, device)
+            } catch (_: Throwable) {
+                return@withContext loadAnyCachedFallback(device)
+                    ?: DriverLoadResult.Error("Danh mục hồ sơ máy trên máy chủ không đúng định dạng JSON.")
+            } ?: return@withContext DriverLoadResult.Error(
+                "Không tìm thấy hồ sơ máy phù hợp cho ${device.manufacturer} (${device.romRegion})."
+            )
 
-            runCatching { File(cacheDir, "manifest.json").writeText(manifestJson) }
-
-            val fileName = matched.optString("file")
+            val fileName = matched.optString("file").trim()
             if (fileName.isBlank()) {
                 return@withContext DriverLoadResult.Error("Danh mục thiếu tên tệp hồ sơ máy.")
             }
-            val expectedSha = matched.optString("sha256", "")
-            val cacheFile = File(cacheDir, fileName)
+            val cacheFile = resolveCacheFile(cacheDir, fileName)
+                ?: return@withContext DriverLoadResult.Error("Lỗi bảo mật: Tên tệp hồ sơ máy không hợp lệ ($fileName).")
 
-            val driverRaw = httpFetcher.fetchText("${normalizedBase}$fileName")
+            val expectedSha = matched.optString("sha256", "").trim()
+            if (expectedSha.isBlank()) {
+                return@withContext DriverLoadResult.Error(
+                    "Lỗi bảo mật: Danh mục thiếu mã kiểm tra SHA-256 cho hồ sơ $fileName."
+                )
+            }
+
+            val driverUrl = "$normalizedBase$fileName"
+            if (enforceHostAllowlist && !isAllowedDriverUrl(driverUrl)) {
+                return@withContext DriverLoadResult.Error(
+                    "Lỗi bảo mật: Đường dẫn hồ sơ $fileName không nằm trong máy chủ tin cậy."
+                )
+            }
+
+            val driverRaw = httpFetcher.fetchText(driverUrl)
             if (driverRaw != null) {
-                if (expectedSha.isNotBlank() && !verifySha256(driverRaw, expectedSha)) {
+                if (!verifySha256(driverRaw, expectedSha)) {
                     return@withContext DriverLoadResult.Error("Lỗi bảo mật: Hồ sơ $fileName sai mã kiểm tra SHA-256.")
                 }
                 val parsed = runCatching { parseDriver(driverRaw, fromCache = false) }.getOrNull()
                     ?: return@withContext DriverLoadResult.Error("Hồ sơ $fileName không đúng định dạng JSON.")
-                cacheFile.writeText(driverRaw)
+                val savedDriver = runCatching { cacheFile.writeText(driverRaw, Charsets.UTF_8) }.isSuccess
+                if (savedDriver) {
+                    // Only cache manifest.json after driver JSON downloads and passes SHA-256 verification.
+                    runCatching { File(cacheDir, "manifest.json").writeText(manifestJson, Charsets.UTF_8) }
+                }
                 return@withContext DriverLoadResult.Success(parsed)
             }
 
-            if (cacheFile.exists()) {
-                val cachedRaw = cacheFile.readText()
-                if (expectedSha.isNotBlank() && !verifySha256(cachedRaw, expectedSha)) {
-                    return@withContext DriverLoadResult.Error("Lỗi bảo mật: Hồ sơ đệm $fileName sai mã kiểm tra SHA-256.")
-                }
-                val parsed = runCatching { parseDriver(cachedRaw, fromCache = true) }.getOrNull()
-                if (parsed != null) {
-                    return@withContext DriverLoadResult.Success(parsed)
+            if (cacheFile.exists() && cacheFile.isFile) {
+                val cachedRaw = runCatching { cacheFile.readText(Charsets.UTF_8) }.getOrNull()
+                if (cachedRaw != null) {
+                    if (!verifySha256(cachedRaw, expectedSha)) {
+                        return@withContext DriverLoadResult.Error("Lỗi bảo mật: Hồ sơ đệm $fileName sai mã kiểm tra SHA-256.")
+                    }
+                    val parsed = runCatching { parseDriver(cachedRaw, fromCache = true) }.getOrNull()
+                    if (parsed != null) {
+                        runCatching { File(cacheDir, "manifest.json").writeText(manifestJson, Charsets.UTF_8) }
+                        return@withContext DriverLoadResult.Success(parsed)
+                    }
                 }
             }
 
@@ -128,22 +169,22 @@ class GitHubDriverLoader(
     internal fun matchManifestEntry(manifestRaw: String, device: DeviceInfo): JSONObject? {
         val root = JSONObject(manifestRaw)
         val arr = root.getJSONArray("drivers")
-        val m = device.manufacturer.lowercase()
-        val b = device.brand.lowercase()
+        val m = device.manufacturer.lowercase(Locale.ROOT)
+        val b = device.brand.lowercase(Locale.ROOT)
         val regionName = device.romRegion.name
 
         var regionFallback: JSONObject? = null
         var genericFallback: JSONObject? = null
 
         for (i in 0 until arr.length()) {
-            val item = arr.getJSONObject(i)
-            val id = item.optString("id")
+            val item = arr.optJSONObject(i) ?: continue
+            val id = item.optString("id").trim()
             if (id == "generic_global") genericFallback = item
 
             val manufacturers = item.optJSONArray("manufacturers") ?: continue
             val matchesBrand = (0 until manufacturers.length()).any { idx ->
-                val token = manufacturers.getString(idx).lowercase()
-                m.contains(token) || (b.isNotBlank() && b.contains(token))
+                val token = manufacturers.optString(idx).trim().lowercase(Locale.ROOT)
+                token.isNotEmpty() && ((m.isNotBlank() && m.contains(token)) || (b.isNotBlank() && b.contains(token)))
             }
             if (!matchesBrand) continue
 
@@ -159,57 +200,75 @@ class GitHubDriverLoader(
 
     private fun loadAnyCachedFallback(device: DeviceInfo): DriverLoadResult? {
         val cachedManifest = File(cacheDir, "manifest.json")
-        if (cachedManifest.exists()) {
+        if (cachedManifest.exists() && cachedManifest.isFile) {
             val matched = runCatching {
-                matchManifestEntry(cachedManifest.readText(), device)
+                matchManifestEntry(cachedManifest.readText(Charsets.UTF_8), device)
             }.getOrNull()
-            val fileName = matched?.optString("file").orEmpty()
-            val expectedSha = matched?.optString("sha256", "").orEmpty()
-            if (fileName.isNotBlank()) {
-                val cachedDriver = File(cacheDir, fileName)
-                if (cachedDriver.exists()) {
-                    val raw = cachedDriver.readText()
-                    if (expectedSha.isBlank() || verifySha256(raw, expectedSha)) {
-                        val parsed = runCatching { parseDriver(raw, fromCache = true) }.getOrNull()
-                        if (parsed != null) return DriverLoadResult.Success(parsed)
-                    }
+            val fileName = matched?.optString("file").orEmpty().trim()
+            val expectedSha = matched?.optString("sha256", "").orEmpty().trim()
+            val cachedDriver = if (fileName.isNotBlank()) resolveCacheFile(cacheDir, fileName) else null
+            if (cachedDriver != null && cachedDriver.exists() && cachedDriver.isFile && expectedSha.isNotBlank()) {
+                val raw = runCatching { cachedDriver.readText(Charsets.UTF_8) }.getOrNull()
+                if (raw != null && verifySha256(raw, expectedSha)) {
+                    val parsed = runCatching { parseDriver(raw, fromCache = true) }.getOrNull()
+                    if (parsed != null) return DriverLoadResult.Success(parsed)
                 }
             }
         }
 
-        val m = device.manufacturer.lowercase()
-        val region = device.romRegion.name.lowercase()
+        val m = device.manufacturer.trim().lowercase(Locale.ROOT)
+        val region = device.romRegion.name.lowercase(Locale.ROOT)
         val driverFiles = cacheDir.listFiles()?.filter {
-            it.isFile && it.name.endsWith(".json") && it.name != "manifest.json"
+            it.isFile && isSafeFileName(it.name) && it.name != "manifest.json"
         }.orEmpty()
-        val candidate = driverFiles.firstOrNull {
-            it.name.contains(m) && it.name.contains(region)
-        } ?: driverFiles.firstOrNull { it.name.contains("generic") }
+        val candidate = if (m.isNotBlank()) {
+            driverFiles.firstOrNull {
+                val lower = it.name.lowercase(Locale.ROOT)
+                lower.contains(m) && region.isNotBlank() && lower.contains(region)
+            }
+        } else {
+            null
+        } ?: driverFiles.firstOrNull { it.name.lowercase(Locale.ROOT).contains("generic") }
+
         return candidate?.let { file ->
-            runCatching { DriverLoadResult.Success(parseDriver(file.readText(), fromCache = true)) }.getOrNull()
+            runCatching {
+                DriverLoadResult.Success(parseDriver(file.readText(Charsets.UTF_8), fromCache = true))
+            }.getOrNull()
         }
     }
 
     private fun parseDriver(raw: String, fromCache: Boolean): OemDriver {
         val obj = JSONObject(raw)
+        val id = obj.optString("id").trim()
+        val brand = obj.optString("brand").trim()
+        require(id.isNotEmpty() && brand.isNotEmpty()) { "Driver JSON missing id or brand" }
+
         val limitations = mutableListOf<String>()
         obj.optJSONArray("limitations")?.let { arr ->
-            for (i in 0 until arr.length()) limitations += arr.getString(i)
+            for (i in 0 until arr.length()) {
+                val line = arr.optString(i).trim()
+                if (line.isNotEmpty()) limitations += line
+            }
         }
 
         val protected = mutableSetOf<String>()
         obj.optJSONArray("protectedPackages")?.let { arr ->
-            for (i in 0 until arr.length()) protected += arr.getString(i)
+            for (i in 0 until arr.length()) {
+                val pkg = arr.optString(i).trim()
+                if (pkg.isNotEmpty()) protected += pkg
+            }
         }
 
         val bloatware = mutableListOf<BloatwareEntry>()
         obj.optJSONArray("bloatware")?.let { arr ->
             for (i in 0 until arr.length()) {
-                val b = arr.getJSONObject(i)
+                val b = arr.optJSONObject(i) ?: continue
+                val pkg = b.optString("pkg").trim()
+                if (pkg.isEmpty()) continue
                 bloatware += BloatwareEntry(
-                    pkg = b.getString("pkg"),
-                    label = b.optString("label", b.getString("pkg")),
-                    removal = b.optString("removal", "Recommended"),
+                    pkg = pkg,
+                    label = b.optString("label").trim().ifBlank { pkg },
+                    removal = b.optString("removal").trim().ifBlank { "Recommended" },
                     desc = b.optString("desc", "")
                 )
             }
@@ -218,23 +277,29 @@ class GitHubDriverLoader(
         val tweaks = mutableListOf<DriverTweak>()
         obj.optJSONArray("tweaks")?.let { arr ->
             for (i in 0 until arr.length()) {
-                val t = arr.getJSONObject(i)
+                val t = arr.optJSONObject(i) ?: continue
+                val tweakId = t.optString("id").trim()
+                if (tweakId.isEmpty()) continue
                 val settingsList = mutableListOf<DriverTweakSetting>()
                 t.optJSONArray("settings")?.let { sArr ->
                     for (j in 0 until sArr.length()) {
-                        val s = sArr.getJSONObject(j)
+                        val s = sArr.optJSONObject(j) ?: continue
+                        val ns = s.optString("namespace").trim()
+                        val key = s.optString("key").trim()
+                        val value = s.optString("value").trim()
+                        if (ns.isEmpty() || key.isEmpty() || !s.has("value")) continue
                         settingsList += DriverTweakSetting(
-                            namespace = s.getString("namespace"),
-                            key = s.getString("key"),
-                            value = s.getString("value")
+                            namespace = ns,
+                            key = key,
+                            value = value
                         )
                     }
                 }
                 tweaks += DriverTweak(
-                    id = t.getString("id"),
-                    category = t.optString("category", "system"),
-                    titleVi = t.optString("titleVi", t.getString("id")),
-                    titleEn = t.optString("titleEn", t.getString("id")),
+                    id = tweakId,
+                    category = t.optString("category").trim().ifBlank { "system" },
+                    titleVi = t.optString("titleVi").trim().ifBlank { tweakId },
+                    titleEn = t.optString("titleEn").trim().ifBlank { tweakId },
                     descVi = t.optString("descVi", ""),
                     descEn = t.optString("descEn", ""),
                     minSdk = t.optInt("minSdk", 29),
@@ -252,8 +317,8 @@ class GitHubDriverLoader(
         }
 
         return OemDriver(
-            id = obj.getString("id"),
-            brand = obj.getString("brand"),
+            id = id,
+            brand = brand,
             gmsCapable = obj.optBoolean("gmsCapable", true),
             supportsLocaleForce = supportsLocaleForce,
             needsNotificationFix = needsNotificationFix,
@@ -267,31 +332,102 @@ class GitHubDriverLoader(
     }
 
     companion object {
+        private val MANIFEST_FILE_REGEX = Regex("^[a-zA-Z0-9._-]+\\.json$")
+        internal const val MAX_JSON_BYTES = 2 * 1024 * 1024 // 2 MB
+        internal val ALLOWED_DRIVER_HOSTS = setOf(
+            "raw.githubusercontent.com",
+            "github.com"
+        )
+
+        internal fun isSafeFileName(fileName: String): Boolean {
+            if (!MANIFEST_FILE_REGEX.matches(fileName)) return false
+            if (fileName.contains("..")) return false
+            return true
+        }
+
+        internal fun resolveCacheFile(cacheDir: File, fileName: String): File? {
+            if (!isSafeFileName(fileName)) return null
+            return runCatching {
+                val baseCanonical = cacheDir.canonicalPath + File.separator
+                val target = File(cacheDir, fileName)
+                val targetCanonical = target.canonicalPath
+                if (targetCanonical.startsWith(baseCanonical)) target else null
+            }.getOrNull()
+        }
+
+        internal fun isHttpsUrl(urlString: String): Boolean = runCatching {
+            val uri = URI(urlString.trim())
+            uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank() && uri.userInfo == null
+        }.getOrDefault(false)
+
+        internal fun isAllowedDriverUrl(
+            urlString: String,
+            allowedHosts: Set<String> = ALLOWED_DRIVER_HOSTS
+        ): Boolean = runCatching {
+            val uri = URI(urlString.trim())
+            val host = uri.host?.lowercase(Locale.ROOT) ?: return@runCatching false
+            uri.scheme.equals("https", ignoreCase = true) &&
+                uri.userInfo == null &&
+                host in allowedHosts
+        }.getOrDefault(false)
+
         internal fun verifySha256(content: String, expectedHex: String): Boolean {
+            val cleanExpected = expectedHex.trim()
+            if (cleanExpected.isBlank()) return false
             val digest = MessageDigest.getInstance("SHA-256").digest(content.toByteArray(Charsets.UTF_8))
-            val actual = digest.joinToString("") { "%02x".format(it) }
-            return actual.equals(expectedHex.trim(), ignoreCase = true)
+            val actual = digest.joinToString("") { "%02x".format(Locale.US, it) }
+            return actual.equals(cleanExpected, ignoreCase = true)
         }
     }
 }
 
 private object DefaultDriverHttpFetcher : DriverHttpFetcher {
+    private const val MAX_REDIRECTS = 3
+
     override fun fetchText(urlString: String): String? = runCatching {
-        val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 8000
-            readTimeout = 8000
-            requestMethod = "GET"
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "XachAndGo-Android")
-        }
-        try {
-            if (conn.responseCode in 200..299) {
-                conn.inputStream.bufferedReader().use { it.readText() }
-            } else {
-                null
+        var currentUrl = urlString
+        for (hop in 0..MAX_REDIRECTS) {
+            if (!GitHubDriverLoader.isAllowedDriverUrl(currentUrl)) return@runCatching null
+            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8000
+                readTimeout = 8000
+                requestMethod = "GET"
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", "XachAndGo-Android")
             }
-        } finally {
-            conn.disconnect()
+            try {
+                val code = conn.responseCode
+                if (code in 300..399) {
+                    val location = conn.getHeaderField("Location")?.trim() ?: return@runCatching null
+                    val nextUrl = URL(URL(currentUrl), location).toString()
+                    if (hop == MAX_REDIRECTS) return@runCatching null
+                    currentUrl = nextUrl
+                    continue
+                }
+                if (code !in 200..299) return@runCatching null
+                val contentLength = conn.contentLengthLong
+                if (contentLength > GitHubDriverLoader.MAX_JSON_BYTES) return@runCatching null
+                return@runCatching readBoundedUtf8(conn.inputStream, GitHubDriverLoader.MAX_JSON_BYTES)
+            } finally {
+                conn.disconnect()
+            }
         }
+        null
     }.getOrNull()
+
+    private fun readBoundedUtf8(input: java.io.InputStream, maxBytes: Int): String? {
+        input.use { stream ->
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val read = stream.read(buf)
+                if (read < 0) break
+                total += read
+                if (total > maxBytes) return null
+                out.write(buf, 0, read)
+            }
+            return out.toString(Charsets.UTF_8.name())
+        }
+    }
 }

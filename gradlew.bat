@@ -79,9 +79,9 @@ set CLASSPATH=%APP_HOME%\gradle\wrapper\gradle-wrapper.jar
 if %ERRORLEVEL% equ 0 goto mainEnd
 
 :fail
-rem Set variable DROIDTUNE_EXIT_CONSOLE if you need the script to exit with
+rem Set variable XACHANDGO_EXIT_CONSOLE if you need the script to exit with
 rem an error code instead of skipping
-if not "" == "%DROIDTUNE_EXIT_CONSOLE%" exit 1
+if not "" == "%XACHANDGO_EXIT_CONSOLE%" exit 1
 exit /b 1
 
 :mainEnd

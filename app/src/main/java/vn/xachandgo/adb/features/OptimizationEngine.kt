@@ -1,5 +1,6 @@
 package vn.xachandgo.adb.features
 
+import kotlinx.coroutines.withTimeoutOrNull
 import vn.xachandgo.adb.adb.AdbShellGateway
 import vn.xachandgo.adb.adb.ShellResult
 import vn.xachandgo.adb.core.BloatwareEntry
@@ -66,9 +67,18 @@ data class AppliedSystemInspection(
  */
 class OptimizationEngine(
     private val adb: AdbShellGateway,
-    private val snapshots: SnapshotManager
+    private val snapshots: SnapshotManager,
+    private val dexoptTimeoutMs: Long = DEFAULT_DEXOPT_TIMEOUT_MS
 ) {
-    suspend fun queryInstalledPackages(): Set<String> = parsePackageList(adb.exec("pm list packages"))
+    companion object {
+        private const val DEFAULT_DEXOPT_TIMEOUT_MS = 180_000L
+        private val VALID_PRIVATE_DNS_MODES = setOf("off", "opportunistic", "hostname")
+        private val VALID_APP_OPS_MODES = setOf("allow", "ignore", "deny", "default")
+        private val SAFE_LOCALE_LIST_REGEX = Regex(
+            "^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*(,[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*)*$"
+        )
+        private val VI_LOCALE_REGEX = Regex("(?:^|,)\\s*vi(?:[-_,]|$)", RegexOption.IGNORE_CASE)
+    }
 
     suspend fun queryPackageInventory(): PackageInventory {
         val allRes = adb.exec("pm list packages")
@@ -91,74 +101,82 @@ class OptimizationEngine(
      */
     suspend fun probeUnrestrictedPackages(candidates: List<String>): Set<String> {
         if (!adb.isSessionConnected || candidates.isEmpty()) return emptySet()
-        val valid = candidates.map { it.trim() }.filter { SafetyGate.isValidPackageName(it) }.distinct().take(20)
+        val valid = candidates.map { it.trim() }.filter { SafetyGate.isValidPackageName(it) }.distinct()
         if (valid.isEmpty()) return emptySet()
-        val script = valid.joinToString("; ") { pkg ->
-            "echo \"__PKG__:$pkg=$(am get-standby-bucket $pkg 2>/dev/null)|$(cmd appops get $pkg RUN_ANY_IN_BACKGROUND 2>/dev/null | tr '\\n' ' ')\""
-        }
-        val res = adb.exec(script)
-        if (!res.isSuccess || res.output.isBlank()) return valid.toSet()
         val unrestricted = linkedSetOf<String>()
-        var parsedAny = false
-        res.output.lineSequence().forEach { line ->
-            val clean = line.trim()
-            if (!clean.startsWith("__PKG__:")) return@forEach
-            val body = clean.removePrefix("__PKG__:")
-            val pkg = body.substringBefore("=").trim()
-            val payload = body.substringAfter("=", "")
-            val standbyPart = payload.substringBefore("|").trim().lowercase()
-            val appOpsPart = payload.substringAfter("|", "").trim().lowercase()
-            if (pkg.isNotBlank()) {
-                parsedAny = true
-                val bucketRestricted = Regex("\\b(restricted|rare|40|45)\\b").containsMatchIn(standbyPart)
-                val appOpsRestricted = Regex("\\b(ignore|deny)\\b").containsMatchIn(appOpsPart)
-                if (!bucketRestricted && !appOpsRestricted) {
-                    unrestricted += pkg
+        for (chunk in valid.chunked(20)) {
+            val script = chunk.joinToString("; ") { pkg ->
+                "echo \"__PKG__:$pkg=$(am get-standby-bucket $pkg 2>/dev/null)|$(cmd appops get $pkg RUN_ANY_IN_BACKGROUND 2>/dev/null | tr '\\n' ' ')\""
+            }
+            val res = adb.exec(script)
+            if (!res.isSuccess || res.output.isBlank()) continue
+            res.output.lineSequence().forEach { line ->
+                val clean = line.trim()
+                if (!clean.startsWith("__PKG__:")) return@forEach
+                val body = clean.removePrefix("__PKG__:")
+                val pkg = body.substringBefore("=").trim()
+                val payload = body.substringAfter("=", "")
+                val standbyPart = payload.substringBefore("|").trim().lowercase()
+                val appOpsPart = payload.substringAfter("|", "").trim().lowercase()
+                if (pkg.isNotBlank()) {
+                    val bucketRestricted = Regex("\\b(restricted|rare|40|45)\\b").containsMatchIn(standbyPart)
+                    val appOpsRestricted = Regex("\\b(ignore|deny)\\b").containsMatchIn(appOpsPart)
+                    if (!bucketRestricted && !appOpsRestricted) {
+                        unrestricted += pkg
+                    }
                 }
             }
         }
-        return if (parsedAny) unrestricted else valid.toSet()
+        return unrestricted
     }
 
     suspend fun readDeviceDiagnostics(
         knownInspection: AppliedSystemInspection? = null
     ): DeviceDiagnostics {
         if (!adb.isSessionConnected) return DeviceDiagnostics()
-        val batteryOut = adb.exec("dumpsys battery").output
-        val level = Regex("level:\\s*(\\d+)").find(batteryOut)?.groupValues?.getOrNull(1)?.toIntOrNull()
-        val tempTenths = Regex("temperature:\\s*(\\d+)").find(batteryOut)?.groupValues?.getOrNull(1)?.toDoubleOrNull()
+        val batteryRes = adb.exec("dumpsys battery")
+        val batteryOut = if (batteryRes.isSuccess) batteryRes.output else ""
+        val level = Regex("level:\\s*(\\d+)").find(batteryOut)?.groupValues?.getOrNull(1)?.toIntOrNull()?.takeIf { it in 0..100 }
+        val tempTenths = Regex("temperature:\\s*(-?\\d+)").find(batteryOut)?.groupValues?.getOrNull(1)?.toDoubleOrNull()
         val tempC = tempTenths?.div(10.0)
 
-        val dfOut = adb.exec("df -k /data").output
-        val dfTokens = dfOut.lineSequence()
-            .drop(1)
-            .map { it.trim() }
-            .firstOrNull { it.isNotBlank() }
-            ?.split(Regex("\\s+"))
-            .orEmpty()
-        val totalKb = dfTokens.getOrNull(1)?.toLongOrNull()
-        val availKb = dfTokens.getOrNull(3)?.toLongOrNull()
+        val dfRes = adb.exec("df -Pk /data")
+        val dfTokens = if (dfRes.isSuccess) {
+            dfRes.output.lineSequence()
+                .drop(1)
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .joinToString(" ")
+                .split(Regex("\\s+"))
+                .filter { it.isNotBlank() }
+        } else {
+            emptyList()
+        }
+        val totalKb = dfTokens.getOrNull(1)?.toLongOrNull()?.takeIf { it > 0L }
+        val availKb = dfTokens.getOrNull(3)?.toLongOrNull()?.takeIf { it >= 0L }
         val totalGb = totalKb?.let { it / (1024.0 * 1024.0) }
         val freeGb = availKb?.let { it / (1024.0 * 1024.0) }
 
-        val memOut = adb.exec("cat /proc/meminfo").output
-        val memTotalKb = Regex("MemTotal:\\s*(\\d+)").find(memOut)?.groupValues?.getOrNull(1)?.toLongOrNull()
-        val memAvailKb = Regex("MemAvailable:\\s*(\\d+)").find(memOut)?.groupValues?.getOrNull(1)?.toLongOrNull()
+        val memRes = adb.exec("cat /proc/meminfo")
+        val memOut = if (memRes.isSuccess) memRes.output else ""
+        val memTotalKb = Regex("MemTotal:\\s*(\\d+)").find(memOut)?.groupValues?.getOrNull(1)?.toLongOrNull()?.takeIf { it > 0L }
+        val memAvailKb = Regex("MemAvailable:\\s*(\\d+)").find(memOut)?.groupValues?.getOrNull(1)?.toLongOrNull()?.takeIf { it >= 0L }
 
         val (physDpi, ovrDpi) = if (knownInspection?.physicalDensity != null || knownInspection?.currentDensity != null) {
             knownInspection.physicalDensity to knownInspection.currentDensity
         } else {
-            parseWmDensity(adb.exec("wm density").output)
+            val densityRes = adb.exec("wm density")
+            if (densityRes.isSuccess) parseWmDensity(densityRes.output) else (null to null)
         }
         val adbOn = if (knownInspection != null && knownInspection.adbEnabled.isNotBlank()) {
             knownInspection.adbEnabled != "0"
         } else {
-            normalizeSettingValue(adb.exec("settings get global adb_enabled").output) != "0"
+            execSettingOrNull("settings get global adb_enabled") != "0"
         }
         val devOn = if (knownInspection != null && knownInspection.devOptionsEnabled.isNotBlank()) {
             knownInspection.devOptionsEnabled != "0"
         } else {
-            normalizeSettingValue(adb.exec("settings get global development_settings_enabled").output) != "0"
+            execSettingOrNull("settings get global development_settings_enabled") != "0"
         }
 
         return DeviceDiagnostics(
@@ -204,38 +222,49 @@ class OptimizationEngine(
 
         val now = System.currentTimeMillis()
         onProgress?.invoke(doneInspectSteps, totalInspectSteps, "DNS & Animation")
-        val dnsMode = normalizeSettingValue(adb.exec("settings get global private_dns_mode").output)
-        val dnsHost = normalizeSettingValue(adb.exec("settings get global private_dns_specifier").output)
-        val winScale = normalizeSettingValue(adb.exec("settings get global window_animation_scale").output)
-        val transScale = normalizeSettingValue(adb.exec("settings get global transition_animation_scale").output)
-        val animScale = normalizeSettingValue(adb.exec("settings get global animator_duration_scale").output)
+        val dnsMode = execSettingOrNull("settings get global private_dns_mode").orEmpty()
+        val dnsHost = execSettingOrNull("settings get global private_dns_specifier").orEmpty()
+        val winScale = execSettingOrNull("settings get global window_animation_scale").orEmpty()
+        val transScale = execSettingOrNull("settings get global transition_animation_scale").orEmpty()
+        val animScale = execSettingOrNull("settings get global animator_duration_scale").orEmpty()
         doneInspectSteps++
 
         onProgress?.invoke(doneInspectSteps, totalInspectSteps, "Display & Locale")
-        val locales = normalizeSettingValue(adb.exec("settings get system system_locales").output)
-        val minHz = normalizeSettingValue(adb.exec("settings get system min_refresh_rate").output)
-        val peakHz = normalizeSettingValue(adb.exec("settings get system peak_refresh_rate").output)
+        val locales = execSettingOrNull("settings get system system_locales").orEmpty()
+        val minHz = execSettingOrNull("settings get system min_refresh_rate").orEmpty()
+        val peakHz = execSettingOrNull("settings get system peak_refresh_rate").orEmpty()
         val blurDisabledVal = if (device.sdkInt >= 31) {
-            normalizeSettingValue(adb.exec("settings get global disable_window_blurs").output)
+            execSettingOrNull("settings get global disable_window_blurs").orEmpty()
         } else ""
         val blurProp = if (device.sdkInt >= 31) {
-            normalizeSettingValue(adb.exec("getprop ro.surface_flinger.supports_background_blur").output)
+            execSettingOrNull("getprop ro.surface_flinger.supports_background_blur").orEmpty()
         } else ""
         val windowBlursSupported = device.sdkInt >= 31 &&
             !blurProp.equals("0", ignoreCase = true) &&
             !blurProp.equals("false", ignoreCase = true)
-        val supportedHz = DeviceAuditScanner.parseSupportedRefreshRates(adb.exec("dumpsys display").output)
-        val (physDensity, ovrDensity) = parseWmDensity(adb.exec("wm density").output)
+        val displayRes = adb.exec("dumpsys display")
+        val supportedHz = if (displayRes.isSuccess) {
+            DeviceAuditScanner.parseSupportedRefreshRates(displayRes.output)
+        } else {
+            emptyList()
+        }
+        val densityRes = adb.exec("wm density")
+        val (physDensity, ovrDensity) = if (densityRes.isSuccess) {
+            parseWmDensity(densityRes.output)
+        } else {
+            null to null
+        }
         doneInspectSteps++
 
         onProgress?.invoke(doneInspectSteps, totalInspectSteps, "Power & Network")
-        val ramExpand = normalizeSettingValue(adb.exec("settings get global ram_expand_size").output)
-        val captivePortal = normalizeSettingValue(adb.exec("settings get global captive_portal_mode").output)
+        val ramExpand = execSettingOrNull("settings get global ram_expand_size").orEmpty()
+        val captivePortal = execSettingOrNull("settings get global captive_portal_mode").orEmpty()
         val dozeInactive = if (device.sdkInt >= 30) {
-            normalizeSettingValue(adb.exec("cmd device_config get device_idle inactive_to").output)
+            execSettingOrNull("cmd device_config get device_idle inactive_to").orEmpty()
         } else ""
-        val adbEnabled = normalizeSettingValue(adb.exec("settings get global adb_enabled").output)
-        val devEnabled = normalizeSettingValue(adb.exec("settings get global development_settings_enabled").output)
+        val adbEnabled = execSettingOrNull("settings get global adb_enabled").orEmpty()
+        val adbWifiEnabled = execSettingOrNull("settings get global adb_wifi_enabled").orEmpty()
+        val devEnabled = execSettingOrNull("settings get global development_settings_enabled").orEmpty()
         doneInspectSteps++
 
         onProgress?.invoke(doneInspectSteps, totalInspectSteps, "Notifications & Whitelist")
@@ -318,7 +347,7 @@ class OptimizationEngine(
         }
 
         val localeStatus = when {
-            locales.contains("vi", ignoreCase = true) -> FeatureStatus(
+            VI_LOCALE_REGEX.containsMatchIn(locales) -> FeatureStatus(
                 phase = ApplyPhase.APPLIED,
                 detail = locales,
                 verifiedFromDevice = true,
@@ -344,17 +373,29 @@ class OptimizationEngine(
             FeatureStatus(phase = ApplyPhase.NOT_APPLIED, verifiedFromDevice = false, updatedAtMs = now)
         }
 
-        val bankingStatus = if (adbEnabled == "0" || bankingAlreadyApplied) {
-            FeatureStatus(phase = ApplyPhase.APPLIED, verifiedFromDevice = adbEnabled == "0", updatedAtMs = now)
+        val isBankingVerifiedApplied = adbEnabled == "0" && adbWifiEnabled != "1" && devEnabled != "1"
+        val bankingStatus = if (isBankingVerifiedApplied || bankingAlreadyApplied) {
+            FeatureStatus(phase = ApplyPhase.APPLIED, verifiedFromDevice = isBankingVerifiedApplied, updatedAtMs = now)
         } else {
-            FeatureStatus(phase = ApplyPhase.NOT_APPLIED, verifiedFromDevice = adbEnabled.isNotBlank(), updatedAtMs = now)
+            FeatureStatus(
+                phase = ApplyPhase.NOT_APPLIED,
+                verifiedFromDevice = adbEnabled.isNotBlank() || adbWifiEnabled.isNotBlank() || devEnabled.isNotBlank(),
+                updatedAtMs = now
+            )
         }
 
-        val refreshStatus = if (peakHz.isNotBlank() && peakHz != "0" && peakHz != "0.0") {
-            val cleanHz = peakHz.substringBefore(".") + "Hz"
+        val peakHzNum = peakHz.toDoubleOrNull()
+        val maxSupportedHz = supportedHz.maxOrNull()
+        val cleanHz = peakHzNum?.let { "${it.toInt()}Hz" }.orEmpty()
+        val isRefreshApplied = peakHzNum != null && peakHzNum >= 90.0 && if (maxSupportedHz != null) {
+            peakHzNum >= (maxSupportedHz - 1.0)
+        } else {
+            true
+        }
+        val refreshStatus = if (isRefreshApplied) {
             FeatureStatus(phase = ApplyPhase.APPLIED, detail = cleanHz, verifiedFromDevice = true, updatedAtMs = now)
         } else {
-            FeatureStatus(phase = ApplyPhase.NOT_APPLIED, verifiedFromDevice = true, updatedAtMs = now)
+            FeatureStatus(phase = ApplyPhase.NOT_APPLIED, detail = cleanHz, verifiedFromDevice = true, updatedAtMs = now)
         }
 
         val blursStatus = when {
@@ -387,10 +428,10 @@ class OptimizationEngine(
             FeatureStatus(phase = ApplyPhase.NOT_APPLIED, detail = physDensity?.let { "${it}dpi" }.orEmpty(), verifiedFromDevice = true, updatedAtMs = now)
         }
 
-        val ramPlusStatus = if (ramExpand == "0") {
-            FeatureStatus(phase = ApplyPhase.APPLIED, detail = "0 MB", verifiedFromDevice = true, updatedAtMs = now)
-        } else {
-            FeatureStatus(phase = ApplyPhase.NOT_APPLIED, detail = ramExpand, verifiedFromDevice = true, updatedAtMs = now)
+        val ramPlusStatus = when {
+            ramExpand.isBlank() -> FeatureStatus(phase = ApplyPhase.UNAVAILABLE, verifiedFromDevice = true, updatedAtMs = now)
+            ramExpand == "0" -> FeatureStatus(phase = ApplyPhase.APPLIED, detail = "0 MB", verifiedFromDevice = true, updatedAtMs = now)
+            else -> FeatureStatus(phase = ApplyPhase.NOT_APPLIED, detail = ramExpand, verifiedFromDevice = true, updatedAtMs = now)
         }
 
         val captiveStatus = if (captivePortal == "0") {
@@ -435,7 +476,7 @@ class OptimizationEngine(
                         val key = setting.namespace.trim() to setting.key.trim()
                         if (!SafetyGate.isValidSettingKey(key.first, key.second)) return@all false
                         val live = queriedSettings.getOrPut(key) {
-                            normalizeSettingValue(adb.exec("settings get ${key.first} ${key.second}").output)
+                            execSettingOrNull("settings get ${key.first} ${key.second}").orEmpty()
                         }
                         live.equals(setting.value.trim(), ignoreCase = true)
                     }
@@ -558,16 +599,38 @@ class OptimizationEngine(
                 SafetyDecision.Allowed -> Unit
             }
         }
-        val cmds = cleanPackages.flatMap { pkg ->
-            listOf(
+        val outputs = mutableListOf<String>()
+        val succeededPackages = mutableListOf<String>()
+        val failedPackages = mutableListOf<Pair<String, String>>()
+        for (pkg in cleanPackages) {
+            val pkgCmds = listOf(
                 "dumpsys deviceidle whitelist +$pkg",
                 "cmd appops set $pkg RUN_IN_BACKGROUND allow",
                 "cmd appops set $pkg RUN_ANY_IN_BACKGROUND allow",
                 "cmd appops set $pkg WAKE_LOCK allow",
                 "am set-standby-bucket $pkg active"
             )
+            var pkgError: String? = null
+            for (cmd in pkgCmds) {
+                val res = normalizeShellFailure(adb.exec(cmd))
+                if (res.output.isNotBlank()) outputs += res.output.trim()
+                if (!res.isSuccess && pkgError == null) {
+                    pkgError = res.error.ifBlank { "Lỗi lệnh: $cmd" }
+                }
+            }
+            if (pkgError == null) {
+                succeededPackages += pkg
+            } else {
+                failedPackages += pkg to pkgError
+            }
         }
-        return normalizeShellFailure(adb.execBatch(cmds))
+        val combinedOut = outputs.joinToString("\n")
+        return if (failedPackages.isEmpty()) {
+            ShellResult(0, combinedOut)
+        } else {
+            val detail = failedPackages.joinToString("; ") { "${it.first}: ${it.second}" }
+            ShellResult(-1, combinedOut, "Đã áp dụng ${succeededPackages.size}/${cleanPackages.size} ứng dụng. Lỗi: $detail")
+        }
     }
 
     suspend fun disableBloatwareSafe(
@@ -604,6 +667,7 @@ class OptimizationEngine(
         }
         snapshots.remove(snapDisable)
 
+        var lastError = disableRes
         // Fallback 1 (Issue #1 fix): Many OEM ROMs (OriginOS, ColorOS, MagicOS) throw SecurityException
         // on `pm disable-user` without root, while allowing reversible `pm uninstall -k --user 0`.
         if (isDisableOrFreezeDenied(disableRes)) {
@@ -622,6 +686,7 @@ class OptimizationEngine(
                 return uninstallRes
             }
             snapshots.remove(snapUninstall)
+            lastError = uninstallRes
 
             // Fallback 2: If OEM hard-locks user-0 uninstall too, suspend the package non-destructively.
             val snapSuspend = SnapshotEntry(
@@ -637,9 +702,10 @@ class OptimizationEngine(
                     return suspendRes
                 }
                 snapshots.remove(snapSuspend)
+                lastError = suspendRes
             }
         }
-        return disableRes
+        return lastError
     }
 
     /**
@@ -691,9 +757,9 @@ class OptimizationEngine(
             is SafetyDecision.Blocked -> return ShellResult(-1, "", check.reason)
             SafetyDecision.Allowed -> Unit
         }
-        val prevMode = normalizeSettingValue(adb.exec("settings get global private_dns_mode").output)
+        val prevMode = execSettingOrNull("settings get global private_dns_mode").orEmpty()
             .ifBlank { "opportunistic" }
-        val prevHost = normalizeSettingValue(adb.exec("settings get global private_dns_specifier").output)
+        val prevHost = execSettingOrNull("settings get global private_dns_specifier").orEmpty()
         val snap = SnapshotEntry(
             id = "private_dns",
             type = "setting_global",
@@ -733,9 +799,9 @@ class OptimizationEngine(
             is SafetyDecision.Blocked -> return ShellResult(-1, "", check.reason)
             SafetyDecision.Allowed -> Unit
         }
-        val prevWin = normalizeSettingValue(adb.exec("settings get global window_animation_scale").output).ifBlank { "1.0" }
-        val prevTrans = normalizeSettingValue(adb.exec("settings get global transition_animation_scale").output).ifBlank { prevWin }
-        val prevAnim = normalizeSettingValue(adb.exec("settings get global animator_duration_scale").output).ifBlank { prevWin }
+        val prevWin = execSettingOrNull("settings get global window_animation_scale").orEmpty().ifBlank { "1.0" }
+        val prevTrans = execSettingOrNull("settings get global transition_animation_scale").orEmpty().ifBlank { prevWin }
+        val prevAnim = execSettingOrNull("settings get global animator_duration_scale").orEmpty().ifBlank { prevWin }
         val snap = SnapshotEntry(
             id = "anim_scale",
             type = "setting_global",
@@ -766,7 +832,7 @@ class OptimizationEngine(
             is SafetyDecision.Blocked -> return ShellResult(-1, "", check.reason)
             SafetyDecision.Allowed -> Unit
         }
-        val prev = normalizeSettingValue(adb.exec("settings get system system_locales").output)
+        val prev = execSettingOrNull("settings get system system_locales").orEmpty()
         val snap = SnapshotEntry(
             id = "locale_vi",
             type = "setting_system",
@@ -806,7 +872,7 @@ class OptimizationEngine(
         val previousEncoded = tweak.settings.map { s ->
             val ns = s.namespace.trim()
             val key = s.key.trim()
-            val rawPrev = normalizeSettingValue(adb.exec("settings get $ns $key").output)
+            val rawPrev = execSettingOrNull("settings get $ns $key").orEmpty()
                 .replace(";", ",")
                 .replace("|", "/")
             val safePrev = if (rawPrev.isNotBlank() && SafetyGate.isValidRollbackSettingValue(rawPrev)) rawPrev else ""
@@ -839,7 +905,9 @@ class OptimizationEngine(
             is SafetyDecision.Blocked -> return ShellResult(-1, "", check.reason)
             SafetyDecision.Allowed -> Unit
         }
-        return normalizeShellFailure(adb.exec("cmd package bg-dexopt-job"))
+        return withTimeoutOrNull(dexoptTimeoutMs) {
+            normalizeShellFailure(adb.exec("cmd package bg-dexopt-job"))
+        } ?: ShellResult(-1, "", "Biên dịch ART quá thời gian chờ (${(dexoptTimeoutMs / 1000L).coerceAtLeast(1L)}s). Vui lòng thử lại sau.")
     }
 
     suspend fun hideAdbForBanking(device: DeviceInfo, driver: OemDriver?): ShellResult {
@@ -851,6 +919,7 @@ class OptimizationEngine(
             adb.execBatch(
                 listOf(
                     "settings put global development_settings_enabled 0",
+                    "settings put global adb_wifi_enabled 0",
                     "settings put global adb_enabled 0"
                 )
             )
@@ -944,8 +1013,8 @@ class OptimizationEngine(
             SafetyDecision.Allowed -> Unit
         }
 
-        val prevMin = normalizeSettingValue(adb.exec("settings get system min_refresh_rate").output)
-        val prevPeak = normalizeSettingValue(adb.exec("settings get system peak_refresh_rate").output)
+        val prevMin = execSettingOrNull("settings get system min_refresh_rate").orEmpty()
+        val prevPeak = execSettingOrNull("settings get system peak_refresh_rate").orEmpty()
         val snap = SnapshotEntry(
             id = "refresh_rate",
             type = "setting_refresh_rate",
@@ -1022,11 +1091,20 @@ class OptimizationEngine(
             SafetyDecision.Allowed -> Unit
         }
         if (enabled) {
+            val powerRes = adb.exec("dumpsys power")
+            val prevFixed = if (powerRes.isSuccess) {
+                Regex("mFixedPerformanceModeEnabled\\s*=\\s*(true|false)", RegexOption.IGNORE_CASE)
+                    .find(powerRes.output)
+                    ?.groupValues?.getOrNull(1)
+                    ?.lowercase()
+            } else {
+                null
+            } ?: "false"
             val snap = SnapshotEntry(
                 id = "power_fixed_perf",
                 type = "power_fixed_perf",
                 target = "fixed_performance_mode",
-                previousValue = "false",
+                previousValue = prevFixed,
                 timestamp = System.currentTimeMillis()
             )
             if (!snapshots.record(snap)) {
@@ -1036,7 +1114,13 @@ class OptimizationEngine(
             if (!res.isSuccess) snapshots.remove(snap)
             return res
         }
-        return normalizeShellFailure(adb.exec("cmd power set-fixed-performance-mode-enabled false"))
+        val disableRes = normalizeShellFailure(adb.exec("cmd power set-fixed-performance-mode-enabled false"))
+        if (disableRes.isSuccess) {
+            snapshots.remove(
+                SnapshotEntry("power_fixed_perf", "power_fixed_perf", "fixed_performance_mode", "", 0L)
+            )
+        }
+        return disableRes
     }
 
     suspend fun trimAllAppCaches(device: DeviceInfo, driver: OemDriver?): ShellResult {
@@ -1068,11 +1152,13 @@ class OptimizationEngine(
         }
         val appOpsMode = if (restricted) "ignore" else "allow"
         if (restricted) {
+            val prevBucket = queryStandbyBucket(cleanPkg) ?: "active"
+            val prevAppOp = queryRunAnyAppOpMode(cleanPkg) ?: "allow"
             val snap = SnapshotEntry(
                 id = "standby_$cleanPkg",
                 type = "app_standby",
                 target = cleanPkg,
-                previousValue = "active",
+                previousValue = "$prevBucket|$prevAppOp",
                 timestamp = System.currentTimeMillis()
             )
             if (!snapshots.record(snap)) {
@@ -1089,7 +1175,7 @@ class OptimizationEngine(
             if (!res.isSuccess) snapshots.remove(snap)
             return res
         }
-        return normalizeShellFailure(
+        val restoreRes = normalizeShellFailure(
             adb.execBatch(
                 listOf(
                     "am set-standby-bucket $cleanPkg $bucket",
@@ -1097,6 +1183,10 @@ class OptimizationEngine(
                 )
             )
         )
+        if (restoreRes.isSuccess) {
+            snapshots.remove(SnapshotEntry("standby_$cleanPkg", "app_standby", cleanPkg, "", 0L))
+        }
+        return restoreRes
     }
 
     suspend fun setAggressiveDoze(device: DeviceInfo, driver: OemDriver?, enable: Boolean): ShellResult {
@@ -1112,10 +1202,10 @@ class OptimizationEngine(
             SafetyDecision.Allowed -> Unit
         }
         if (enable) {
-            val prevLight = normalizeSettingValue(adb.exec("cmd device_config get device_idle light_after_inactive_to").output)
-            val prevInactive = normalizeSettingValue(adb.exec("cmd device_config get device_idle inactive_to").output)
-            val prevSensing = normalizeSettingValue(adb.exec("cmd device_config get device_idle sensing_to").output)
-            val prevLocating = normalizeSettingValue(adb.exec("cmd device_config get device_idle locating_to").output)
+            val prevLight = execSettingOrNull("cmd device_config get device_idle light_after_inactive_to").orEmpty()
+            val prevInactive = execSettingOrNull("cmd device_config get device_idle inactive_to").orEmpty()
+            val prevSensing = execSettingOrNull("cmd device_config get device_idle sensing_to").orEmpty()
+            val prevLocating = execSettingOrNull("cmd device_config get device_idle locating_to").orEmpty()
             val snap = SnapshotEntry(
                 id = "device_config_doze",
                 type = "device_config_doze",
@@ -1139,16 +1229,18 @@ class OptimizationEngine(
             if (!res.isSuccess) snapshots.remove(snap)
             return res
         }
-        return normalizeShellFailure(
-            adb.execBatch(
-                listOf(
-                    "cmd device_config delete device_idle light_after_inactive_to",
-                    "cmd device_config delete device_idle inactive_to",
-                    "cmd device_config delete device_idle sensing_to",
-                    "cmd device_config delete device_idle locating_to"
-                )
+        val deleteRes = execIndependentCommands(
+            listOf(
+                "cmd device_config delete device_idle light_after_inactive_to",
+                "cmd device_config delete device_idle inactive_to",
+                "cmd device_config delete device_idle sensing_to",
+                "cmd device_config delete device_idle locating_to"
             )
         )
+        if (deleteRes.isSuccess) {
+            snapshots.remove(SnapshotEntry("device_config_doze", "device_config_doze", "aggressive_doze", "", 0L))
+        }
+        return deleteRes
     }
 
     suspend fun grantRestrictedSettings(device: DeviceInfo, driver: OemDriver?, pkg: String): ShellResult {
@@ -1175,15 +1267,15 @@ class OptimizationEngine(
                 if (!SafetyGate.isValidPackageName(entry.target)) {
                     ShellResult(-1, "", "Tên gói hoàn tác không hợp lệ.")
                 } else {
-                    normalizeShellFailure(adb.exec("pm enable ${entry.target}"))
+                    normalizeShellFailure(adb.exec("pm enable --user 0 ${entry.target}"))
                 }
             }
             "package_uninstall_user0" -> {
                 if (!SafetyGate.isValidPackageName(entry.target)) {
                     ShellResult(-1, "", "Tên gói hoàn tác không hợp lệ.")
                 } else {
-                    val primary = normalizeShellFailure(adb.exec("cmd package install-existing ${entry.target}"))
-                    if (primary.isSuccess) primary else normalizeShellFailure(adb.exec("pm install-existing ${entry.target}"))
+                    val primary = normalizeShellFailure(adb.exec("cmd package install-existing --user 0 ${entry.target}"))
+                    if (primary.isSuccess) primary else normalizeShellFailure(adb.exec("pm install-existing --user 0 ${entry.target}"))
                 }
             }
             "package_suspend" -> {
@@ -1196,43 +1288,86 @@ class OptimizationEngine(
             "setting_global" -> when (entry.target) {
                 "private_dns" -> {
                     val parts = entry.previousValue.split("|", limit = 2)
-                    val mode = parts.getOrNull(0)?.takeIf { it != "null" && it.isNotBlank() } ?: "opportunistic"
-                    val host = parts.getOrNull(1)?.takeIf { it != "null" }.orEmpty()
-                    if (mode == "hostname" && host.isNotBlank()) {
-                        normalizeShellFailure(
-                            adb.execBatch(
-                                listOf(
-                                    "settings put global private_dns_mode hostname",
-                                    "settings put global private_dns_specifier $host"
-                                )
-                            )
-                        )
+                    val rawMode = parts.getOrNull(0)?.trim().orEmpty()
+                    val mode = if (rawMode.isBlank() || rawMode.equals("null", ignoreCase = true)) {
+                        "opportunistic"
                     } else {
-                        normalizeShellFailure(adb.exec("settings put global private_dns_mode $mode"))
+                        rawMode.lowercase()
+                    }
+                    val host = parts.getOrNull(1)?.trim()?.takeIf { !it.equals("null", ignoreCase = true) }.orEmpty()
+                    when {
+                        mode !in VALID_PRIVATE_DNS_MODES -> {
+                            ShellResult(-1, "", "Chế độ DNS riêng tư hoàn tác không hợp lệ ($mode).")
+                        }
+                        !SafetyGate.isValidDnsHostname(host) -> {
+                            ShellResult(-1, "", "Tên miền DNS riêng tư hoàn tác không hợp lệ ($host).")
+                        }
+                        mode == "hostname" -> {
+                            if (host.isBlank()) {
+                                ShellResult(-1, "", "Thiếu tên miền DNS riêng tư để hoàn tác chế độ hostname.")
+                            } else {
+                                normalizeShellFailure(
+                                    adb.execBatch(
+                                        listOf(
+                                            "settings put global private_dns_mode hostname",
+                                            "settings put global private_dns_specifier $host"
+                                        )
+                                    )
+                                )
+                            }
+                        }
+                        else -> {
+                            val modeRes = normalizeShellFailure(adb.exec("settings put global private_dns_mode $mode"))
+                            if (modeRes.isSuccess) {
+                                adb.exec("settings delete global private_dns_specifier")
+                            }
+                            modeRes
+                        }
                     }
                 }
                 "animation_scale" -> {
                     val parts = entry.previousValue.split("|")
-                    val win = parts.getOrNull(0)?.takeIf { it != "null" && it.isNotBlank() } ?: "1.0"
-                    val trans = parts.getOrNull(1)?.takeIf { it != "null" && it.isNotBlank() } ?: win
-                    val anim = parts.getOrNull(2)?.takeIf { it != "null" && it.isNotBlank() } ?: win
-                    normalizeShellFailure(
-                        adb.execBatch(
-                            listOf(
-                                "settings put global window_animation_scale $win",
-                                "settings put global transition_animation_scale $trans",
-                                "settings put global animator_duration_scale $anim"
+                    val win = parts.getOrNull(0)?.trim()?.takeIf { !it.equals("null", ignoreCase = true) && it.isNotBlank() } ?: "1.0"
+                    val trans = parts.getOrNull(1)?.trim()?.takeIf { !it.equals("null", ignoreCase = true) && it.isNotBlank() } ?: win
+                    val anim = parts.getOrNull(2)?.trim()?.takeIf { !it.equals("null", ignoreCase = true) && it.isNotBlank() } ?: win
+                    if (!SafetyGate.isValidAnimationScale(win) ||
+                        !SafetyGate.isValidAnimationScale(trans) ||
+                        !SafetyGate.isValidAnimationScale(anim)
+                    ) {
+                        ShellResult(-1, "", "Giá trị tỉ lệ hiệu ứng hoàn tác không hợp lệ.")
+                    } else {
+                        normalizeShellFailure(
+                            adb.execBatch(
+                                listOf(
+                                    "settings put global window_animation_scale $win",
+                                    "settings put global transition_animation_scale $trans",
+                                    "settings put global animator_duration_scale $anim"
+                                )
                             )
                         )
-                    )
+                    }
                 }
                 else -> ShellResult(-1, "", "Loại snapshot không hỗ trợ")
             }
             "setting_system" -> {
-                if (entry.previousValue.isBlank() || entry.previousValue == "null") {
-                    normalizeShellFailure(adb.exec("settings delete system ${entry.target}"))
+                val key = entry.target.trim()
+                val prev = entry.previousValue.trim()
+                val isAllowedKey = key == "system_locales" || SafetyGate.isValidSettingKey("system", key)
+                if (!isAllowedKey) {
+                    ShellResult(-1, "", "Khóa cài đặt hệ thống hoàn tác không hợp lệ ($key).")
+                } else if (prev.isBlank() || prev.equals("null", ignoreCase = true)) {
+                    normalizeShellFailure(adb.exec("settings delete system $key"))
                 } else {
-                    normalizeShellFailure(adb.exec("settings put system ${entry.target} ${entry.previousValue}"))
+                    val validVal = if (key == "system_locales") {
+                        SAFE_LOCALE_LIST_REGEX.matches(prev)
+                    } else {
+                        SafetyGate.isValidRollbackSettingValue(prev)
+                    }
+                    if (!validVal) {
+                        ShellResult(-1, "", "Giá trị cài đặt hệ thống hoàn tác không hợp lệ ($prev).")
+                    } else {
+                        normalizeShellFailure(adb.exec("settings put system $key $prev"))
+                    }
                 }
             }
             "tweak_settings" -> {
@@ -1265,17 +1400,21 @@ class OptimizationEngine(
                 val prevMin = parts.getOrNull(0)?.trim().orEmpty()
                 val prevPeak = parts.getOrNull(1)?.trim().orEmpty()
                 val cmds = mutableListOf<String>()
-                if (prevMin.isBlank() || prevMin == "null") {
+                if (prevMin.isBlank() || prevMin.equals("null", ignoreCase = true)) {
                     cmds += "settings delete system min_refresh_rate"
                 } else if (SafetyGate.isValidRefreshRate(prevMin)) {
                     cmds += "settings put system min_refresh_rate $prevMin"
+                } else {
+                    return ShellResult(-1, "", "Giá trị min_refresh_rate hoàn tác không hợp lệ ($prevMin).")
                 }
-                if (prevPeak.isBlank() || prevPeak == "null") {
+                if (prevPeak.isBlank() || prevPeak.equals("null", ignoreCase = true)) {
                     cmds += "settings delete system peak_refresh_rate"
                 } else if (SafetyGate.isValidRefreshRate(prevPeak)) {
                     cmds += "settings put system peak_refresh_rate $prevPeak"
+                } else {
+                    return ShellResult(-1, "", "Giá trị peak_refresh_rate hoàn tác không hợp lệ ($prevPeak).")
                 }
-                if (cmds.isEmpty()) ShellResult(0, "") else normalizeShellFailure(adb.execBatch(cmds))
+                normalizeShellFailure(adb.execBatch(cmds))
             }
             "wm_density" -> {
                 val prev = entry.previousValue.trim()
@@ -1288,17 +1427,23 @@ class OptimizationEngine(
                 }
             }
             "power_fixed_perf" -> {
-                normalizeShellFailure(adb.exec("cmd power set-fixed-performance-mode-enabled false"))
+                val restoreVal = if (entry.previousValue.equals("true", ignoreCase = true)) "true" else "false"
+                normalizeShellFailure(adb.exec("cmd power set-fixed-performance-mode-enabled $restoreVal"))
             }
             "app_standby" -> {
                 if (!SafetyGate.isValidPackageName(entry.target)) {
                     ShellResult(-1, "", "Tên gói hoàn tác không hợp lệ.")
                 } else {
+                    val parts = entry.previousValue.split("|", limit = 2)
+                    val prevBucket = parts.getOrNull(0)?.trim()?.lowercase()
+                        ?.takeIf { SafetyGate.isValidStandbyBucket(it) } ?: "active"
+                    val prevAppOp = parts.getOrNull(1)?.trim()?.lowercase()
+                        ?.takeIf { it in VALID_APP_OPS_MODES } ?: "allow"
                     normalizeShellFailure(
                         adb.execBatch(
                             listOf(
-                                "am set-standby-bucket ${entry.target} active",
-                                "cmd appops set ${entry.target} RUN_ANY_IN_BACKGROUND allow"
+                                "am set-standby-bucket ${entry.target} $prevBucket",
+                                "cmd appops set ${entry.target} RUN_ANY_IN_BACKGROUND $prevAppOp"
                             )
                         )
                     )
@@ -1309,13 +1454,13 @@ class OptimizationEngine(
                 val prevParts = entry.previousValue.split("|", limit = 4)
                 val cmds = keys.mapIndexed { idx, key ->
                     val prev = prevParts.getOrNull(idx)?.trim().orEmpty()
-                    if (prev.isNotBlank() && prev != "null" && SafetyGate.isValidDozeConfig(key, prev)) {
+                    if (prev.isNotBlank() && !prev.equals("null", ignoreCase = true) && SafetyGate.isValidDozeConfig(key, prev)) {
                         "cmd device_config put device_idle $key $prev"
                     } else {
                         "cmd device_config delete device_idle $key"
                     }
                 }
-                normalizeShellFailure(adb.execBatch(cmds))
+                execIndependentCommands(cmds)
             }
             else -> ShellResult(-1, "", "Loại snapshot không hỗ trợ")
         }
@@ -1323,6 +1468,57 @@ class OptimizationEngine(
             snapshots.remove(entry)
         }
         return result
+    }
+
+    private suspend fun execSettingOrNull(command: String): String? {
+        val res = adb.exec(command)
+        return if (res.isSuccess) normalizeSettingValue(res.output) else null
+    }
+
+    private suspend fun execIndependentCommands(commands: List<String>): ShellResult {
+        if (commands.isEmpty()) return ShellResult(0, "")
+        val outputs = mutableListOf<String>()
+        val errors = mutableListOf<String>()
+        for (cmd in commands) {
+            val res = normalizeShellFailure(adb.exec(cmd))
+            if (res.output.isNotBlank()) outputs += res.output.trim()
+            if (!res.isSuccess) {
+                errors += res.error.ifBlank { "Lỗi lệnh: $cmd" }
+            }
+        }
+        val combinedOut = outputs.joinToString("\n")
+        return if (errors.isEmpty()) {
+            ShellResult(0, combinedOut)
+        } else {
+            ShellResult(-1, combinedOut, errors.joinToString("; "))
+        }
+    }
+
+    private suspend fun queryStandbyBucket(pkg: String): String? {
+        val res = adb.exec("am get-standby-bucket $pkg")
+        if (!res.isSuccess) return null
+        val raw = res.output.trim().lowercase()
+        return when (raw) {
+            "5", "10", "active" -> "active"
+            "20", "working_set" -> "working_set"
+            "30", "frequent" -> "frequent"
+            "40", "rare" -> "rare"
+            "45", "restricted" -> "restricted"
+            else -> raw.takeIf { SafetyGate.isValidStandbyBucket(it) }
+        }
+    }
+
+    private suspend fun queryRunAnyAppOpMode(pkg: String): String? {
+        val res = adb.exec("cmd appops get $pkg RUN_ANY_IN_BACKGROUND")
+        if (!res.isSuccess) return null
+        val raw = res.output.lowercase()
+        return when {
+            raw.contains("ignore") -> "ignore"
+            raw.contains("deny") -> "deny"
+            raw.contains("allow") -> "allow"
+            raw.contains("default") -> "default"
+            else -> null
+        }
     }
 
     private fun parseWhitelistPackages(raw: String): Set<String> =
@@ -1377,6 +1573,7 @@ class OptimizationEngine(
             "Permission denial",
             "Cannot disable",
             "no root permission",
+            "not allowed",
             "Failure [",
             "Unknown package",
             "No such package",

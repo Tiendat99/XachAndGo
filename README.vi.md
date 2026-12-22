@@ -43,7 +43,7 @@ Không cần Shizuku • Không cần PC sau khi ghép đôi • Bảo vệ Fail
 
 - **Wireless ADB độc lập**: `LocalAdbManager` tự sinh khóa **RSA-2048** + chứng chỉ **X.509 v3** trong `filesDir`, giữ phiên shell bền bỉ (`PersistentAdbShellSession`), dò cổng mDNS kèm tự làm mới khi port đổi (`WirelessAdbDiscovery`), đọc sẵn trạng thái Developer Options để hướng dẫn đúng theo hãng (`AdbSetupInspector`) và ghép đôi 6 số qua thanh thông báo (`WirelessPairingNotificationService`).
 - **Tối giản tuyệt đối khi chưa kết nối ADB (`AdbRequiredGate`)**: Khi offline, `Trang chủ` chỉ hiện duy nhất thẻ kết nối (ẩn thẻ `0%` chưa quét & nút mờ), `Tinh chỉnh` và `Ứng dụng` chỉ hiện 1 thẻ khóa gọn gàng dẫn về kết nối, còn `Cài đặt` vẫn cho đổi Giao diện/Ngôn ngữ, kiểm tra cập nhật, xem chẩn đoán và xuất JSON nhưng khóa mọi thao tác ghi lên máy cả ở UI lẫn `MainViewModel`.
-- **Tự nhận diện rác, kiểm toán cấu hình & UI Minimalist**: Biểu tượng tối giản thân thiện hình điện thoại + dấu tích xanh ngọc (`#34A853` -> `#0F9D58`) cùng giao diện Material 3 thoáng mắt (`XachAndGoTheme`, `MinimalSegmentedControl`, `MinimalScoreRing`, `GroupedSurface`), tích hợp `SmartJunkCatalog` (tự nhận diện rác đa hãng, app telemetry/quảng cáo và app ngốn pin nền) và `DeviceAuditScanner` (đề xuất 1 chạm đo ni đóng giày theo màn hình Hz, blur, RAM ảo, bộ nhớ trống của máy).
+- **Tự nhận diện rác, kiểm toán cấu hình & UI Minimalist**: Biểu tượng tối giản thân thiện hình điện thoại + dấu tích xanh ngọc (`#34A853` -> `#1E8E3E` -> `#137333`) cùng giao diện Material 3 đạt chuẩn tương phản WCAG AA (`XachAndGoTheme`, `MinimalSegmentedControl`, `MinimalScoreRing`, `GroupedSurface`, `ExpandableSectionCard`), tích hợp `SmartJunkCatalog` (tự nhận diện rác đa hãng, app telemetry/quảng cáo và app ngốn pin nền) và `DeviceAuditScanner` (đề xuất 1 chạm đo ni đóng giày theo màn hình Hz, blur, RAM ảo, bộ nhớ trống của máy).
 - **APK siêu nhẹ (< 50 MB)**: Dùng R8 Full Mode cùng `HttpURLConnection` & `org.json` chuẩn Android (APK release ~12.2 MB).
 - **Tải đúng 1 Driver OEM**: Nhận diện hãng, vùng ROM, loại máy (`Phone` / `Tablet >= 600dp`) và GMS trước, rồi tải `manifest.json` + **1 file driver JSON xác thực SHA-256** kèm cache ngoại tuyến.
 - **Snapshot hoàn tác 1 chạm**: Ghi lại trạng thái trước khi sửa cho 11 loại thao tác (`SnapshotManager`), tự xóa snapshot nếu lệnh lỗi và khôi phục sạch sẽ chỉ với 1 chạm.
@@ -168,9 +168,9 @@ chmod +x gradlew
 
 ## 8. Cấu hình CI/CD & Driver URL
 
-- **URL Driver mặc định**: `https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/`. Có thể đổi qua `-PXACHANDGO_DRIVER_BASE_URL=...` (hoặc `-PDROIDTUNE_DRIVER_BASE_URL=...`) hoặc GitHub Actions Variable `DRIVER_BASE_URL`.
+- **URL Driver mặc định**: `https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/`. Có thể đổi qua `-PXACHANDGO_DRIVER_BASE_URL=...` hoặc GitHub Actions Variable `DRIVER_BASE_URL` (chỉ chấp nhận HTTPS và host GitHub hợp lệ).
 - **Đồng bộ SHA-256 driver**: Chạy `python3 scripts/validate_drivers.py --sync` trước khi commit các file trong `drivers/`.
-- **Ký Release APK**: Sao chép [`keystore.properties.example`](keystore.properties.example) thành `keystore.properties` khi build local, và khai báo đủ 4 GitHub Secrets (`DROIDTUNE_KEYSTORE_BASE64`, `DROIDTUNE_KEYSTORE_PASSWORD`, `DROIDTUNE_KEY_ALIAS`, `DROIDTUNE_KEY_PASSWORD`) khi phát hành tag `v*`.
+- **Ký Release APK**: Sao chép [`keystore.properties.example`](keystore.properties.example) thành `keystore.properties` khi build local, và khai báo đủ 4 GitHub Secrets (`XACHANDGO_KEYSTORE_BASE64`, `XACHANDGO_KEYSTORE_PASSWORD`, `XACHANDGO_KEY_ALIAS`, `XACHANDGO_KEY_PASSWORD`) khi phát hành tag `v*`.
 
 ---
 
@@ -179,6 +179,5 @@ chmod +x gradlew
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — Quy trình tạo PR và tiêu chuẩn mã nguồn
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — Kiến trúc chi tiết các module
 - [`docs/DRIVER_GUIDE.md`](docs/DRIVER_GUIDE.md) — Hướng dẫn viết Driver OEM + ví dụ thực tế
-- [`PLAN.md`](PLAN.md) — Tính năng đang hoạt động & Lộ trình phát triển
 - [`CHANGELOG.md`](CHANGELOG.md) — Nhật ký phiên bản
 - [`SECURITY.md`](SECURITY.md) • [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) • [`LICENSE`](LICENSE)

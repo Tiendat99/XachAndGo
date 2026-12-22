@@ -5,6 +5,8 @@ import android.app.RemoteInput
 import android.content.Intent
 import android.os.Bundle
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -109,6 +111,69 @@ class FloatingPairingTest {
         val colonPair = PairingInputParser.parseNotificationReply("37429:112233", discoveredPort = null)
         assertTrue(colonPair is PairingParseResult.Valid)
         assertEquals(37429, (colonPair as PairingParseResult.Valid).port)
+    }
+
+    @Test
+    fun `PairingInputParser handles IPv6 bracketed endpoints, spaced codes, and rejects ambiguous IPv6`() {
+        val ipv6WithSpaces = PairingInputParser.parseHostAndPort("[fe80::1] : 42000")
+        assertEquals("fe80::1" to 42000, ipv6WithSpaces)
+
+        val ipv4WithSpaces = PairingInputParser.parseHostAndPort("192.168.1.50 : 41234")
+        assertEquals("192.168.1.50" to 41234, ipv4WithSpaces)
+
+        assertEquals(null, PairingInputParser.parseHostAndPort("fe80::1:42000"))
+        assertEquals(null, PairingInputParser.parseHostAndPort("fe80::1"))
+        assertEquals(null, PairingInputParser.parseHostAndPort("[fe80::1]"))
+
+        val portAndSpacedCode = PairingInputParser.parseNotificationReply("37123 123 456", discoveredPort = null)
+        assertTrue(portAndSpacedCode is PairingParseResult.Valid)
+        portAndSpacedCode as PairingParseResult.Valid
+        assertEquals(37123, portAndSpacedCode.port)
+        assertEquals("123456", portAndSpacedCode.code)
+
+        val ipv6AndSpacedCode = PairingInputParser.parseNotificationReply("[fe80::1]:37123 654 321", discoveredPort = null)
+        assertTrue(ipv6AndSpacedCode is PairingParseResult.Valid)
+        ipv6AndSpacedCode as PairingParseResult.Valid
+        assertEquals("fe80::1", ipv6AndSpacedCode.host)
+        assertEquals(37123, ipv6AndSpacedCode.port)
+        assertEquals("654321", ipv6AndSpacedCode.code)
+
+        val ipv6ColonCode = PairingInputParser.parseNotificationReply("[fe80::1]:37429:112233", discoveredPort = null)
+        assertTrue(ipv6ColonCode is PairingParseResult.Valid)
+        ipv6ColonCode as PairingParseResult.Valid
+        assertEquals("fe80::1", ipv6ColonCode.host)
+        assertEquals(37429, ipv6ColonCode.port)
+        assertEquals("112233", ipv6ColonCode.code)
+
+        val spacedColonCode = PairingInputParser.parseNotificationReply("37429 : 112 233", discoveredPort = null)
+        assertTrue(spacedColonCode is PairingParseResult.Valid)
+        spacedColonCode as PairingParseResult.Valid
+        assertEquals(37429, spacedColonCode.port)
+        assertEquals("112233", spacedColonCode.code)
+    }
+
+    @Test
+    fun `WirelessPairingController rejects concurrent double-tap submissions`() = runBlocking {
+        val gate = CompletableDeferred<Unit>()
+        val started = CompletableDeferred<Unit>()
+        var pairCalls = 0
+        val adb = object : FakeAdbShellGateway(isSessionConnected = false) {
+            override suspend fun pairLocal(port: Int, pairingCode: String, host: String?): Result<Boolean> {
+                pairCalls++
+                started.complete(Unit)
+                gate.await()
+                return super.pairLocal(port, pairingCode, host)
+            }
+        }
+        val controller = WirelessPairingController(adb, postPairConnectDelayMs = 0L)
+        val first = async { controller.submitPairAndConnect("37123", "123456", AppLanguage.VI) }
+        started.await()
+        val second = controller.submitPairAndConnect("37123", "654321", AppLanguage.VI)
+        assertFalse(second)
+        assertTrue(WirelessPairingBridge.status.value.isBusy)
+        gate.complete(Unit)
+        assertTrue(first.await())
+        assertEquals(1, pairCalls)
     }
 
     @Test

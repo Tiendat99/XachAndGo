@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -33,6 +35,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -52,7 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -63,7 +66,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -101,6 +108,22 @@ fun groupPositionFor(index: Int, count: Int): GroupPosition = when {
     else -> GroupPosition.MIDDLE
 }
 
+private val GroupedCornerRadius = 20.dp
+
+private val DarkAvatarPalette = listOf(
+    Color(0xFF1B3B24) to Color(0xFF81C995),
+    Color(0xFF233229) to Color(0xFFA8C7FA),
+    Color(0xFF2D2E25) to Color(0xFFFDD663),
+    Color(0xFF272C2A) to Color(0xFFC4EED0)
+)
+
+private val LightAvatarPalette = listOf(
+    Color(0xFFE6F4EA) to Color(0xFF137333),
+    Color(0xFFE8F0FE) to Color(0xFF1967D2),
+    Color(0xFFFEF7E0) to Color(0xFFB06000),
+    Color(0xFFEFF3F0) to Color(0xFF445448)
+)
+
 /**
  * Single-surface list row that stitches seamlessly inside a LazyColumn with outer 1.dp hairline
  * borders and inset horizontal dividers between rows.
@@ -114,58 +137,61 @@ fun GroupedRow(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val ext = LocalAppColors.current
-    val cornerRadius = 20.dp
     val shape = when (position) {
-        GroupPosition.SINGLE -> RoundedCornerShape(cornerRadius)
-        GroupPosition.TOP -> RoundedCornerShape(topStart = cornerRadius, topEnd = cornerRadius)
+        GroupPosition.SINGLE -> RoundedCornerShape(GroupedCornerRadius)
+        GroupPosition.TOP -> RoundedCornerShape(topStart = GroupedCornerRadius, topEnd = GroupedCornerRadius)
         GroupPosition.MIDDLE -> RoundedCornerShape(0.dp)
-        GroupPosition.BOTTOM -> RoundedCornerShape(bottomStart = cornerRadius, bottomEnd = cornerRadius)
+        GroupPosition.BOTTOM -> RoundedCornerShape(bottomStart = GroupedCornerRadius, bottomEnd = GroupedCornerRadius)
     }
     val borderColor = ext.cardBorder
     val rowModifier = modifier
         .fillMaxWidth()
+        .clip(shape)
         .background(MaterialTheme.colorScheme.surface, shape)
-        .drawBehind {
+        .drawWithCache {
             val strokePx = 1.dp.toPx()
             val half = strokePx / 2f
-            val r = cornerRadius.toPx().coerceAtMost(minOf(size.width, size.height) / 2f)
+            val r = GroupedCornerRadius.toPx().coerceAtMost(minOf(size.width, size.height) / 2f)
             val w = size.width
             val h = size.height
-            when (position) {
-                GroupPosition.SINGLE -> {
-                    drawRoundRect(
+            val borderStroke = Stroke(width = strokePx)
+            val cachedPath = when (position) {
+                GroupPosition.TOP -> Path().apply {
+                    moveTo(half, h)
+                    lineTo(half, half + r)
+                    arcTo(Rect(half, half, half + 2f * r, half + 2f * r), 180f, 90f, false)
+                    lineTo(w - half - r, half)
+                    arcTo(Rect(w - half - 2f * r, half, w - half, half + 2f * r), 270f, 90f, false)
+                    lineTo(w - half, h)
+                }
+                GroupPosition.BOTTOM -> Path().apply {
+                    moveTo(half, 0f)
+                    lineTo(half, h - half - r)
+                    arcTo(Rect(half, h - half - 2f * r, half + 2f * r, h - half), 180f, -90f, false)
+                    lineTo(w - half - r, h - half)
+                    arcTo(Rect(w - half - 2f * r, h - half - 2f * r, w - half, h - half), 90f, -90f, false)
+                    lineTo(w - half, 0f)
+                }
+                else -> null
+            }
+            onDrawBehind {
+                when (position) {
+                    GroupPosition.SINGLE -> drawRoundRect(
                         color = borderColor,
                         topLeft = Offset(half, half),
                         size = Size(w - strokePx, h - strokePx),
                         cornerRadius = CornerRadius(r, r),
-                        style = Stroke(width = strokePx)
+                        style = borderStroke
                     )
-                }
-                GroupPosition.TOP -> {
-                    val path = Path().apply {
-                        moveTo(half, h)
-                        lineTo(half, half + r)
-                        arcTo(Rect(half, half, half + 2f * r, half + 2f * r), 180f, 90f, false)
-                        lineTo(w - half - r, half)
-                        arcTo(Rect(w - half - 2f * r, half, w - half, half + 2f * r), 270f, 90f, false)
-                        lineTo(w - half, h)
+                    GroupPosition.TOP, GroupPosition.BOTTOM -> {
+                        if (cachedPath != null) {
+                            drawPath(cachedPath, color = borderColor, style = borderStroke)
+                        }
                     }
-                    drawPath(path, color = borderColor, style = Stroke(width = strokePx))
-                }
-                GroupPosition.MIDDLE -> {
-                    drawLine(borderColor, Offset(half, 0f), Offset(half, h), strokePx)
-                    drawLine(borderColor, Offset(w - half, 0f), Offset(w - half, h), strokePx)
-                }
-                GroupPosition.BOTTOM -> {
-                    val path = Path().apply {
-                        moveTo(half, 0f)
-                        lineTo(half, h - half - r)
-                        arcTo(Rect(half, h - half - 2f * r, half + 2f * r, h - half), 180f, -90f, false)
-                        lineTo(w - half - r, h - half)
-                        arcTo(Rect(w - half - 2f * r, h - half - 2f * r, w - half, h - half), 90f, -90f, false)
-                        lineTo(w - half, 0f)
+                    GroupPosition.MIDDLE -> {
+                        drawLine(borderColor, Offset(half, 0f), Offset(half, h), strokePx)
+                        drawLine(borderColor, Offset(w - half, 0f), Offset(w - half, h), strokePx)
                     }
-                    drawPath(path, color = borderColor, style = Stroke(width = strokePx))
                 }
             }
         }
@@ -177,7 +203,7 @@ fun GroupedRow(
         content()
         if (showBottomDivider) {
             HorizontalDivider(
-                color = ext.cardBorder,
+                color = ext.sectionDivider,
                 thickness = 1.dp,
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
@@ -271,7 +297,8 @@ fun MinimalSearchBar(
     placeholder: String,
     fieldTag: String,
     clearTag: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    clearContentDescription: String = AppStrings.Vietnamese.clearSearchDesc
 ) {
     val ext = LocalAppColors.current
     OutlinedTextField(
@@ -295,17 +322,21 @@ fun MinimalSearchBar(
         },
         trailingIcon = if (query.isNotEmpty()) {
             {
-                TextButton(
+                IconButton(
                     onClick = { onQueryChange("") },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                     modifier = Modifier.testTag(clearTag)
                 ) {
-                    Text("✕")
+                    Icon(
+                        imageVector = AppIcons.Close,
+                        contentDescription = clearContentDescription,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
         } else null,
         singleLine = true,
-        shape = RoundedCornerShape(28.dp),
+        shape = CircleShape,
         colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = MaterialTheme.colorScheme.surface,
             unfocusedContainerColor = MaterialTheme.colorScheme.surface,
@@ -322,21 +353,20 @@ fun MinimalSearchBar(
 fun MinimalToggleSwitch(
     checked: Boolean,
     enabled: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
+    onCheckedChange: ((Boolean) -> Unit)?,
     modifier: Modifier = Modifier
 ) {
-    val ext = LocalAppColors.current
     Switch(
         checked = checked,
         onCheckedChange = onCheckedChange,
         enabled = enabled,
         colors = SwitchDefaults.colors(
-            checkedThumbColor = Color.White,
-            checkedTrackColor = ext.accentGreen,
-            checkedBorderColor = ext.accentGreen,
-            uncheckedThumbColor = Color.White,
-            uncheckedTrackColor = if (ext.isDark) Color(0xFF3A433D) else Color(0xFFCBD4CE),
-            uncheckedBorderColor = Color.Transparent
+            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+            checkedTrackColor = MaterialTheme.colorScheme.primary,
+            checkedBorderColor = MaterialTheme.colorScheme.primary,
+            uncheckedThumbColor = MaterialTheme.colorScheme.outline,
+            uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+            uncheckedBorderColor = MaterialTheme.colorScheme.outline
         ),
         modifier = modifier
     )
@@ -350,28 +380,16 @@ fun AppAvatar(
 ) {
     val ext = LocalAppColors.current
     val initial = label.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "A"
-    val palette = if (ext.isDark) {
-        listOf(
-            Color(0xFF1B3B24) to Color(0xFF81C995),
-            Color(0xFF233229) to Color(0xFFA8C7FA),
-            Color(0xFF2D2E25) to Color(0xFFFDD663),
-            Color(0xFF272C2A) to Color(0xFFC4EED0)
-        )
-    } else {
-        listOf(
-            Color(0xFFE6F4EA) to Color(0xFF137333),
-            Color(0xFFE8F0FE) to Color(0xFF1967D2),
-            Color(0xFFFEF7E0) to Color(0xFFB06000),
-            Color(0xFFEFF3F0) to Color(0xFF445448)
-        )
-    }
+    val palette = if (ext.isDark) DarkAvatarPalette else LightAvatarPalette
     val (bg, fg) = if (isHighlighted) {
         ext.successContainer to ext.successContent
     } else {
         palette[(initial.firstOrNull()?.code ?: 0) % palette.size]
     }
     Surface(
-        modifier = modifier.size(36.dp),
+        modifier = modifier
+            .size(36.dp)
+            .clearAndSetSemantics {},
         shape = CircleShape,
         color = bg
     ) {
@@ -450,6 +468,7 @@ fun <T> MinimalSegmentedControl(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .selectableGroup()
                 .padding(3.dp),
             horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
@@ -461,13 +480,18 @@ fun <T> MinimalSegmentedControl(
                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                 }
                 Surface(
-                    enabled = enabled,
-                    onClick = { onSelect(value) },
                     shape = CircleShape,
                     color = if (isSelected) MaterialTheme.colorScheme.surface.copy(alpha = if (enabled) 1f else 0.7f) else Color.Transparent,
                     shadowElevation = if (isSelected && enabled) 1.dp else 0.dp,
                     modifier = Modifier
                         .weight(1f)
+                        .clip(CircleShape)
+                        .selectable(
+                            selected = isSelected,
+                            enabled = enabled,
+                            role = Role.RadioButton,
+                            onClick = { onSelect(value) }
+                        )
                         .let { base ->
                             val tag = itemTag?.invoke(value)
                             if (tag != null) base.testTag(tag) else base
@@ -564,24 +588,34 @@ fun MinimalScoreRing(
     badgeTag: String? = null
 ) {
     val ext = LocalAppColors.current
+    val clampedPercent = percent.coerceIn(0, 100)
     val sweep by animateFloatAsState(
-        targetValue = (percent.coerceIn(0, 100) / 100f) * 360f,
+        targetValue = (clampedPercent / 100f) * 360f,
         label = "score_ring_sweep"
     )
     val trackColor = MaterialTheme.colorScheme.surfaceVariant
-    val activeColor = if (percent >= 100) ext.successContent else ext.accentGreen
+    val activeColor = if (clampedPercent >= 100) ext.successContent else ext.accentGreen
 
     Box(
-        modifier = modifier.size(size),
+        modifier = modifier
+            .size(size)
+            .semantics {
+                progressBarRangeInfo = ProgressBarRangeInfo(clampedPercent / 100f, 0f..1f)
+            },
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.size(size)) {
             val strokePx = 5.5.dp.toPx()
+            val inset = strokePx / 2f
+            val arcSize = Size(this.size.width - strokePx, this.size.height - strokePx)
+            val arcTopLeft = Offset(inset, inset)
             drawArc(
                 color = trackColor,
                 startAngle = 0f,
                 sweepAngle = 360f,
                 useCenter = false,
+                topLeft = arcTopLeft,
+                size = arcSize,
                 style = Stroke(width = strokePx)
             )
             drawArc(
@@ -589,11 +623,13 @@ fun MinimalScoreRing(
                 startAngle = -90f,
                 sweepAngle = sweep,
                 useCenter = false,
+                topLeft = arcTopLeft,
+                size = arcSize,
                 style = Stroke(width = strokePx, cap = StrokeCap.Round)
             )
         }
         Text(
-            text = "$percent%",
+            text = "$clampedPercent%",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface,
@@ -611,22 +647,40 @@ fun BrandStateBadge(
     size: Dp = 32.dp
 ) {
     val ext = LocalAppColors.current
+    val isError = phase == AdbConnectionPhase.ERROR
+    val isFullyOptimized = isConnected && appliedPercent >= 100
     val bgColor = when {
-        phase == AdbConnectionPhase.ERROR -> ext.errorContent
-        isConnected && appliedPercent >= 100 -> ext.successContent
-        else -> Color(0xFF1E8E3E)
+        isError -> ext.errorContainer
+        ext.isDark -> ext.successContainer
+        isFullyOptimized -> ext.successContent
+        else -> MaterialTheme.colorScheme.primary
+    }
+    val border = when {
+        isError -> BorderStroke(1.dp, ext.errorContent.copy(alpha = 0.5f))
+        ext.isDark -> BorderStroke(1.dp, ext.accentGreen.copy(alpha = if (isFullyOptimized) 0.7f else 0.4f))
+        else -> null
     }
     Surface(
         modifier = modifier.size(size),
-        shape = RoundedCornerShape(10.dp),
-        color = bgColor
+        shape = MaterialTheme.shapes.small,
+        color = bgColor,
+        border = border
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Image(
-                painter = painterResource(id = R.drawable.ic_app_brand),
-                contentDescription = null,
-                modifier = Modifier.size(size * 0.72f)
-            )
+            if (isError) {
+                Icon(
+                    imageVector = AppIcons.ErrorTriangle,
+                    contentDescription = null,
+                    tint = ext.errorContent,
+                    modifier = Modifier.size(size * 0.58f)
+                )
+            } else {
+                Image(
+                    painter = painterResource(id = R.drawable.ic_app_brand),
+                    contentDescription = null,
+                    modifier = Modifier.size(size * 0.72f)
+                )
+            }
         }
     }
 }
@@ -654,29 +708,21 @@ fun OperationProgressBanner(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(15.dp),
-                        strokeWidth = 2.dp,
-                        color = ext.accentGreen
-                    )
-                    Text(
-                        text = progress.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Text(
+                    text = progress.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
+                )
                 if (!progress.isIndeterminate && progress.totalSteps > 0) {
                     StatusPill(
                         text = "${progress.percent}%",
-                        containerColor = ext.accentGreen,
-                        contentColor = Color.White,
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.testTag("loading_progress_percent")
                     )
                 }
@@ -861,11 +907,12 @@ fun ErrorAlertBanner(
                     Text(strings.errorDismiss, color = ext.errorContent, style = MaterialTheme.typography.labelLarge)
                 }
             }
+            val hasDetails = error.technicalDetails.isNotBlank() && error.technicalDetails != error.message
             Text(
                 text = error.message,
                 style = MaterialTheme.typography.bodySmall,
                 color = ext.errorContent,
-                maxLines = 2,
+                maxLines = if (hasDetails) 2 else Int.MAX_VALUE,
                 overflow = TextOverflow.Ellipsis
             )
             FlowRow(
@@ -882,8 +929,8 @@ fun ErrorAlertBanner(
                     Button(
                         onClick = { onQuickFix(error.suggestedAction) },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = ext.errorContent,
-                            contentColor = Color.White
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError
                         ),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier.testTag("btn_error_quick_fix")
@@ -891,21 +938,25 @@ fun ErrorAlertBanner(
                         Text(fixLabel, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                if (error.technicalDetails.isNotBlank() && error.technicalDetails != error.message) {
+                if (hasDetails) {
                     OutlinedButton(
                         onClick = { showDetailsDialog = true },
+                        border = BorderStroke(1.dp, ext.errorContent.copy(alpha = 0.5f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = ext.errorContent),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier.testTag("btn_error_details")
                     ) {
-                        Text(strings.errorViewDetails, color = ext.errorContent, style = MaterialTheme.typography.labelSmall)
+                        Text(strings.errorViewDetails, style = MaterialTheme.typography.labelSmall)
                     }
                 }
                 OutlinedButton(
                     onClick = onReportGithub,
+                    border = BorderStroke(1.dp, ext.errorContent.copy(alpha = 0.5f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = ext.errorContent),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     modifier = Modifier.testTag("btn_error_send_github")
                 ) {
-                    Text(strings.errorSendGithub, color = ext.errorContent, style = MaterialTheme.typography.labelSmall)
+                    Text(strings.errorSendGithub, style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
@@ -913,7 +964,7 @@ fun ErrorAlertBanner(
 }
 
 @Composable
-fun ErrorDetailsDialog(
+private fun ErrorDetailsDialog(
     error: AppErrorInfo,
     strings: AppStrings,
     onDismiss: () -> Unit,
@@ -1007,7 +1058,7 @@ fun SuccessToastBanner(
                     style = MaterialTheme.typography.bodySmall,
                     color = ext.successContent,
                     fontWeight = FontWeight.Medium,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -1035,6 +1086,112 @@ fun AppUpdateBanner(
 ) {
     val ext = LocalAppColors.current
     when (updateState) {
+        is UpdateUiState.Checking -> {
+            Surface(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .testTag("update_banner"),
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                border = BorderStroke(1.dp, ext.accentGreen.copy(alpha = 0.35f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = strings.updateChecking,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+        is UpdateUiState.UpToDate -> {
+            Surface(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .testTag("update_banner"),
+                shape = MaterialTheme.shapes.medium,
+                color = ext.successContainer,
+                border = BorderStroke(1.dp, ext.successContent.copy(alpha = 0.4f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = AppIcons.CheckCircle,
+                        contentDescription = null,
+                        tint = ext.successContent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = strings.updateUpToDate(updateState.latestVersion),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = ext.successContent,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = onDismiss,
+                        colors = ButtonDefaults.textButtonColors(contentColor = ext.successContent),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(strings.updateDismiss, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        }
+        is UpdateUiState.Error -> {
+            Surface(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .testTag("update_banner"),
+                shape = MaterialTheme.shapes.medium,
+                color = ext.errorContainer,
+                border = BorderStroke(1.dp, ext.errorContent.copy(alpha = 0.45f))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = AppIcons.ErrorTriangle,
+                        contentDescription = null,
+                        tint = ext.errorContent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = updateState.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ext.errorContent,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = onDismiss,
+                        colors = ButtonDefaults.textButtonColors(contentColor = ext.errorContent),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(strings.updateDismiss, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
+        }
         is UpdateUiState.Available -> {
             val rel = updateState.release
             val sizeText = GitHubUpdateChecker.formatSizeMb(rel.apkSizeBytes)
@@ -1046,40 +1203,53 @@ fun AppUpdateBanner(
                 color = MaterialTheme.colorScheme.primaryContainer,
                 border = BorderStroke(1.dp, ext.accentGreen.copy(alpha = 0.35f))
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Icon(
-                        imageVector = AppIcons.UpdateDownload,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = buildString {
-                            append(strings.updateAvailableTitle(rel.versionTag))
-                            if (sizeText.isNotBlank()) append(" ($sizeText)")
-                        },
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Button(
-                        onClick = { onDownload(rel) },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.testTag("btn_update_download")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(strings.updateDownloadInstall, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                        Icon(
+                            imageVector = AppIcons.UpdateDownload,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = buildString {
+                                append(strings.updateAvailableTitle(rel.versionTag))
+                                if (sizeText.isNotBlank()) append(" ($sizeText)")
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
-                    TextButton(
-                        onClick = onDismiss,
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Text(strings.updateDismiss, style = MaterialTheme.typography.labelSmall)
+                        Button(
+                            onClick = { onDownload(rel) },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier.testTag("btn_update_download")
+                        ) {
+                            Text(strings.updateDownloadInstall, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                        }
+                        TextButton(
+                            onClick = onDismiss,
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            ),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text(strings.updateDismiss, style = MaterialTheme.typography.labelSmall)
+                        }
                     }
                 }
             }
@@ -1105,6 +1275,8 @@ fun AppUpdateBanner(
                     )
                     LinearProgressIndicator(
                         progress = { updateState.progress.coerceIn(0f, 1f) },
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.45f),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -1153,12 +1325,18 @@ fun AppUpdateBanner(
                             val releaseUrl = updateState.release.htmlUrl.ifBlank { updateState.release.apkDownloadUrl }
                             Button(
                                 onClick = { onOpenBrowser(releaseUrl) },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.error,
+                                    contentColor = MaterialTheme.colorScheme.onError
+                                ),
                                 modifier = Modifier.testTag("btn_update_open_release")
                             ) {
                                 Text(strings.updateOpenBrowser)
                             }
                             OutlinedButton(
                                 onClick = onOpenAppInfo,
+                                border = BorderStroke(1.dp, ext.errorContent.copy(alpha = 0.5f)),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = ext.errorContent),
                                 modifier = Modifier.testTag("btn_update_app_info")
                             ) {
                                 Text(strings.updateOpenAppInfo)
@@ -1171,14 +1349,17 @@ fun AppUpdateBanner(
                                 Text(strings.updateReadyInstall)
                             }
                         }
-                        TextButton(onClick = onDismiss) {
+                        TextButton(
+                            onClick = onDismiss,
+                            colors = ButtonDefaults.textButtonColors(contentColor = accent)
+                        ) {
                             Text(strings.updateDismiss)
                         }
                     }
                 }
             }
         }
-        else -> Unit
+        UpdateUiState.Idle -> Unit
     }
 }
 
@@ -1215,7 +1396,13 @@ fun BugReportDialog(
     onSubmitToGithub: (userNote: String, fullReport: String, issueUrl: String) -> Unit
 ) {
     var userNote by remember { mutableStateOf("") }
-    val previewReport = remember(state, userNote) {
+    val previewReport = remember(
+        state.device,
+        state.driver?.id,
+        state.logs.size,
+        state.activeError?.title,
+        userNote
+    ) {
         DiagnosticReportBuilder.buildFullReport(state, userNote)
     }
     val ext = LocalAppColors.current

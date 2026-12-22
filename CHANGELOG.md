@@ -2,6 +2,21 @@
 
 All notable changes to **Xach & Go** (`vn.xachandgo.adb`) are documented in this file.
 
+## [3.0.0] - 2026-12-22
+
+### Security & Reliability
+- **ADB Transport Hardening**: Fixed uninterruptible ping/read deadlock via abortable stream timeout (`PersistentAdbShellSession` + `LocalAdbManager`), added `connectionGeneration` / `stateLock` race guards, `SafeAdbStreamOpener` cleanup on `InterruptedException` + best-effort `A_CLSE`, lazy atomic RSA-2048 keygen off the Main thread, strict `isIdempotentReadCommand` & `isStandaloneAdbDisableCommand` checks, `SSLHandshakeException` mapping, reference-counted mDNS `acquire`/`release` + `MulticastLock` + off-thread TCP probing, `START_NOT_STICKY` FGS lifecycle stopping cleanly on success, and `xach_and_go_adb_prefs.xml` device-transfer exclusion.
+- **Core Integrity & Protection**: Added path-traversal protection (`GitHubDriverLoader`, `AppUpdateChecker`), fail-closed HTTPS + GitHub host allowlists + SHA-256 / signing cert checks, SemVer 2.0.0 pre-release comparison, atomic `SnapshotManager` writes with corrupt-file quarantine and baseline preservation, expanded `ProtectedPackages.ESSENTIAL_PROTECTED` covering critical Android system components plus Vietnamese banking/wallet apps (`ConfigProfileManager` & `SafetyGate` unified without circular dependencies), hardened `DiagnosticReportBuilder` redaction (IPs, mDNS serials, spaced/hyphenated codes, `<= 7500` URL cap), `Locale.ROOT`/`Locale.US` safety across Turkish/international locales, and `scanBatteryHogs` tri-state `null` vs `emptySet()`.
+- **Optimization Engine & Rollback**: Eliminated shell interpolation risks in `rollback()` (`private_dns`, `animation_scale`, `setting_system`, `setting_refresh_rate`), switched `fixGmsNotifications` / Doze rollback to independent per-item execution, checked `ShellResult.isSuccess` with POSIX `df -Pk /data` & strict locale regex, disabled `adb_wifi_enabled` in `hideAdbForBanking()`, added coroutine timeout on `bg-dexopt-job`, enforced `--user 0` on package rollback, returned `null` instead of assuming `120Hz` when display rates are unknown, and made `probeUnrestrictedPackages()` fail closed with batch chunking.
+
+### UX/UI Minimalism & Accessibility
+- **WCAG AA Contrast & System Integration**: Fixed Dark Mode contrast across `OperationProgressBanner`, `ErrorAlertBanner`, `MinimalToggleSwitch`, and `BrandStateBadge`; darkened Light Mode `primary` (`#106A37`); synced `enableEdgeToEdge` bar icons with in-app `themeMode`; removed duplicate `XachAndGoTheme` / progress hairlines; added `SaveableStateProvider` tab persistence, `rememberSaveable` drafts, `VerticalDivider` on Rail, `24.dp` nav icons, TalkBack semantics (`MinimalSegmentedControl`, `MinimalScoreRing`, `AppAvatar`, `MinimalSearchBar`), and safe SAF/FGS/APK-installer feedback with off-thread share file writes.
+- **Refined Screens (`Home`, `Tweaks`, `Apps`, `SettingsRestore`)**: Unified `ExpandableSectionCard`, preserved `pairPortInput` across mDNS updates, collapsed applied audit items under `"Done (N)"`, fixed `0x` vs `0.5x` animation & `APPLIED`-gated refresh-rate highlights, converted 2-state tweaks to clean toggle rows, added preview confirmation dialog before bulk battery-hog restriction, fixed `AppsScreen` `remember` keys / filter-before-sort / `Show all` junk toggle / accessible contextual groups with `FlowRow` & delete confirmation, enabled offline JSON profile import (gating only device apply), added scrollable log terminal, softened technical jargon, and extracted `PresetStepBuilder` + `UiErrorFormatter` as single sources of truth.
+
+### Repository & Release Cleanup
+- Standardized `versionCode = 12`, `versionName = "3.0.0"`, output APK `XachAndGo.apk`, and full migration from legacy `DROIDTUNE_*` env/secret names to `XACHANDGO_*` across Gradle, scripts, CI/CD, and docs.
+- Purged verified dead code across `AppTheme`, `AppIcons`, `AppComponents`, `AppStrings`, `MainUiState`, `MainViewModel`, `OptimizationEngine`, `DeviceAuditScanner`, `SmartJunkCatalog`, and `WirelessAdbDiscovery`, removed `PLAN.md` from `main`, and synchronized bilingual documentation.
+
 ## [2.4.0] - 2026-12-20
 
 ### Added

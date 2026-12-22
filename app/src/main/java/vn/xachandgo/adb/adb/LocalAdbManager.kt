@@ -8,7 +8,7 @@ import io.github.muntashirakon.adb.AdbPairingRequiredException
 import io.github.muntashirakon.adb.AdbStream
 import io.github.muntashirakon.adb.SafeAdbStreamOpener
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -32,6 +32,9 @@ import java.security.cert.CertificateFactory
 import java.security.spec.PKCS8EncodedKeySpec
 import java.util.Date
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
+import javax.net.ssl.SSLException
+import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLProtocolException
 
 data class ShellResult(
@@ -102,13 +105,20 @@ class LocalAdbManager internal constructor(
     private val keyFile = File(filesDir, "adb_private.pk8")
     private val certFile = File(filesDir, "adb_cert.der")
 
-    private val privateKey: PrivateKey
-    private val certificate: Certificate
+    private val credentialLock = Any()
+
+    @Volatile
+    private var cachedPrivateKey: PrivateKey? = null
+
+    @Volatile
+    private var cachedCertificate: Certificate? = null
 
     @Volatile
     private var intentionallyDisconnected = false
 
+    private val connectionGeneration = AtomicLong(0L)
     private val connectionMutex = Mutex()
+    private val resetLock = Any()
 
     @Volatile
     private var lastConnectHost: String? = prefs.getString(KEY_LAST_HOST, null)
@@ -140,9 +150,6 @@ class LocalAdbManager internal constructor(
         setApi(Build.VERSION.SDK_INT)
         setTimeout(8, TimeUnit.SECONDS)
         setThrowOnUnauthorised(true)
-        val (key, cert) = loadOrCreateCredentials()
-        privateKey = key
-        certificate = cert
     }
 
     override val isSessionConnected: Boolean
@@ -151,11 +158,26 @@ class LocalAdbManager internal constructor(
     override val hasPairedPreviously: Boolean
         get() = prefs.getBoolean(KEY_HAS_PAIRED, false)
 
-    override fun getPrivateKey(): PrivateKey = privateKey
+    override fun getPrivateKey(): PrivateKey = ensureCredentialsLoaded().first
 
-    override fun getCertificate(): Certificate = certificate
+    override fun getCertificate(): Certificate = ensureCredentialsLoaded().second
 
     override fun getDeviceName(): String = "XachAndGo-${Build.MODEL}"
+
+    internal fun ensureCredentialsLoaded(): Pair<PrivateKey, Certificate> {
+        val priv = cachedPrivateKey
+        val cert = cachedCertificate
+        if (priv != null && cert != null) return priv to cert
+        synchronized(credentialLock) {
+            val priv2 = cachedPrivateKey
+            val cert2 = cachedCertificate
+            if (priv2 != null && cert2 != null) return priv2 to cert2
+            val loaded = loadOrCreateCredentials()
+            cachedPrivateKey = loaded.first
+            cachedCertificate = loaded.second
+            return loaded
+        }
+    }
 
     override suspend fun pairLocal(port: Int, pairingCode: String): Result<Boolean> =
         pairLocal(port, pairingCode, host = null)
@@ -166,6 +188,7 @@ class LocalAdbManager internal constructor(
         host: String?
     ): Result<Boolean> = withContext(Dispatchers.IO) {
         connectionMutex.withLock {
+            ensureCredentialsLoaded()
             val cleanCode = pairingCode.trim()
             val discoveredHost = existingDiscoveryOrNull()?.state?.value?.pairingEndpoint?.host
             val candidates = listOfNotNull(
@@ -186,6 +209,10 @@ class LocalAdbManager internal constructor(
                     return@withLock Result.success(true)
                 }
                 lastError = attempt.exceptionOrNull()
+                if (lastError is InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    break
+                }
                 // Only try next candidate host if the socket refused/failed to connect to this IP.
                 if (lastError != null && !isNetworkConnectFailure(lastError)) {
                     break
@@ -209,15 +236,27 @@ class LocalAdbManager internal constructor(
         host: String? = null
     ): Result<Boolean> = withContext(Dispatchers.IO) {
         connectionMutex.withLock {
+            val gen = connectionGeneration.incrementAndGet()
             intentionallyDisconnected = false
+            ensureCredentialsLoaded()
 
             // Verify if an existing connection is genuinely responsive; otherwise reset stale socket
             // so AbsAdbConnectionManager.connect() never returns false on a dead handle.
             if (super.isConnected()) {
-                val alive = withTimeoutOrNull(1500L) {
-                    runCatching { persistentShell.exec("echo __XG_PING__") }
-                        .getOrNull()?.let { it.isSuccess && it.output.contains("__XG_PING__") } == true
-                } == true
+                val alive = runCatching {
+                    persistentShell.exec(
+                        command = "echo __XG_PING__",
+                        timeoutMs = PING_TIMEOUT_MS,
+                        onTimeout = { runCatching { disconnect() } }
+                    )
+                }.getOrNull()?.let { it.isSuccess && it.output.contains("__XG_PING__") } == true
+
+                if (connectionGeneration.get() != gen || intentionallyDisconnected) {
+                    resetConnectionAndShell()
+                    return@withLock Result.failure(
+                        AdbFailureException(AdbErrorKind.STREAM_CLOSED, "Phiên ADB đã bị ngắt trong lúc kết nối.")
+                    )
+                }
                 if (alive) {
                     return@withLock Result.success(true)
                 }
@@ -232,12 +271,22 @@ class LocalAdbManager internal constructor(
                 }
             }
 
+            if (connectionGeneration.get() != gen || intentionallyDisconnected) {
+                resetConnectionAndShell()
+                return@withLock Result.failure(
+                    AdbFailureException(AdbErrorKind.STREAM_CLOSED, "Phiên ADB đã bị ngắt trong lúc kết nối.")
+                )
+            }
+
             if (outcome.isSuccess && outcome.getOrDefault(false) && super.isConnected()) {
                 prefs.edit().putBoolean(KEY_HAS_PAIRED, true).apply()
                 return@withLock Result.success(true)
             }
 
             val err = outcome.exceptionOrNull()
+            if (err is InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
             val mapped = err?.let { mapException(it) }
                 ?: AdbFailureException(
                     AdbErrorKind.TIMEOUT,
@@ -261,18 +310,19 @@ class LocalAdbManager internal constructor(
         try {
             persistentShell.exec(command)
         } catch (e: AdbStreamClosedException) {
-            // Special case: disabling adb_enabled stops adbd mid-command; treat clean socket drop after send as success.
-            if (e.commandAlreadySent && command.contains("adb_enabled 0")) {
+            // Special case: disabling adb_enabled / adb_wifi_enabled stops adbd mid-command;
+            // treat clean socket drop only for standalone write commands as success.
+            if (e.commandAlreadySent && isStandaloneAdbDisableCommand(command)) {
                 resetConnectionAndShell()
                 return@withContext ShellResult(0, "")
             }
 
             val canRetry = !e.commandAlreadySent || isIdempotentReadCommand(command)
-            if (canRetry) {
+            if (canRetry && !intentionallyDisconnected) {
                 if (!super.isConnected()) {
                     attemptSilentReconnect()
                 }
-                if (super.isConnected()) {
+                if (super.isConnected() && !intentionallyDisconnected) {
                     val retry = runCatching { persistentShell.exec(command) }
                     if (retry.isSuccess) {
                         return@withContext retry.getOrThrow()
@@ -286,9 +336,12 @@ class LocalAdbManager internal constructor(
                 "Luồng ADB bị đóng (Stream closed): ${e.message ?: "Kết nối tới adbd bị ngắt"}"
             )
         } catch (e: Throwable) {
+            if (e is InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
             if (isStreamOrSocketFailure(e)) {
                 runCatching { persistentShell.reset() }
-                if (!super.isConnected()) {
+                if (!super.isConnected() && !intentionallyDisconnected) {
                     val reconnected = attemptSilentReconnect()
                     if (reconnected && isIdempotentReadCommand(command)) {
                         val retry = runCatching { persistentShell.exec(command) }
@@ -307,6 +360,7 @@ class LocalAdbManager internal constructor(
 
     override fun disconnectSession() {
         intentionallyDisconnected = true
+        connectionGeneration.incrementAndGet()
         resetConnectionAndShell()
     }
 
@@ -321,6 +375,10 @@ class LocalAdbManager internal constructor(
                 return true
             }
             lastError = result.exceptionOrNull()
+            if (lastError is InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw lastError
+            }
             if (lastError != null && !isNetworkConnectFailure(lastError)) {
                 throw lastError
             }
@@ -344,13 +402,9 @@ class LocalAdbManager internal constructor(
             discovery.startDiscovery(includePairing = false, includeConnect = true)
         }
 
-        // 2. Scan via resilient NsdManager discovery (without libadb's 127.0.0.1 bind bug)
-        val deadline = System.currentTimeMillis() + 3200L
-        var waitedEndpoint: DiscoveredAdbEndpoint? = null
-        while (System.currentTimeMillis() < deadline) {
-            waitedEndpoint = discovery.state.value.connectEndpoint
-            if (waitedEndpoint != null) break
-            delay(120)
+        // 2. Await resilient NsdManager discovery (without libadb's 127.0.0.1 bind bug)
+        val waitedEndpoint = withTimeoutOrNull(3200L) {
+            discovery.state.first { it.connectEndpoint != null }.connectEndpoint
         }
         if (waitedEndpoint != null) {
             val res = runCatching { connectWithCandidates(waitedEndpoint.host, waitedEndpoint.port) }
@@ -374,30 +428,76 @@ class LocalAdbManager internal constructor(
         resetConnectionAndShell()
         val tlsAttempt = runCatching { connectTls(context, 3000) }
         if (tlsAttempt.getOrDefault(false) && super.isConnected()) {
+            rememberActiveConnectionEndpoint()
             return true
         }
-        tlsAttempt.exceptionOrNull()?.let { if (!isNetworkConnectFailure(it) && it !is InterruptedException) throw it }
+        tlsAttempt.exceptionOrNull()?.let {
+            if (it is InterruptedException) {
+                Thread.currentThread().interrupt()
+            } else if (!isNetworkConnectFailure(it)) {
+                throw it
+            }
+        }
 
         resetConnectionAndShell()
         val autoAttempt = runCatching { autoConnect(context, 2500) }
         if (autoAttempt.getOrDefault(false) && super.isConnected()) {
+            rememberActiveConnectionEndpoint()
             return true
         }
-        autoAttempt.exceptionOrNull()?.let { throw it }
+        autoAttempt.exceptionOrNull()?.let {
+            if (it is InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+            throw it
+        }
         return false
     }
 
     private suspend fun attemptSilentReconnect(): Boolean = connectionMutex.withLock {
+        val gen = connectionGeneration.get()
         if (intentionallyDisconnected) return@withLock false
         if (super.isConnected()) return@withLock true
+        ensureCredentialsLoaded()
+
         val endpoint = existingDiscoveryOrNull()?.state?.value?.connectEndpoint
         if (endpoint != null) {
             val ok = runCatching { connectWithCandidates(endpoint.host, endpoint.port) }.getOrDefault(false)
+            if (connectionGeneration.get() != gen || intentionallyDisconnected) {
+                resetConnectionAndShell()
+                return@withLock false
+            }
             if (ok && super.isConnected()) return@withLock true
         }
         val port = lastConnectPort ?: return@withLock false
         val ok = runCatching { connectWithCandidates(lastConnectHost, port) }.getOrDefault(false)
+        if (connectionGeneration.get() != gen || intentionallyDisconnected) {
+            resetConnectionAndShell()
+            return@withLock false
+        }
         ok && super.isConnected()
+    }
+
+    private fun rememberActiveConnectionEndpoint() {
+        val conn = adbConnection
+        val host = conn?.let {
+            runCatching {
+                val field = it.javaClass.getDeclaredField("mHost").apply { isAccessible = true }
+                field.get(it) as? String
+            }.getOrNull()
+        }?.takeIf { it.isNotBlank() } ?: hostAddress?.takeIf { it.isNotBlank() }
+
+        val port = conn?.let {
+            runCatching {
+                val field = it.javaClass.getDeclaredField("mPort").apply { isAccessible = true }
+                field.getInt(it)
+            }.getOrNull()
+        }?.takeIf { it in 1..65535 }
+            ?: existingDiscoveryOrNull()?.state?.value?.connectEndpoint?.port
+
+        if (host != null && port != null && port in 1..65535) {
+            rememberConnectedEndpoint(host, port)
+        }
     }
 
     private fun rememberConnectedEndpoint(host: String, port: Int) {
@@ -410,17 +510,10 @@ class LocalAdbManager internal constructor(
     }
 
     private fun resetConnectionAndShell() {
-        persistentShell.close()
-        runCatching { disconnect() }
-    }
-
-    private fun isIdempotentReadCommand(command: String): Boolean {
-        val c = command.trim()
-        return c.startsWith("pm list ") ||
-            c.startsWith("settings get ") ||
-            c.startsWith("dumpsys deviceidle whitelist") && !c.contains("+") && !c.contains("-") ||
-            c.startsWith("echo ") ||
-            c.startsWith("getprop ")
+        synchronized(resetLock) {
+            persistentShell.close()
+            runCatching { disconnect() }
+        }
     }
 
     private fun isNetworkConnectFailure(t: Throwable): Boolean {
@@ -457,6 +550,11 @@ class LocalAdbManager internal constructor(
                     "Xác thực khóa RSA thất bại. Hãy hủy ghép đôi cũ trong Gỡ lỗi không dây và ghép lại.",
                     t
                 )
+                is SSLHandshakeException -> return AdbFailureException(
+                    AdbErrorKind.PAIRING_REQUIRED,
+                    "Thiết bị yêu cầu ghép đôi mới (TLS handshake bị từ chối).",
+                    t
+                )
                 is SSLProtocolException -> {
                     val m = cur.message.orEmpty()
                     if (m.contains("protocol error", ignoreCase = true) ||
@@ -469,7 +567,31 @@ class LocalAdbManager internal constructor(
                         )
                     }
                 }
-                is InterruptedException, is SocketTimeoutException -> return AdbFailureException(
+                is SSLException -> {
+                    val m = cur.message.orEmpty()
+                    if (m.contains("revoked", ignoreCase = true) ||
+                        m.contains("certificate", ignoreCase = true) ||
+                        m.contains("bad_certificate", ignoreCase = true) ||
+                        m.contains("unknown_ca", ignoreCase = true) ||
+                        m.contains("handshake", ignoreCase = true) ||
+                        m.contains("alert", ignoreCase = true)
+                    ) {
+                        return AdbFailureException(
+                            AdbErrorKind.PAIRING_REQUIRED,
+                            "Thiết bị yêu cầu ghép đôi mới (khóa TLS đã bị thu hồi hoặc chưa được tin cậy).",
+                            t
+                        )
+                    }
+                }
+                is InterruptedException -> {
+                    Thread.currentThread().interrupt()
+                    return AdbFailureException(
+                        AdbErrorKind.TIMEOUT,
+                        "Hết thời gian chờ Gỡ lỗi không dây. Hãy kiểm tra Wi-Fi đang bật và Gỡ lỗi không dây đang mở.",
+                        t
+                    )
+                }
+                is SocketTimeoutException -> return AdbFailureException(
                     AdbErrorKind.TIMEOUT,
                     "Hết thời gian chờ Gỡ lỗi không dây. Hãy kiểm tra Wi-Fi đang bật và Gỡ lỗi không dây đang mở.",
                     t
@@ -509,10 +631,22 @@ class LocalAdbManager internal constructor(
         val kpg = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }
         val kp = kpg.generateKeyPair()
         val certDer = MinimalX509.generateSelfSigned(kp.public.encoded, kp.private)
-        keyFile.writeBytes(kp.private.encoded)
-        certFile.writeBytes(certDer)
+        writeFileAtomically(keyFile, kp.private.encoded)
+        writeFileAtomically(certFile, certDer)
+        prefs.edit().remove(KEY_HAS_PAIRED).apply()
         val cert = CertificateFactory.getInstance("X.509").generateCertificate(ByteArrayInputStream(certDer))
         return kp.private to cert
+    }
+
+    private fun writeFileAtomically(target: File, bytes: ByteArray) {
+        val parent = target.parentFile
+        parent?.mkdirs()
+        val tmp = File(parent, "${target.name}.tmp")
+        tmp.writeBytes(bytes)
+        if (!tmp.renameTo(target)) {
+            target.writeBytes(bytes)
+            tmp.delete()
+        }
     }
 
     companion object {
@@ -521,6 +655,11 @@ class LocalAdbManager internal constructor(
         private const val KEY_LAST_PORT = "last_adb_port"
         private const val KEY_HAS_PAIRED = "has_paired_once"
         private const val STREAM_OPEN_TIMEOUT_MS = 8_000L
+        private const val PING_TIMEOUT_MS = 1_500L
+
+        private val UNSAFE_SHELL_CHARS = Regex("[;&|\\n\\r`><]|\\$\\(")
+        private val ADB_DISABLE_CMD_REGEX =
+            Regex("^settings\\s+put\\s+global\\s+(adb_enabled|adb_wifi_enabled)\\s+0$")
 
         @Volatile
         private var instance: LocalAdbManager? = null
@@ -529,6 +668,20 @@ class LocalAdbManager internal constructor(
             instance ?: synchronized(this) {
                 instance ?: LocalAdbManager(context).also { instance = it }
             }
+
+        internal fun isIdempotentReadCommand(command: String): Boolean {
+            val c = command.trim()
+            if (c.isEmpty()) return false
+            if (UNSAFE_SHELL_CHARS.containsMatchIn(c)) return false
+            return c.startsWith("pm list ") ||
+                c.startsWith("settings get ") ||
+                (c.startsWith("dumpsys deviceidle whitelist") && !c.contains("+") && !c.contains("-")) ||
+                c.startsWith("echo ") ||
+                c.startsWith("getprop ")
+        }
+
+        internal fun isStandaloneAdbDisableCommand(command: String): Boolean =
+            ADB_DISABLE_CMD_REGEX.matches(command.trim())
 
         internal fun parseWrappedOutput(raw: String): ShellResult {
             val marker = "__EXIT__:"

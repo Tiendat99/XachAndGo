@@ -215,7 +215,116 @@ class AppUpdateCheckerTest {
             installedDigests = setOf("8ea9beec"),
             archiveDigests = emptySet()
         )
-        assertTrue(unavailableArchiveCerts.matches)
+        assertFalse(unavailableArchiveCerts.matches)
+    }
+
+    @Test
+    fun `isNewerVersion follows SemVer 2_0_0 pre-release rules and single-strips v prefix`() {
+        assertEquals("v1.0.0", GitHubUpdateChecker.normalizeVersionDisplay("vv1.0.0"))
+        assertEquals("1.2.3", GitHubUpdateChecker.normalizeVersionDisplay("V1.2.3"))
+
+        assertTrue(GitHubUpdateChecker.isNewerVersion("v1.1.0-beta.10", "1.1.0-beta.2"))
+        assertFalse(GitHubUpdateChecker.isNewerVersion("v1.1.0-beta.2", "1.1.0-beta.10"))
+        assertTrue(GitHubUpdateChecker.isNewerVersion("v1.1.0-alpha.1", "1.1.0-alpha"))
+        assertTrue(GitHubUpdateChecker.isNewerVersion("v1.1.0-rc.1", "1.1.0-beta.10"))
+        assertTrue(GitHubUpdateChecker.isNewerVersion("v1.1.0-alpha.beta", "1.1.0-alpha.1"))
+    }
+
+    @Test
+    fun `parseLatestRelease ranks XachAndGo apk over generic and debug apks and pairs matching sha256`() {
+        val json = """
+            {
+              "draft": false,
+              "tag_name": "v2.0.0",
+              "assets": [
+                {"name": "XachAndGo-debug.apk.sha256", "browser_download_url": "https://example.test/XachAndGo-debug.apk.sha256", "size": 70},
+                {"name": "XachAndGo.apk.sha256", "browser_download_url": "https://example.test/XachAndGo.apk.sha256", "size": 70},
+                {"name": "XachAndGo.apk", "browser_download_url": "https://example.test/XachAndGo.apk", "size": 1024},
+                {"name": "XachAndGo-debug.apk", "browser_download_url": "https://example.test/XachAndGo-debug.apk", "size": 2048},
+                {"name": "other-release.apk", "browser_download_url": "https://example.test/other-release.apk", "size": 1500}
+              ]
+            }
+        """.trimIndent()
+        val parsed = GitHubUpdateChecker.parseLatestRelease(json)
+        assertNotNull(parsed)
+        assertEquals("XachAndGo.apk", parsed!!.apkFileName)
+        assertEquals("https://example.test/XachAndGo.apk.sha256", parsed.sha256Url)
+    }
+
+    @Test
+    fun `downloadAndVerifyApk sanitizes versionName, prunes stale APKs, rejects invalid repo and unverified unsigned APK`() = runBlocking {
+        val apkBytes = "FAKE-APK-BYTES".toByteArray()
+        val goodSha = sha256(apkBytes)
+        val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val staleFile = File(updatesDir, "old-1.0.0.apk").apply { writeText("stale") }
+
+        val checker = GitHubUpdateChecker(
+            context,
+            FakeUpdateHttpClient(
+                textResponse = HttpTextResponse(200, "$goodSha  XachAndGo.apk\n"),
+                downloadBytes = apkBytes
+            )
+        )
+
+        assertTrue(checker.checkForUpdate("1.0.0", "../evil") is UpdateCheckResult.Error)
+        assertTrue(checker.checkForUpdate("1.0.0", "owner/repo/extra") is UpdateCheckResult.Error)
+        assertTrue(checker.checkForUpdate("1.0.0", "owner/..") is UpdateCheckResult.Error)
+        assertNull(GitHubUpdateChecker.resolveUpdateFile(updatesDir, "../escape.apk"))
+
+        val traversalRelease = AppReleaseInfo(
+            versionTag = "v1.2.3",
+            versionName = "../../1.2.3",
+            title = "Traversal",
+            releaseNotes = "",
+            htmlUrl = "",
+            apkDownloadUrl = "https://github.com/Tiendat99/XachAndGo/releases/download/v1.2.3/XachAndGo.apk",
+            apkFileName = "../XachAndGo.apk",
+            apkSizeBytes = apkBytes.size.toLong(),
+            sha256Url = "https://github.com/Tiendat99/XachAndGo/releases/download/v1.2.3/XachAndGo.apk.sha256"
+        )
+        val sanitizedOk = checker.downloadAndVerifyApk(traversalRelease)
+        assertTrue(sanitizedOk is ApkDownloadResult.Success)
+        val savedFile = (sanitizedOk as ApkDownloadResult.Success).apkFile
+        assertTrue(savedFile.canonicalPath.startsWith(updatesDir.canonicalPath + File.separator))
+        assertFalse(staleFile.exists())
+
+        val unverifiedRelease = traversalRelease.copy(versionName = "1.2.4", sha256Url = null)
+        val unverifiedRes = checker.downloadAndVerifyApk(unverifiedRelease)
+        assertTrue(unverifiedRes is ApkDownloadResult.Error)
+
+        val progressEvents = mutableListOf<Float>()
+        val chattyClient = object : UpdateHttpClient {
+            override fun getText(urlString: String, headers: Map<String, String>) =
+                HttpTextResponse(200, "$goodSha  XachAndGo.apk\n")
+
+            override fun downloadToFile(
+                urlString: String,
+                destFile: File,
+                onProgress: (bytesRead: Long, totalBytes: Long) -> Unit
+            ): Boolean {
+                destFile.parentFile?.mkdirs()
+                destFile.writeBytes(apkBytes)
+                for (i in 0..1000) {
+                    onProgress(i.toLong(), 1000L)
+                }
+                return true
+            }
+        }
+        val throttledRes = GitHubUpdateChecker(context, chattyClient).downloadAndVerifyApk(
+            traversalRelease.copy(versionName = "1.2.5")
+        ) { progressEvents += it }
+        assertTrue(throttledRes is ApkDownloadResult.Success)
+        assertTrue("Expected throttled progress callbacks (<< 1001), got ${progressEvents.size}", progressEvents.size in 50..110)
+
+        val strictHostChecker = GitHubUpdateChecker(
+            context = context,
+            httpClient = FakeUpdateHttpClient(HttpTextResponse(200, "$goodSha"), apkBytes),
+            enforceHostAllowlist = true
+        )
+        val badHostRes = strictHostChecker.downloadAndVerifyApk(
+            traversalRelease.copy(apkDownloadUrl = "https://evil.example/XachAndGo.apk")
+        )
+        assertTrue(badHostRes is ApkDownloadResult.Error)
     }
 
     private class FakeUpdateHttpClient(

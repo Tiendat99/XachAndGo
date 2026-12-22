@@ -12,6 +12,7 @@ import vn.xachandgo.adb.ui.ApplyPhase
 import vn.xachandgo.adb.ui.FeatureId
 import vn.xachandgo.adb.ui.FeatureStatus
 import vn.xachandgo.adb.ui.OptimizationPreset
+import java.util.Locale
 
 data class DeviceCapabilities(
     val supportedRefreshRatesHz: List<Int> = emptyList(),
@@ -27,11 +28,10 @@ data class DeviceCapabilities(
     val freeStorageGb: Double? = null,
     val totalStorageGb: Double? = null
 ) {
-    /** Best high refresh rate supported by this exact display (e.g., 144, 120, 90), or null if 60Hz-only. */
+    /** Best high refresh rate supported by this exact display (e.g., 165, 144, 120, 90), or null if unknown or 60Hz-only. */
     fun recommendedSmoothHz(): Int? {
-        if (supportedRefreshRatesHz.isEmpty()) return 120
-        val high = supportedRefreshRatesHz.filter { it >= 90 }.maxOrNull()
-        return high
+        if (supportedRefreshRatesHz.isEmpty()) return null
+        return supportedRefreshRatesHz.filter { it >= 90 }.maxOrNull()
     }
 
     fun supportsHzOption(hz: Int): Boolean =
@@ -71,16 +71,16 @@ data class DeviceAuditReport(
     val scannedAtMs: Long = System.currentTimeMillis()
 ) {
     val safeJunkCount: Int get() = detectedJunk.count { it.category == JunkCategory.SAFE_BLOAT }
-    val heuristicJunkCount: Int get() = detectedJunk.count { it.category == JunkCategory.HEURISTIC_AD_TELEMETRY }
-    val totalJunkCount: Int get() = detectedJunk.size
+    private val heuristicJunkCount: Int get() = detectedJunk.count { it.category == JunkCategory.HEURISTIC_AD_TELEMETRY }
     val batteryHogCount: Int get() = batteryHogs.size
     val pendingRecommendations: List<AuditRecommendation> get() = recommendations.filter { !it.isApplied }
-    val defaultPendingCount: Int get() = recommendations.count { !it.isApplied && it.defaultSelected }
 
     fun summaryLine(language: AppLanguage): String = when (language) {
         AppLanguage.VI -> buildList {
             if (safeJunkCount > 0) add("$safeJunkCount ứng dụng rác")
+            if (heuristicJunkCount > 0) add("$heuristicJunkCount app nghi vấn rác")
             if (batteryHogCount > 0) add("$batteryHogCount app tốn pin nền")
+            if (recommendations.any { it.isTrimCache && !it.isApplied }) add("bộ nhớ đệm cần dọn")
             val tweakPending = recommendations.count {
                 !it.isApplied && it.bucket != AuditBucket.JUNK_AND_BACKGROUND && it.defaultSelected
             }
@@ -89,7 +89,9 @@ data class DeviceAuditReport(
 
         AppLanguage.EN -> buildList {
             if (safeJunkCount > 0) add("$safeJunkCount bloatware apps")
+            if (heuristicJunkCount > 0) add("$heuristicJunkCount suspect apps")
             if (batteryHogCount > 0) add("$batteryHogCount background hogs")
+            if (recommendations.any { it.isTrimCache && !it.isApplied }) add("cache trim pending")
             val tweakPending = recommendations.count {
                 !it.isApplied && it.bucket != AuditBucket.JUNK_AND_BACKGROUND && it.defaultSelected
             }
@@ -155,7 +157,7 @@ object DeviceAuditScanner {
         val recommendations = buildList {
             // 1. Notifications & Locale (when relevant to this ROM)
             val notifStatus = featureStatuses[FeatureId.NOTIFICATIONS]
-            if (notifStatus?.phase != ApplyPhase.UNAVAILABLE) {
+            if (notifStatus?.phase != ApplyPhase.UNAVAILABLE && notificationTargets.isNotEmpty()) {
                 val isApplied = notifStatus?.phase == ApplyPhase.APPLIED && unwhitelistedNotify.isEmpty()
                 add(
                     AuditRecommendation(
@@ -293,7 +295,7 @@ object DeviceAuditScanner {
                         titleVi = "Ngủ sâu tiết kiệm pin chờ (Fast Doze)",
                         titleEn = "Fast Doze Standby Sleep",
                         impactVi = "Đưa máy vào trạng thái nghỉ sâu sau 5 phút tắt màn hình",
-                        impactEn = "Enters deep standby sleep faster when screen is off",
+                        impactEn = "Enters deep standby sleep after 5m with screen off",
                         isApplied = dozeApplied,
                         defaultSelected = preset == OptimizationPreset.BATTERY,
                         featureId = FeatureId.AGGRESSIVE_DOZE
@@ -318,6 +320,23 @@ object DeviceAuditScanner {
                 )
             }
 
+            val captiveStatus = featureStatuses[FeatureId.CAPTIVE_PORTAL_OFF]
+            if (captiveStatus?.phase != ApplyPhase.UNAVAILABLE) {
+                add(
+                    AuditRecommendation(
+                        id = "feat_captive_portal_off",
+                        bucket = AuditBucket.PERFORMANCE_AND_BATTERY,
+                        titleVi = "Tắt kiểm tra cổng Wi-Fi (Captive Portal)",
+                        titleEn = "Disable Captive Portal Probe",
+                        impactVi = "Giảm kết nối nền kiểm tra mạng và hạn chế dấu chấm than Wi-Fi giả",
+                        impactEn = "Reduces background connectivity probes and false Wi-Fi warnings",
+                        isApplied = captiveStatus?.phase == ApplyPhase.APPLIED,
+                        defaultSelected = false,
+                        featureId = FeatureId.CAPTIVE_PORTAL_OFF
+                    )
+                )
+            }
+
             // Cache trim recommendation
             val trimApplied = featureStatuses[FeatureId.TRIM_CACHES]?.phase == ApplyPhase.APPLIED
             add(
@@ -327,9 +346,11 @@ object DeviceAuditScanner {
                     titleVi = "Dọn sạch bộ nhớ đệm rác toàn máy",
                     titleEn = "Trim System & App Caches",
                     impactVi = capabilities.freeStorageGb?.let {
-                        "Giải phóng dung lượng tạm (trống hiện tại ${"%.1f".format(it)} GB)"
+                        "Giải phóng dung lượng tạm (trống hiện tại ${"%.1f".format(Locale.US, it)} GB)"
                     } ?: "Giải phóng bộ nhớ đệm tạm của các ứng dụng",
-                    impactEn = "Reclaims temporary cached files across apps",
+                    impactEn = capabilities.freeStorageGb?.let {
+                        "Reclaims temporary cached files (${"%.1f".format(Locale.US, it)} GB free)"
+                    } ?: "Reclaims temporary cached files across apps",
                     isApplied = trimApplied,
                     defaultSelected = preset == OptimizationPreset.BATTERY || preset == OptimizationPreset.SMOOTH,
                     featureId = FeatureId.TRIM_CACHES,
@@ -404,7 +425,7 @@ object DeviceAuditScanner {
 
         val scoreItems = recommendations.filter { it.defaultSelected || it.isApplied }
         val scorePercent = if (scoreItems.isEmpty()) {
-            0
+            100
         } else {
             val done = scoreItems.count { it.isApplied }
             ((done * 100) / scoreItems.size).coerceIn(0, 100)
@@ -423,14 +444,17 @@ object DeviceAuditScanner {
     fun parseSupportedRefreshRates(dumpsysDisplayOutput: String): List<Int> {
         if (dumpsysDisplayOutput.isBlank()) return emptyList()
         val found = sortedSetOf<Int>()
-        val regex = Regex("(?:fps|refreshRate|vsyncRate|renderFrameRate)\\s*[=:]?\\s*(\\d+(?:\\.\\d+)?)", RegexOption.IGNORE_CASE)
+        val regex = Regex("\\b(?:fps|refreshRate|vsyncRate|renderFrameRate)\\s*[=:]\\s*(\\d+(?:\\.\\d+)?)", RegexOption.IGNORE_CASE)
         regex.findAll(dumpsysDisplayOutput).forEach { match ->
             val fps = match.groupValues[1].toDoubleOrNull() ?: return@forEach
             val snapped = when {
                 fps in 58.0..62.0 -> 60
+                fps in 73.0..77.0 -> 75
                 fps in 88.0..92.0 -> 90
+                fps in 98.0..102.0 -> 100
                 fps in 118.0..122.0 -> 120
                 fps in 140.0..146.0 -> 144
+                fps in 162.0..168.0 -> 165
                 else -> null
             }
             if (snapped != null) found += snapped

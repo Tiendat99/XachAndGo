@@ -60,5 +60,28 @@ class SmartJunkCatalogTest {
     fun `essential protected packages never appear in verified safe bloat list`() {
         val overlap = SmartJunkCatalog.VERIFIED_SAFE_PACKAGES intersect SmartJunkCatalog.ESSENTIAL_PROTECTED_PACKAGES
         assertTrue("Protected packages must not overlap verified safe bloat: $overlap", overlap.isEmpty())
+        assertEquals(ProtectedPackages.ESSENTIAL_PROTECTED, SmartJunkCatalog.ESSENTIAL_PROTECTED_PACKAGES)
+    }
+
+    @Test
+    fun `scanBatteryHogs distinguishes null (not probed) from emptySet (zero unrestricted hogs)`() {
+        val installed = setOf("com.shopee.vn", "com.ss.android.ugc.trill")
+        val probedEmpty = SmartJunkCatalog.scanBatteryHogs(
+            installedPackages = installed,
+            disabledPackages = emptySet(),
+            frozenPackages = emptySet(),
+            restrictedPackages = emptySet(),
+            unrestrictedConfirmed = emptySet()
+        )
+        assertTrue("Empty confirmed set must return zero battery hogs", probedEmpty.isEmpty())
+
+        val notProbed = SmartJunkCatalog.scanBatteryHogs(
+            installedPackages = installed,
+            disabledPackages = emptySet(),
+            frozenPackages = emptySet(),
+            restrictedPackages = emptySet(),
+            unrestrictedConfirmed = null
+        )
+        assertEquals(installed, notProbed.map { it.pkg }.toSet())
     }
 }

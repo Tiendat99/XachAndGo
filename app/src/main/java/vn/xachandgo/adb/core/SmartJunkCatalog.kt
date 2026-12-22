@@ -1,5 +1,7 @@
 package vn.xachandgo.adb.core
 
+import java.util.Locale
+
 enum class JunkCategory {
     SAFE_BLOAT,
     HEURISTIC_AD_TELEMETRY,
@@ -28,48 +30,12 @@ data class DetectedJunkApp(
  */
 object SmartJunkCatalog {
 
-    val ESSENTIAL_PROTECTED_PACKAGES: Set<String> = ProtectedPackages.CORE_SYSTEM + setOf(
-        "com.google.android.webview",
-        "com.android.webview",
-        "com.android.chrome",
-        "com.google.android.inputmethod.latin",
-        "com.samsung.android.honeyboard",
-        "com.sohu.inputmethod.sogou.xiaomi",
-        "com.baidu.input_mi",
-        "com.iflytek.inputmethod.miui",
-        "com.sec.android.app.launcher",
-        "com.miui.home",
-        "com.oppo.launcher",
-        "com.android.launcher",
-        "com.bbk.launcher2",
-        "com.zui.launcher",
-        "com.hihonor.android.launcher",
-        "com.huawei.android.launcher",
-        "com.google.android.apps.nexuslauncher",
-        "com.transsion.XOSLauncher",
-        "com.transsion.hilauncher",
-        "com.android.dialer",
-        "com.google.android.dialer",
-        "com.samsung.android.dialer",
-        "com.android.mms",
-        "com.google.android.apps.messaging",
-        "com.samsung.android.messaging",
-        "com.android.camera",
-        "com.sec.android.app.camera",
-        "com.google.android.GoogleCamera",
-        "com.miui.securitycenter",
-        "com.coloros.safecenter",
-        "com.oplus.battery",
-        "com.iqoo.secure",
-        "com.samsung.android.lool",
-        "com.samsung.android.knox.containercore",
-        "com.zui.safecenter",
-        "com.hihonor.systemmanager",
-        "com.huawei.systemmanager",
-        "com.google.android.marvin.talkback",
-        "com.vnid",
-        "vn.xachandgo.adb"
-    )
+    /**
+     * Canonical protected set is maintained in [ProtectedPackages.ESSENTIAL_PROTECTED]
+     * to avoid circular dependencies with [SafetyGate].
+     */
+    val ESSENTIAL_PROTECTED_PACKAGES: Set<String>
+        get() = ProtectedPackages.ESSENTIAL_PROTECTED
 
     val VERIFIED_SAFE_BLOAT: List<BloatwareEntry> = listOf(
         // Cross-OEM Partner / Preload / Ad Installers
@@ -221,22 +187,6 @@ object SmartJunkCatalog {
 
     val VERIFIED_SAFE_PACKAGES: Set<String> = VERIFIED_SAFE_MAP.keys
 
-    fun isVerifiedSafeRecommended(pkg: String, driver: OemDriver? = null): Boolean {
-        val clean = pkg.trim()
-        if (clean in ESSENTIAL_PROTECTED_PACKAGES) return false
-        if (driver != null && clean in driver.protectedPackages) return false
-        return clean in VERIFIED_SAFE_PACKAGES
-    }
-
-    fun findVerifiedEntry(pkg: String, driver: OemDriver? = null): BloatwareEntry? {
-        val clean = pkg.trim()
-        if (clean in ESSENTIAL_PROTECTED_PACKAGES) return null
-        if (driver != null && clean in driver.protectedPackages) return null
-        val fromDriver = driver?.bloatware?.firstOrNull { it.pkg == clean }
-        if (fromDriver != null) return fromDriver
-        return VERIFIED_SAFE_MAP[clean]
-    }
-
     /**
      * Scans installed packages on the connected phone to surface:
      * 1) Driver + Universal verified safe bloatware actively installed on this device.
@@ -268,7 +218,7 @@ object SmartJunkCatalog {
                     pkg = entry.pkg,
                     label = entry.label,
                     reasonVi = entry.desc.ifBlank { "Ứng dụng rác hệ thống an toàn để tắt" },
-                    reasonEn = "Safe system bloatware recommended for removal",
+                    reasonEn = "Safe system bloatware recommended for removal (${entry.label})",
                     category = JunkCategory.SAFE_BLOAT,
                     recommendedAction = JunkRecommendedAction.DISABLE_SAFE,
                     fromDriver = true
@@ -288,7 +238,7 @@ object SmartJunkCatalog {
                     pkg = entry.pkg,
                     label = entry.label,
                     reasonVi = entry.desc,
-                    reasonEn = "Verified partner or telemetry bloatware",
+                    reasonEn = "Verified partner, preload, or telemetry bloatware (${entry.label})",
                     category = JunkCategory.SAFE_BLOAT,
                     recommendedAction = JunkRecommendedAction.DISABLE_SAFE,
                     fromDriver = false
@@ -329,13 +279,17 @@ object SmartJunkCatalog {
 
     /**
      * Scans installed 3rd-party heavy battery hogs that are not yet restricted.
+     *
+     * @param unrestrictedConfirmed `null` means background state was not probed yet (all
+     * installed non-inactive catalog hogs are returned); a non-null empty set means probing
+     * confirmed zero unrestricted hogs (returns an empty list).
      */
     fun scanBatteryHogs(
         installedPackages: Set<String>,
         disabledPackages: Set<String>,
         frozenPackages: Set<String>,
         restrictedPackages: Set<String>,
-        unrestrictedConfirmed: Set<String> = emptySet()
+        unrestrictedConfirmed: Set<String>? = null
     ): List<DetectedJunkApp> {
         if (installedPackages.isEmpty()) return emptyList()
         val inactive = disabledPackages + frozenPackages + restrictedPackages
@@ -343,13 +297,13 @@ object SmartJunkCatalog {
             .asSequence()
             .filter { it.category == PopularAppCategory.BACKGROUND_BATTERY_HOG }
             .filter { it.pkg in installedPackages && it.pkg !in inactive }
-            .filter { unrestrictedConfirmed.isEmpty() || it.pkg in unrestrictedConfirmed }
+            .filter { unrestrictedConfirmed == null || it.pkg in unrestrictedConfirmed }
             .map { entry ->
                 DetectedJunkApp(
                     pkg = entry.pkg,
                     label = entry.label,
                     reasonVi = "Thường chạy nền gửi thông báo quảng cáo, gây hao pin",
-                    reasonEn = "Frequently wakes in background and drains standby battery",
+                    reasonEn = "${entry.label} frequently wakes in the background and drains standby battery",
                     category = JunkCategory.BATTERY_HOG,
                     recommendedAction = JunkRecommendedAction.RESTRICT_BACKGROUND
                 )
@@ -359,7 +313,7 @@ object SmartJunkCatalog {
     }
 
     private fun matchHeuristicReason(pkg: String): Pair<String, String>? {
-        val lower = pkg.lowercase()
+        val lower = pkg.lowercase(Locale.ROOT)
         return when {
             HEURISTIC_AD_TOKENS.any { it in lower } ->
                 "Dịch vụ quảng cáo / gợi ý cài app" to "System ad or partner app promotion service"

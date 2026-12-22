@@ -1,5 +1,7 @@
 package vn.xachandgo.adb.core
 
+import java.util.Locale
+
 object ProtectedPackages {
     val CORE_SYSTEM = setOf(
         "android",
@@ -15,6 +17,86 @@ object ProtectedPackages {
         "com.google.android.gms",
         "com.google.android.gsf",
         "com.android.vending"
+    )
+
+    val ESSENTIAL_PROTECTED: Set<String> = CORE_SYSTEM + setOf(
+        // WebView & browsers
+        "com.google.android.webview",
+        "com.android.webview",
+        "com.android.chrome",
+        // Critical Android system services & permission/storage/connectivity stacks
+        "com.android.permissioncontroller",
+        "com.google.android.permissioncontroller",
+        "com.android.telecom",
+        "com.android.server.telecom",
+        "com.android.incallui",
+        "com.android.documentsui",
+        "com.google.android.documentsui",
+        "com.android.externalstorage",
+        "com.android.providers.downloads",
+        "com.android.providers.media",
+        "com.google.android.providers.media.module",
+        "com.android.bluetooth",
+        "com.android.nfc",
+        "com.android.keychain",
+        "com.android.certinstaller",
+        "com.android.captiveportallogin",
+        "com.google.android.captiveportallogin",
+        "com.android.networkstack",
+        "com.google.android.networkstack",
+        // Keyboards / IMEs
+        "com.android.inputmethod.latin",
+        "com.google.android.inputmethod.latin",
+        "com.samsung.android.honeyboard",
+        "com.sohu.inputmethod.sogou.xiaomi",
+        "com.baidu.input_mi",
+        "com.iflytek.inputmethod.miui",
+        // Launchers
+        "com.sec.android.app.launcher",
+        "com.miui.home",
+        "com.oppo.launcher",
+        "com.android.launcher",
+        "com.bbk.launcher2",
+        "com.zui.launcher",
+        "com.hihonor.android.launcher",
+        "com.huawei.android.launcher",
+        "com.google.android.apps.nexuslauncher",
+        "com.transsion.XOSLauncher",
+        "com.transsion.hilauncher",
+        // Dialer, Messaging & Camera
+        "com.android.dialer",
+        "com.google.android.dialer",
+        "com.samsung.android.dialer",
+        "com.android.mms",
+        "com.google.android.apps.messaging",
+        "com.samsung.android.messaging",
+        "com.android.camera",
+        "com.sec.android.app.camera",
+        "com.google.android.GoogleCamera",
+        // OEM security / battery managers & accessibility
+        "com.miui.securitycenter",
+        "com.coloros.safecenter",
+        "com.oplus.battery",
+        "com.iqoo.secure",
+        "com.samsung.android.lool",
+        "com.samsung.android.knox.containercore",
+        "com.zui.safecenter",
+        "com.hihonor.systemmanager",
+        "com.huawei.systemmanager",
+        "com.google.android.marvin.talkback",
+        // National ID, self-protection, and Vietnamese banking / e-wallet apps
+        "com.vnid",
+        "vn.xachandgo.adb",
+        "com.VCB",
+        "vn.com.techcombank.bb.app",
+        "com.mbmobile",
+        "com.vnpay.bidv",
+        "mobile.acb.com.vn",
+        "com.tpb.mb.gprsandroid",
+        "com.vnpay.vpbankonline",
+        "xyz.be.cake",
+        "com.mservice.momotransfer",
+        "vn.com.vng.zalopay"
     )
 }
 
@@ -130,7 +212,7 @@ object SafetyGate {
     }
 
     fun isValidStandbyBucket(bucket: String): Boolean =
-        bucket.trim().lowercase() in VALID_STANDBY_BUCKETS
+        bucket.trim().lowercase(Locale.ROOT) in VALID_STANDBY_BUCKETS
 
     fun isValidDozeConfig(key: String, value: String): Boolean {
         val range = ALLOWED_DOZE_KEYS[key.trim()] ?: return false
@@ -175,7 +257,7 @@ object SafetyGate {
                 if (!isValidPackageName(pkg)) {
                     return SafetyDecision.Blocked("Mã gói ứng dụng không hợp lệ ($pkg).")
                 }
-                if (pkg in SmartJunkCatalog.ESSENTIAL_PROTECTED_PACKAGES || pkg in driver.protectedPackages) {
+                if (pkg in ProtectedPackages.ESSENTIAL_PROTECTED || pkg in driver.protectedPackages) {
                     return SafetyDecision.Blocked("Gói hệ thống lõi ($pkg) bị khóa cứng để tránh lỗi khởi động.")
                 }
                 if (!removalTier.equals("Recommended", ignoreCase = true)) {
@@ -192,7 +274,7 @@ object SafetyGate {
                 if (!isValidPackageName(pkg)) {
                     return SafetyDecision.Blocked("Mã gói ứng dụng không hợp lệ ($pkg).")
                 }
-                if (pkg in SmartJunkCatalog.ESSENTIAL_PROTECTED_PACKAGES || pkg in driver.protectedPackages) {
+                if (pkg in ProtectedPackages.ESSENTIAL_PROTECTED || pkg in driver.protectedPackages) {
                     return SafetyDecision.Blocked("Không được phép đóng băng gói hệ thống lõi ($pkg).")
                 }
                 SafetyDecision.Allowed
@@ -219,15 +301,15 @@ object SafetyGate {
             }
 
             SafeActionType.PRIVATE_DNS -> {
-                if (targetValue != null && !isValidDnsHostname(targetValue)) {
-                    return SafetyDecision.Blocked("Tên miền DNS riêng tư không hợp lệ ($targetValue).")
+                if (targetValue == null || !isValidDnsHostname(targetValue)) {
+                    return SafetyDecision.Blocked("Tên miền DNS riêng tư không hợp lệ (${targetValue ?: "null"}).")
                 }
                 SafetyDecision.Allowed
             }
 
             SafeActionType.ANIMATION_SCALE -> {
-                if (targetValue != null && !isValidAnimationScale(targetValue)) {
-                    return SafetyDecision.Blocked("Giá trị tỉ lệ hiệu ứng không hợp lệ ($targetValue).")
+                if (targetValue == null || !isValidAnimationScale(targetValue)) {
+                    return SafetyDecision.Blocked("Giá trị tỉ lệ hiệu ứng không hợp lệ (${targetValue ?: "null"}).")
                 }
                 SafetyDecision.Allowed
             }
@@ -236,21 +318,7 @@ object SafetyGate {
                 if (driver == null) {
                     return SafetyDecision.Blocked("Chưa tải được hồ sơ máy xác thực danh sách tinh chỉnh.")
                 }
-                if (tweak == null || tweak.settings.isEmpty()) {
-                    return SafetyDecision.Blocked("Tinh chỉnh không hợp lệ hoặc thiếu thông số.")
-                }
-                if (device.sdkInt < tweak.minSdk) {
-                    return SafetyDecision.Blocked("Tinh chỉnh '${tweak.id}' yêu cầu Android SDK ${tweak.minSdk}+.")
-                }
-                val invalidSetting = tweak.settings.firstOrNull {
-                    !isValidTweakSetting(it.namespace, it.key, it.value)
-                }
-                if (invalidSetting != null) {
-                    return SafetyDecision.Blocked(
-                        "Thông số tinh chỉnh không nằm trong danh sách an toàn (${invalidSetting.namespace}/${invalidSetting.key})."
-                    )
-                }
-                SafetyDecision.Allowed
+                validateTweak(device, tweak)
             }
 
             SafeActionType.ART_DEXOPT,
@@ -258,9 +326,12 @@ object SafetyGate {
             SafeActionType.TRIM_CACHES -> SafetyDecision.Allowed
 
             SafeActionType.REFRESH_RATE -> {
-                val raw = targetValue.orEmpty().trim()
-                val parts = raw.split("|", limit = 2)
-                if (parts.isEmpty() || !parts.all { isValidRefreshRate(it) }) {
+                val raw = targetValue?.trim().orEmpty()
+                if (raw.isEmpty()) {
+                    return SafetyDecision.Blocked("Tần số quét màn hình không được để trống.")
+                }
+                val parts = raw.split("|")
+                if (parts.size !in 1..2 || parts.any { it.trim().isEmpty() || !isValidRefreshRate(it) }) {
                     return SafetyDecision.Blocked("Tần số quét màn hình không hợp lệ ($raw).")
                 }
                 SafetyDecision.Allowed
@@ -278,7 +349,7 @@ object SafetyGate {
                 if (device.sdkInt < 30) {
                     return SafetyDecision.Blocked("Chế độ hiệu năng cố định yêu cầu Android 11 (SDK 30+).")
                 }
-                val v = targetValue.orEmpty().trim().lowercase()
+                val v = targetValue.orEmpty().trim().lowercase(Locale.ROOT)
                 if (v !in setOf("true", "false")) {
                     return SafetyDecision.Blocked("Tham số chế độ hiệu năng không hợp lệ ($v).")
                 }
@@ -290,7 +361,7 @@ object SafetyGate {
                 if (!isValidPackageName(pkg)) {
                     return SafetyDecision.Blocked("Mã gói ứng dụng không hợp lệ ($pkg).")
                 }
-                val bucket = targetValue.orEmpty().trim().lowercase()
+                val bucket = targetValue.orEmpty().trim().lowercase(Locale.ROOT)
                 if (!isValidStandbyBucket(bucket)) {
                     return SafetyDecision.Blocked("Mức giới hạn nền không hợp lệ ($bucket).")
                 }
@@ -299,7 +370,7 @@ object SafetyGate {
                     if (driver == null) {
                         return SafetyDecision.Blocked("Chưa tải hồ sơ máy nên đã khóa giới hạn chạy nền.")
                     }
-                    if (pkg in SmartJunkCatalog.ESSENTIAL_PROTECTED_PACKAGES || pkg in driver.protectedPackages) {
+                    if (pkg in ProtectedPackages.ESSENTIAL_PROTECTED || pkg in driver.protectedPackages) {
                         return SafetyDecision.Blocked("Không được phép giới hạn chạy nền gói hệ thống lõi ($pkg).")
                     }
                 }
@@ -310,7 +381,7 @@ object SafetyGate {
                 if (device.sdkInt < 30) {
                     return SafetyDecision.Blocked("Tinh chỉnh Doze qua device_config yêu cầu Android 11 (SDK 30+).")
                 }
-                val mode = targetValue.orEmpty().trim().lowercase()
+                val mode = targetValue.orEmpty().trim().lowercase(Locale.ROOT)
                 if (mode !in setOf("aggressive", "default")) {
                     return SafetyDecision.Blocked("Chế độ Doze không hợp lệ ($mode).")
                 }
@@ -325,29 +396,31 @@ object SafetyGate {
                 if (!isValidPackageName(pkg)) {
                     return SafetyDecision.Blocked("Mã gói ứng dụng không hợp lệ ($pkg).")
                 }
-                if (pkg in SmartJunkCatalog.ESSENTIAL_PROTECTED_PACKAGES || pkg in driver?.protectedPackages.orEmpty()) {
+                if (pkg in ProtectedPackages.ESSENTIAL_PROTECTED || pkg in driver?.protectedPackages.orEmpty()) {
                     return SafetyDecision.Blocked("Không thay đổi quyền này cho gói hệ thống ($pkg).")
                 }
                 SafetyDecision.Allowed
             }
 
-            SafeActionType.SYSTEM_SETTING_TWEAK -> {
-                if (tweak == null || tweak.settings.isEmpty()) {
-                    return SafetyDecision.Blocked("Tinh chỉnh không hợp lệ hoặc thiếu thông số.")
-                }
-                if (device.sdkInt < tweak.minSdk) {
-                    return SafetyDecision.Blocked("Tinh chỉnh '${tweak.id}' yêu cầu Android SDK ${tweak.minSdk}+.")
-                }
-                val invalidSetting = tweak.settings.firstOrNull {
-                    !isValidTweakSetting(it.namespace, it.key, it.value)
-                }
-                if (invalidSetting != null) {
-                    return SafetyDecision.Blocked(
-                        "Thông số tinh chỉnh không nằm trong danh sách an toàn (${invalidSetting.namespace}/${invalidSetting.key})."
-                    )
-                }
-                SafetyDecision.Allowed
-            }
+            SafeActionType.SYSTEM_SETTING_TWEAK -> validateTweak(device, tweak)
         }
+    }
+
+    private fun validateTweak(device: DeviceInfo, tweak: DriverTweak?): SafetyDecision {
+        if (tweak == null || tweak.settings.isEmpty()) {
+            return SafetyDecision.Blocked("Tinh chỉnh không hợp lệ hoặc thiếu thông số.")
+        }
+        if (device.sdkInt < tweak.minSdk) {
+            return SafetyDecision.Blocked("Tinh chỉnh '${tweak.id}' yêu cầu Android SDK ${tweak.minSdk}+.")
+        }
+        val invalidSetting = tweak.settings.firstOrNull {
+            !isValidTweakSetting(it.namespace, it.key, it.value)
+        }
+        if (invalidSetting != null) {
+            return SafetyDecision.Blocked(
+                "Thông số tinh chỉnh không nằm trong danh sách an toàn (${invalidSetting.namespace}/${invalidSetting.key})."
+            )
+        }
+        return SafetyDecision.Allowed
     }
 }

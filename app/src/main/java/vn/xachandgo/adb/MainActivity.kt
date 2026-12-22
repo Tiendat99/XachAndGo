@@ -11,7 +11,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -30,7 +32,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -48,21 +49,25 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,7 +77,12 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import vn.xachandgo.adb.adb.WirelessPairingNotificationService
 import vn.xachandgo.adb.core.DiagnosticReportBuilder
 import vn.xachandgo.adb.ui.AdbConnectionPhase
@@ -116,10 +126,26 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.LIGHT -> false
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
             }
+            SideEffect {
+                val barStyle = if (isDark) {
+                    SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(
+                        android.graphics.Color.TRANSPARENT,
+                        android.graphics.Color.TRANSPARENT
+                    )
+                }
+                enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+            }
+            val screenWidthDp = LocalConfiguration.current.screenWidthDp
             XachAndGoTheme(darkTheme = isDark) {
-                XachAndGoApp(
+                XachAndGoAppContent(
                     viewModel = viewModel,
-                    isDarkTheme = isDark
+                    state = state,
+                    isTabletLayout = screenWidthDp >= 600,
+                    isDarkTheme = isDark,
+                    notificationPermissionChecker = ::hasNotificationPermission,
+                    onToggleNotificationPairing = null
                 )
             }
         }
@@ -141,7 +167,7 @@ fun XachAndGoApp(
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
-    val resolvedTablet = isTabletWidth ?: (screenWidthDp >= 600 || state.device.isTablet)
+    val resolvedTablet = isTabletWidth ?: (screenWidthDp >= 600)
     XachAndGoTheme(darkTheme = resolvedDark) {
         XachAndGoAppContent(
             viewModel = viewModel,
@@ -169,10 +195,11 @@ private fun XachAndGoAppContent(
     val strings = remember(state.language) { AppStrings.of(state.language) }
     val ext = LocalAppColors.current
 
-    var selectedTab by remember { mutableStateOf(MainTab.HOME) }
+    var selectedTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
     var showBugDialog by remember { mutableStateOf(false) }
-    var pendingSaveProfileJson by remember { mutableStateOf<String?>(null) }
-    var importedProfileJsonDraft by remember { mutableStateOf("") }
+    var pendingSaveProfileJson by rememberSaveable { mutableStateOf<String?>(null) }
+    var importedProfileJsonDraft by rememberSaveable { mutableStateOf("") }
+    val saveableStateHolder = rememberSaveableStateHolder()
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -195,11 +222,15 @@ private fun XachAndGoAppContent(
         val json = pendingSaveProfileJson
         pendingSaveProfileJson = null
         if (uri != null && !json.isNullOrBlank()) {
-            runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(json.toByteArray(Charsets.UTF_8))
-                }
-            }
+            val saved = runCatching {
+                val out = context.contentResolver.openOutputStream(uri) ?: error("Output stream unavailable")
+                out.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+            }.isSuccess
+            Toast.makeText(
+                context,
+                if (saved) strings.profileSavedToast else strings.profileSaveFailedToast,
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
@@ -207,27 +238,38 @@ private fun XachAndGoAppContent(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            runCatching {
+            val content = runCatching {
                 context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-            }.getOrNull()?.takeIf { it.isNotBlank() }?.let { content ->
+            }.getOrNull()
+            if (!content.isNullOrBlank()) {
                 importedProfileJsonDraft = content
+            } else {
+                Toast.makeText(context, strings.profileImportFailedToast, Toast.LENGTH_SHORT).show()
             }
         }
     }
 
     fun startNotificationPairingFlow(openDevOptions: Boolean) {
-        if (onToggleNotificationPairing != null) {
+        val started = if (onToggleNotificationPairing != null) {
             onToggleNotificationPairing(context, true, state.language)
+            true
         } else {
-            ContextCompat.startForegroundService(
-                context,
-                WirelessPairingNotificationService.startIntent(context, state.language)
-            )
-            if (openDevOptions) {
-                openDeveloperSettingsSafely(context)
+            runCatching {
+                ContextCompat.startForegroundService(
+                    context,
+                    WirelessPairingNotificationService.startIntent(context, state.language)
+                )
+            }.isSuccess.also { ok ->
+                if (ok && openDevOptions) {
+                    openDeveloperSettingsSafely(context)
+                }
             }
         }
-        viewModel.notifyNotificationPairingStarted()
+        if (started) {
+            viewModel.notifyNotificationPairingStarted()
+        } else {
+            Toast.makeText(context, strings.quickPairStartFailedToast, Toast.LENGTH_SHORT).show()
+        }
     }
 
     val notifPermLauncher = rememberLauncherForActivityResult(
@@ -258,7 +300,7 @@ private fun XachAndGoAppContent(
         }
     }
 
-    LaunchedEffect(state.lastSuccessBanner) {
+    LaunchedEffect(state.lastSuccessBanner, state.logEntries.size) {
         if (state.lastSuccessBanner != null) {
             delay(3600)
             viewModel.clearSuccessBanner()
@@ -279,8 +321,7 @@ private fun XachAndGoAppContent(
     }
 
     val useNavRail = isTabletLayout
-    val showTopHairlineProgress = state.operationProgress == null &&
-        (state.isDriverLoading || state.updateState is UpdateUiState.Downloading)
+    val showTopHairlineProgress = state.operationProgress == null && state.isDriverLoading
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -340,10 +381,24 @@ private fun XachAndGoAppContent(
                                 ext.neutralBadgeText
                             )
                         }
+                        val isActiveConnectionPhase = state.adbConnectionPhase == AdbConnectionPhase.DISCOVERING ||
+                            state.adbConnectionPhase == AdbConnectionPhase.CONNECTING ||
+                            state.adbConnectionPhase == AdbConnectionPhase.PAIRING ||
+                            state.adbConnectionPhase == AdbConnectionPhase.VERIFYING
                         val statusLabel = when {
                             !state.device.isYear2020OrNewer -> strings.statusBlockedPre2020
                             state.isAdbConnected -> strings.topStatusConnected
+                            isActiveConnectionPhase -> strings.adbPhaseLabel(state.adbConnectionPhase)
                             else -> strings.topStatusDisconnected
+                        }
+                        val canQuickReconnect = state.device.isYear2020OrNewer &&
+                            !state.isAdbConnected &&
+                            !state.isBusy &&
+                            (state.hasPairedPreviously || state.discoveredConnectPort != null)
+                        val pillActionLabel = if (canQuickReconnect) {
+                            strings.statusPillReconnectAction
+                        } else {
+                            strings.statusPillOpenHomeAction
                         }
                         StatusPill(
                             text = statusLabel,
@@ -351,10 +406,6 @@ private fun XachAndGoAppContent(
                             contentColor = pillFg,
                             dotColor = dotColor,
                             onClick = {
-                                val canQuickReconnect = state.device.isYear2020OrNewer &&
-                                    !state.isAdbConnected &&
-                                    !state.isBusy &&
-                                    (state.hasPairedPreviously || state.discoveredConnectPort != null)
                                 if (canQuickReconnect) {
                                     viewModel.connectWirelessAdb()
                                 } else {
@@ -363,6 +414,7 @@ private fun XachAndGoAppContent(
                             },
                             modifier = Modifier
                                 .padding(end = 4.dp)
+                                .semantics { onClick(label = pillActionLabel, action = null) }
                                 .testTag("adb_status_pill")
                         )
                         IconButton(
@@ -380,27 +432,14 @@ private fun XachAndGoAppContent(
                 )
                 HorizontalDivider(thickness = 1.dp, color = ext.cardBorder)
                 if (showTopHairlineProgress) {
-                    val downloadState = state.updateState as? UpdateUiState.Downloading
-                    if (downloadState != null) {
-                        LinearProgressIndicator(
-                            progress = { downloadState.progress.coerceIn(0f, 1f) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(2.5.dp)
-                                .testTag("global_top_progress"),
-                            color = ext.accentGreen,
-                            trackColor = ext.cardBorder
-                        )
-                    } else {
-                        LinearProgressIndicator(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(2.5.dp)
-                                .testTag("global_top_progress"),
-                            color = ext.accentGreen,
-                            trackColor = ext.cardBorder
-                        )
-                    }
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.5.dp)
+                            .testTag("global_top_progress"),
+                        color = ext.accentGreen,
+                        trackColor = ext.cardBorder
+                    )
                 }
             }
         },
@@ -421,8 +460,8 @@ private fun XachAndGoAppContent(
                                 icon = {
                                     Icon(
                                         imageVector = tabIcon(tab),
-                                        contentDescription = tabLabel(tab, strings),
-                                        modifier = Modifier.size(21.dp)
+                                        contentDescription = null,
+                                        modifier = Modifier.size(24.dp)
                                     )
                                 },
                                 label = {
@@ -469,8 +508,8 @@ private fun XachAndGoAppContent(
                             icon = {
                                 Icon(
                                     imageVector = tabIcon(tab),
-                                    contentDescription = tabLabel(tab, strings),
-                                    modifier = Modifier.size(21.dp)
+                                    contentDescription = null,
+                                    modifier = Modifier.size(24.dp)
                                 )
                             },
                             label = {
@@ -492,10 +531,8 @@ private fun XachAndGoAppContent(
                         )
                     }
                 }
-                HorizontalDivider(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .width(1.dp),
+                VerticalDivider(
+                    thickness = 1.dp,
                     color = ext.cardBorder
                 )
             }
@@ -548,7 +585,19 @@ private fun XachAndGoAppContent(
                         updateState = state.updateState,
                         strings = strings,
                         onDownload = { viewModel.downloadUpdate(it) },
-                        onInstall = { apkFile -> installDownloadedApk(context, apkFile) },
+                        onInstall = { apkFile ->
+                            val started = installDownloadedApk(context, apkFile)
+                            if (!started &&
+                                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                                !context.packageManager.canRequestPackageInstalls()
+                            ) {
+                                Toast.makeText(
+                                    context,
+                                    strings.updateInstallPermissionNeeded,
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        },
                         onOpenBrowser = { url -> openUrlInBrowser(context, url) },
                         onOpenAppInfo = { openAppDetailsSettings(context) },
                         onDismiss = { viewModel.dismissUpdateBanner() },
@@ -557,65 +606,73 @@ private fun XachAndGoAppContent(
                 }
 
                 Box(modifier = Modifier.weight(1f)) {
-                    when (selectedTab) {
-                        MainTab.HOME -> HomeScreen(
-                            state = state,
-                            strings = strings,
-                            viewModel = viewModel,
-                            isTabletWidth = useNavRail,
-                            onStartNotificationPairing = { triggerQuickPairingWithPermission() },
-                            onStopNotificationPairing = { stopQuickPairingNotification() },
-                            onOpenDeveloperSettings = { openDeveloperSettingsSafely(context) },
-                            onOpenAboutPhoneSettings = { openAboutPhoneSettingsSafely(context) }
-                        )
-                        MainTab.TWEAKS -> TweaksScreen(
-                            state = state,
-                            strings = strings,
-                            viewModel = viewModel,
-                            onOpenAutostartSettings = { component ->
-                                openComponentOrBatterySettingsSafely(context, component)
-                            },
-                            onGoConnect = { selectedTab = MainTab.HOME }
-                        )
-                        MainTab.APPS -> AppsScreen(
-                            state = state,
-                            strings = strings,
-                            viewModel = viewModel,
-                            onGoConnect = { selectedTab = MainTab.HOME }
-                        )
-                        MainTab.SETTINGS -> SettingsRestoreScreen(
-                            state = state,
-                            strings = strings,
-                            viewModel = viewModel,
-                            importedProfileJsonDraft = importedProfileJsonDraft,
-                            onImportedProfileJsonDraftChange = { importedProfileJsonDraft = it },
-                            onPickProfileFile = {
-                                pickProfileLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                            },
-                            onCopyProfileJson = {
-                                val json = viewModel.exportConfigProfileJson()
-                                copyToClipboard(context, json)
-                            },
-                            onSaveProfileJson = {
-                                val json = viewModel.exportConfigProfileJson()
-                                pendingSaveProfileJson = json
-                                val safeModel = state.device.model.ifBlank { "device" }
-                                    .replace(Regex("[^A-Za-z0-9_-]"), "_")
-                                saveProfileLauncher.launch("xachandgo_profile_${safeModel}.json")
-                            },
-                            onShareProfileJson = {
-                                val json = viewModel.exportConfigProfileJson()
-                                shareProfileJson(context, json, state.device.model)
-                            },
-                            onCopyLogs = {
-                                copyToClipboard(context, DiagnosticReportBuilder.buildFullReport(state, ""))
-                            },
-                            onShareLogs = {
-                                shareDiagnosticReport(context, DiagnosticReportBuilder.buildFullReport(state, ""))
-                            },
-                            onOpenBugDialog = { showBugDialog = true },
-                            onOpenUrl = { url -> openUrlInBrowser(context, url) }
-                        )
+                    saveableStateHolder.SaveableStateProvider(selectedTab.name) {
+                        when (selectedTab) {
+                            MainTab.HOME -> HomeScreen(
+                                state = state,
+                                strings = strings,
+                                viewModel = viewModel,
+                                isTabletWidth = useNavRail,
+                                onStartNotificationPairing = { triggerQuickPairingWithPermission() },
+                                onStopNotificationPairing = { stopQuickPairingNotification() },
+                                onOpenDeveloperSettings = { openDeveloperSettingsSafely(context) },
+                                onOpenAboutPhoneSettings = { openAboutPhoneSettingsSafely(context) }
+                            )
+                            MainTab.TWEAKS -> TweaksScreen(
+                                state = state,
+                                strings = strings,
+                                viewModel = viewModel,
+                                onOpenAutostartSettings = { component ->
+                                    openComponentOrBatterySettingsSafely(context, component)
+                                },
+                                onGoConnect = { selectedTab = MainTab.HOME }
+                            )
+                            MainTab.APPS -> AppsScreen(
+                                state = state,
+                                strings = strings,
+                                viewModel = viewModel,
+                                onGoConnect = { selectedTab = MainTab.HOME }
+                            )
+                            MainTab.SETTINGS -> SettingsRestoreScreen(
+                                state = state,
+                                strings = strings,
+                                viewModel = viewModel,
+                                importedProfileJsonDraft = importedProfileJsonDraft,
+                                onImportedProfileJsonDraftChange = { importedProfileJsonDraft = it },
+                                onPickProfileFile = {
+                                    pickProfileLauncher.launch(arrayOf("application/json", "text/plain"))
+                                },
+                                onCopyProfileJson = {
+                                    val json = viewModel.exportConfigProfileJson()
+                                    copyToClipboard(context, json)
+                                },
+                                onSaveProfileJson = {
+                                    val json = viewModel.exportConfigProfileJson()
+                                    pendingSaveProfileJson = json
+                                    val safeModel = state.device.model.ifBlank { "device" }
+                                        .replace(Regex("[^A-Za-z0-9_-]"), "_")
+                                    saveProfileLauncher.launch("xachandgo_profile_${safeModel}.json")
+                                },
+                                onShareProfileJson = {
+                                    val json = viewModel.exportConfigProfileJson()
+                                    val model = state.device.model
+                                    lifecycleOwner.lifecycleScope.launch {
+                                        shareProfileJson(context, json, model)
+                                    }
+                                },
+                                onCopyLogs = {
+                                    copyToClipboard(context, DiagnosticReportBuilder.buildFullReport(state, ""))
+                                },
+                                onShareLogs = {
+                                    val report = DiagnosticReportBuilder.buildFullReport(state, "")
+                                    lifecycleOwner.lifecycleScope.launch {
+                                        shareDiagnosticReport(context, report)
+                                    }
+                                },
+                                onOpenBugDialog = { showBugDialog = true },
+                                onOpenUrl = { url -> openUrlInBrowser(context, url) }
+                            )
+                        }
                     }
                 }
             }
@@ -658,38 +715,64 @@ private fun openUrlInBrowser(context: Context, url: String) {
     }
 }
 
-private fun shareProfileJson(context: Context, json: String, model: String) {
-    val safeName = model.ifBlank { "device" }.replace(Regex("[^A-Za-z0-9_-]"), "_")
-    val dir = File(context.cacheDir, "shared_profiles").apply { mkdirs() }
-    val outFile = File(dir, "xachandgo_profile_${safeName}.json")
-    runCatching {
-        FileOutputStream(outFile).use { it.write(json.toByteArray(Charsets.UTF_8)) }
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
-        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "application/json"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, "Xach & Go Profile - $model")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+private suspend fun shareProfileJson(context: Context, json: String, model: String) {
+    val writeResult = withContext(Dispatchers.IO) {
+        runCatching {
+            val safeName = model.ifBlank { "device" }.replace(Regex("[^A-Za-z0-9_-]"), "_")
+            val dir = File(context.cacheDir, "shared_profiles").apply { mkdirs() }
+            val outFile = File(dir, "xachandgo_profile_${safeName}.json")
+            FileOutputStream(outFile).use { it.write(json.toByteArray(Charsets.UTF_8)) }
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
         }
-        context.startActivity(Intent.createChooser(shareIntent, "Share JSON Profile"))
+    }
+    writeResult.onSuccess { uri ->
+        runCatching {
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/json"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, "Xach & Go Profile - $model")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(Intent.createChooser(shareIntent, "Share JSON Profile"))
+        }.onFailure {
+            copyToClipboard(context, json)
+        }
     }.onFailure {
         copyToClipboard(context, json)
     }
 }
 
-private fun shareDiagnosticReport(context: Context, report: String) {
-    val dir = File(context.cacheDir, "shared_logs").apply { mkdirs() }
-    val outFile = File(dir, "xachandgo_diagnostic_${System.currentTimeMillis()}.txt")
-    runCatching {
-        FileOutputStream(outFile).use { it.write(report.toByteArray(Charsets.UTF_8)) }
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
-        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, "Xach & Go Diagnostic Report")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+private suspend fun shareDiagnosticReport(context: Context, report: String) {
+    val writeResult = withContext(Dispatchers.IO) {
+        runCatching {
+            val dir = File(context.cacheDir, "shared_logs").apply { mkdirs() }
+            val outFile = File(dir, "xachandgo_diagnostic_report.txt")
+            dir.listFiles()?.forEach { existing ->
+                if (existing.isFile && existing.name != outFile.name) {
+                    runCatching { existing.delete() }
+                }
+            }
+            FileOutputStream(outFile).use { it.write(report.toByteArray(Charsets.UTF_8)) }
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
         }
-        context.startActivity(Intent.createChooser(shareIntent, "Share Log"))
+    }
+    writeResult.onSuccess { uri ->
+        runCatching {
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, "Xach & Go Diagnostic Report")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(Intent.createChooser(shareIntent, "Share Log"))
+        }.onFailure {
+            val textIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, report.take(8000))
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching { context.startActivity(Intent.createChooser(textIntent, "Share Log")) }
+        }
     }.onFailure {
         val textIntent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"

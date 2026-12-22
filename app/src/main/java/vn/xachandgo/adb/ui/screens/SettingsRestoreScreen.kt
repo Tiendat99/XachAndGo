@@ -1,8 +1,6 @@
 package vn.xachandgo.adb.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -14,7 +12,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -22,6 +22,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +34,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import vn.xachandgo.adb.BuildConfig
 import vn.xachandgo.adb.core.ConfigProfileManager
 import vn.xachandgo.adb.core.ProfileParseResult
@@ -75,6 +77,31 @@ fun SettingsRestoreScreen(
     var showProfileCopiedHint by remember { mutableStateOf(false) }
 
     val canMutate = state.device.isYear2020OrNewer && state.isAdbConnected && !state.isBusy
+    val expandedLabel = if (isVi) "Đang mở rộng" else "Expanded"
+    val collapsedLabel = if (isVi) "Đang thu gọn" else "Collapsed"
+
+    LaunchedEffect(showProfileCopiedHint) {
+        if (showProfileCopiedHint) {
+            delay(2500L)
+            showProfileCopiedHint = false
+        }
+    }
+
+    LaunchedEffect(showLogsCopiedHint) {
+        if (showLogsCopiedHint) {
+            delay(2500L)
+            showLogsCopiedHint = false
+        }
+    }
+
+    val parsedProfile = remember(importedProfileJsonDraft, state.device, state.driver) {
+        if (importedProfileJsonDraft.isBlank()) null
+        else ConfigProfileManager.parseAndValidate(
+            importedProfileJsonDraft,
+            state.device,
+            state.driver
+        )
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -124,11 +151,13 @@ fun SettingsRestoreScreen(
                                 .testTag("btn_rollback_all")
                         )
                     }
-                    GroupedSurface {
+                    Column(modifier = Modifier.fillMaxWidth()) {
                         state.snapshots.forEachIndexed { idx, snap ->
                             GroupedRow(position = groupPositionFor(idx, state.snapshots.size)) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -144,13 +173,6 @@ fun SettingsRestoreScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = strings.snapshotTypeLabel(snap.type),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
                                             text = strings.formatSnapshotPreviousValue(snap),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -162,7 +184,7 @@ fun SettingsRestoreScreen(
                                         text = strings.btnRollbackOneTap,
                                         enabled = canMutate,
                                         onClick = { viewModel.rollback(snap) },
-                                        modifier = Modifier.testTag("btn_rollback_${snap.target}")
+                                        modifier = Modifier.testTag("btn_rollback_${snap.type}_${snap.target}")
                                     )
                                 }
                             }
@@ -172,143 +194,105 @@ fun SettingsRestoreScreen(
             }
         }
 
-        // 2. Profile Backup & Restore (1-row expandable card)
+        // 2. Profile Backup & Restore (unified expandable card, offline JSON import allowed)
         item(key = "profile_backup_card") {
-            GroupedSurface {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { showProfileBackup = !showProfileBackup }
-                            .padding(horizontal = 14.dp, vertical = 12.dp)
-                            .testTag("btn_toggle_profile_backup"),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(end = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = strings.sectionProfileBackupTitle,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = strings.sectionProfileBackupDesc,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
+            ExpandableSectionCard(
+                title = strings.sectionProfileBackupTitle,
+                subtitle = strings.sectionProfileBackupDesc,
+                expanded = showProfileBackup,
+                onToggle = { showProfileBackup = !showProfileBackup },
+                expandedStateLabel = expandedLabel,
+                collapsedStateLabel = collapsedLabel,
+                headerTestTag = "btn_toggle_profile_backup"
+            ) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    PillActionButton(
+                        text = strings.btnExportProfileCopy,
+                        enabled = true,
+                        onClick = {
+                            onCopyProfileJson()
+                            showProfileCopiedHint = true
                         }
+                    )
+                    PillActionButton(
+                        text = strings.btnExportProfileSave,
+                        enabled = true,
+                        onClick = onSaveProfileJson
+                    )
+                    PillActionButton(
+                        text = strings.btnExportProfileShare,
+                        enabled = true,
+                        onClick = onShareProfileJson
+                    )
+                }
+                if (showProfileCopiedHint) {
+                    Text(
+                        text = strings.profileCopiedToast,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ext.successContent
+                    )
+                }
+                // Offline JSON paste/preview & file pick are supported without ADB.
+                OutlinedTextField(
+                    value = importedProfileJsonDraft,
+                    onValueChange = onImportedProfileJsonDraftChange,
+                    enabled = !state.isBusy,
+                    label = { Text(strings.btnImportProfileOpen) },
+                    placeholder = { Text(strings.profileImportHint) },
+                    minLines = 2,
+                    maxLines = 5,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("profile_import_input")
+                )
+                when (parsedProfile) {
+                    is ProfileParseResult.Valid -> {
                         Text(
-                            text = if (showProfileBackup) "▲" else "▼",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = strings.profilePreviewSummary(parsedProfile.profile),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ext.successContent,
+                            modifier = Modifier.testTag("profile_import_preview")
                         )
                     }
-
-                    AnimatedVisibility(visible = showProfileBackup) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            HorizontalDivider(color = ext.sectionDivider)
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                PillActionButton(
-                                    text = strings.btnExportProfileCopy,
-                                    enabled = true,
-                                    onClick = {
-                                        onCopyProfileJson()
-                                        showProfileCopiedHint = true
-                                    }
-                                )
-                                PillActionButton(
-                                    text = strings.btnExportProfileSave,
-                                    enabled = true,
-                                    onClick = onSaveProfileJson
-                                )
-                                PillActionButton(
-                                    text = strings.btnExportProfileShare,
-                                    enabled = true,
-                                    onClick = onShareProfileJson
-                                )
-                            }
-                            if (showProfileCopiedHint) {
-                                Text(
-                                    text = strings.profileCopiedToast,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = ext.successContent
-                                )
-                            }
-                            OutlinedTextField(
-                                value = importedProfileJsonDraft,
-                                onValueChange = onImportedProfileJsonDraftChange,
-                                enabled = canMutate,
-                                label = { Text(strings.btnImportProfileOpen) },
-                                placeholder = { Text(strings.profileImportHint) },
-                                minLines = 2,
-                                maxLines = 5,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("profile_import_input")
-                            )
-                            if (importedProfileJsonDraft.isNotBlank()) {
-                                when (val parsed = ConfigProfileManager.parseAndValidate(
-                                    importedProfileJsonDraft,
-                                    state.device,
-                                    state.driver
-                                )) {
-                                    is ProfileParseResult.Valid -> {
-                                        Text(
-                                            text = strings.profilePreviewSummary(parsed.profile),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = ext.successContent,
-                                            modifier = Modifier.testTag("profile_import_preview")
-                                        )
-                                    }
-                                    is ProfileParseResult.Invalid -> {
-                                        Text(
-                                            text = parsed.reason,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = ext.errorContent
-                                        )
-                                    }
-                                }
-                            }
-                            if (!state.isAdbConnected) {
-                                Text(
-                                    text = strings.profileApplyNeedAdbHint,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.testTag("profile_apply_need_adb_hint")
-                                )
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                PillActionButton(
-                                    text = strings.btnPickProfileFile,
-                                    enabled = canMutate,
-                                    onClick = onPickProfileFile
-                                )
-                                PillActionButton(
-                                    text = strings.btnApplyImportedProfile,
-                                    enabled = canMutate && importedProfileJsonDraft.isNotBlank(),
-                                    highlighted = true,
-                                    onClick = { viewModel.importAndApplyProfile(importedProfileJsonDraft) },
-                                    modifier = Modifier.testTag("btn_apply_imported_profile")
-                                )
-                            }
-                        }
+                    is ProfileParseResult.Invalid -> {
+                        Text(
+                            text = parsedProfile.reason,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ext.errorContent,
+                            modifier = Modifier.testTag("profile_import_error")
+                        )
                     }
+                    null -> Unit
+                }
+                if (!state.isAdbConnected) {
+                    Text(
+                        text = strings.profileApplyNeedAdbHint,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("profile_apply_need_adb_hint")
+                    )
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    PillActionButton(
+                        text = strings.btnPickProfileFile,
+                        enabled = !state.isBusy,
+                        onClick = onPickProfileFile,
+                        modifier = Modifier.testTag("btn_pick_profile_file")
+                    )
+                    PillActionButton(
+                        text = strings.btnApplyImportedProfile,
+                        enabled = canMutate && parsedProfile is ProfileParseResult.Valid,
+                        highlighted = true,
+                        onClick = { viewModel.importAndApplyProfile(importedProfileJsonDraft) },
+                        modifier = Modifier.testTag("btn_apply_imported_profile")
+                    )
                 }
             }
         }
@@ -380,10 +364,6 @@ fun SettingsRestoreScreen(
                         value = "${state.device.manufacturer} ${state.device.model} ($formFactor)"
                     )
                     SpecRow(
-                        label = strings.labelAndroidSdk,
-                        value = "API ${state.device.sdkInt} (first: API ${state.device.firstApiLevel})"
-                    )
-                    SpecRow(
                         label = strings.labelRomRegion,
                         value = strings.romRegionLabel(state.device.romRegion)
                     )
@@ -394,10 +374,6 @@ fun SettingsRestoreScreen(
                     SpecRow(
                         label = strings.labelGmsStatus,
                         value = strings.gmsLabel(state.device)
-                    )
-                    SpecRow(
-                        label = strings.labelDriverProfile,
-                        value = state.driver?.id ?: (if (isVi) "Chưa tải" else "Not loaded")
                     )
                     val limitations = state.driver?.limitations.orEmpty()
                     if (limitations.isNotEmpty()) {
@@ -420,140 +396,121 @@ fun SettingsRestoreScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            PillActionButton(
-                                text = strings.updateCheckNow,
-                                enabled = !state.isBusy,
-                                onClick = { viewModel.checkForUpdates(userInitiated = true) },
-                                modifier = Modifier.testTag("btn_check_updates")
-                            )
-                        }
+                        PillActionButton(
+                            text = strings.updateCheckNow,
+                            enabled = !state.isBusy,
+                            onClick = { viewModel.checkForUpdates(userInitiated = true) },
+                            modifier = Modifier.testTag("btn_check_updates")
+                        )
                     }
                 }
             }
         }
 
-        // 5. Advanced Diagnostics (collapsed by default)
+        // 5. Advanced Diagnostics (unified expandable card, collapsed by default)
         item(key = "advanced_diagnostics_card") {
-            GroupedSurface {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+            ExpandableSectionCard(
+                title = strings.sectionAdvancedDiagTitle,
+                subtitle = strings.sectionAdvancedDiagDesc,
+                expanded = showAdvancedDiagnostics,
+                onToggle = { showAdvancedDiagnostics = !showAdvancedDiagnostics },
+                expandedStateLabel = expandedLabel,
+                collapsedStateLabel = collapsedLabel,
+                headerTestTag = "btn_toggle_advanced_diag"
+            ) {
+                SpecRow(
+                    label = strings.labelAndroidSdk,
+                    value = "API ${state.device.sdkInt} (first: API ${state.device.firstApiLevel})"
+                )
+                SpecRow(
+                    label = strings.labelDriverProfile,
+                    value = state.driver?.id ?: (if (isVi) "Chưa tải" else "Not loaded")
+                )
+
+                HorizontalDivider(color = ext.sectionDivider)
+
+                OutlinedTextField(
+                    value = state.driverBaseUrl,
+                    onValueChange = { viewModel.updateDriverBaseUrl(it) },
+                    label = { Text(strings.labelDriverSourceUrl) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("driver_url_input")
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillActionButton(
+                        text = strings.btnReloadDriver,
+                        enabled = !state.isDriverLoading && !state.isBusy,
+                        onClick = { viewModel.loadDriver() },
+                        modifier = Modifier.testTag("btn_reload_driver")
+                    )
+                    TextButton(
+                        onClick = { onOpenUrl("https://github.com/${BuildConfig.GITHUB_REPO}") }
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(end = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = strings.sectionAdvancedDiagTitle,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = strings.sectionAdvancedDiagDesc,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        PillActionButton(
-                            text = if (showAdvancedDiagnostics) strings.btnHideAdvanced else strings.btnShowAdvanced,
-                            enabled = true,
-                            onClick = { showAdvancedDiagnostics = !showAdvancedDiagnostics },
-                            modifier = Modifier.testTag("btn_toggle_advanced_diag")
-                        )
+                        Text("GitHub", color = ext.accentGreen)
                     }
+                }
 
-                    AnimatedVisibility(visible = showAdvancedDiagnostics) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            HorizontalDivider(color = ext.sectionDivider)
+                Text(
+                    text = strings.sectionLogsAndReport,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
 
-                            OutlinedTextField(
-                                value = state.driverBaseUrl,
-                                onValueChange = { viewModel.updateDriverBaseUrl(it) },
-                                label = { Text(strings.labelDriverSourceUrl) },
-                                singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("driver_url_input")
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                PillActionButton(
-                                    text = strings.btnReloadDriver,
-                                    enabled = !state.isDriverLoading && !state.isBusy,
-                                    onClick = { viewModel.loadDriver() },
-                                    modifier = Modifier.testTag("btn_reload_driver")
-                                )
-                                TextButton(
-                                    onClick = { onOpenUrl("https://github.com/${BuildConfig.GITHUB_REPO}") }
-                                ) {
-                                    Text("GitHub", color = ext.accentGreen)
-                                }
-                            }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.small,
+                    color = ext.terminalContainer,
+                    border = BorderStroke(1.dp, ext.cardBorder)
+                ) {
+                    Text(
+                        text = if (state.logs.isEmpty()) strings.logsEmpty else state.logs.joinToString("\n"),
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        color = ext.terminalText,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 220.dp)
+                            .verticalScroll(rememberScrollState())
+                            .padding(10.dp)
+                            .testTag("logs_terminal_scroll")
+                    )
+                }
 
-                            Text(
-                                text = strings.sectionLogsAndReport,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold
-                            )
-
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = MaterialTheme.shapes.small,
-                                color = ext.terminalContainer,
-                                border = BorderStroke(1.dp, ext.cardBorder)
-                            ) {
-                                Text(
-                                    text = if (state.logs.isEmpty()) strings.logsEmpty else state.logs.joinToString("\n"),
-                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                                    color = ext.terminalText,
-                                    modifier = Modifier
-                                        .padding(10.dp)
-                                        .heightIn(max = 220.dp)
-                                )
-                            }
-
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                PillActionButton(
-                                    text = strings.btnCopyLogs,
-                                    enabled = true,
-                                    onClick = {
-                                        onCopyLogs()
-                                        showLogsCopiedHint = true
-                                    }
-                                )
-                                PillActionButton(
-                                    text = strings.btnShareLogs,
-                                    enabled = true,
-                                    onClick = onShareLogs
-                                )
-                                PillActionButton(
-                                    text = strings.btnReportGithub,
-                                    enabled = true,
-                                    highlighted = true,
-                                    onClick = onOpenBugDialog,
-                                    modifier = Modifier.testTag("btn_report_github")
-                                )
-                            }
-                            if (showLogsCopiedHint) {
-                                Text(
-                                    text = strings.copiedLogsToast,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = ext.successContent
-                                )
-                            }
-                        }
-                    }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    PillActionButton(
+                        text = strings.btnCopyLogs,
+                        enabled = state.logs.isNotEmpty(),
+                        onClick = {
+                            onCopyLogs()
+                            showLogsCopiedHint = true
+                        },
+                        modifier = Modifier.testTag("btn_copy_logs")
+                    )
+                    PillActionButton(
+                        text = strings.btnShareLogs,
+                        enabled = state.logs.isNotEmpty(),
+                        onClick = onShareLogs,
+                        modifier = Modifier.testTag("btn_share_logs")
+                    )
+                    PillActionButton(
+                        text = strings.btnReportGithub,
+                        enabled = true,
+                        highlighted = true,
+                        onClick = onOpenBugDialog,
+                        modifier = Modifier.testTag("btn_report_github")
+                    )
+                }
+                if (showLogsCopiedHint) {
+                    Text(
+                        text = strings.copiedLogsToast,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ext.successContent
+                    )
                 }
             }
         }

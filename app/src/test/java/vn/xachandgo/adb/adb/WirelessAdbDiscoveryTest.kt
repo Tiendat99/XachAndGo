@@ -92,4 +92,54 @@ class WirelessAdbDiscoveryTest {
         assertEquals(42311, discovery.state.value.connectEndpoint?.port)
         assertEquals("127.0.0.1", discovery.state.value.connectEndpoint?.host)
     }
+
+    @Test
+    fun `WirelessAdbDiscovery reference-counts owners so releasing one does not stop another`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val discovery = WirelessAdbDiscovery(
+            context = app,
+            localAddressesProvider = { setOf("127.0.0.1") },
+            reachabilityProbe = { _, _ -> "127.0.0.1" }
+        )
+
+        discovery.startDiscovery(includePairing = true, includeConnect = true)
+        assertEquals(1, discovery.activeOwnerCount)
+        assertTrue(discovery.isOwnerActive("default"))
+
+        discovery.acquire("notif_pairing", includePairing = true, includeConnect = true)
+        assertEquals(2, discovery.activeOwnerCount)
+        assertTrue(discovery.isOwnerActive("notif_pairing"))
+
+        discovery.release("notif_pairing")
+        assertEquals(1, discovery.activeOwnerCount)
+        assertTrue(discovery.isOwnerActive("default"))
+        assertFalse(discovery.isOwnerActive("notif_pairing"))
+
+        discovery.stopDiscovery()
+        assertEquals(0, discovery.activeOwnerCount)
+    }
+
+    @Test
+    fun `WirelessAdbDiscovery prevents lost service from resurrecting during slow probe`() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        lateinit var discovery: WirelessAdbDiscovery
+        discovery = WirelessAdbDiscovery(
+            context = app,
+            localAddressesProvider = { setOf("127.0.0.1") },
+            reachabilityProbe = { _, _ ->
+                // Simulate service disappearing while TCP reachability probe is in flight.
+                discovery.handleServiceLost(AdbServiceType.TLS_CONNECT, "flaky-adb")
+                "127.0.0.1"
+            }
+        )
+
+        val connectInfo = NsdServiceInfo().apply {
+            serviceName = "flaky-adb"
+            port = 43333
+            @Suppress("DEPRECATION")
+            host = InetAddress.getByName("127.0.0.1")
+        }
+        discovery.handleResolvedService(AdbServiceType.TLS_CONNECT, connectInfo)
+        assertNull(discovery.state.value.connectEndpoint)
+    }
 }

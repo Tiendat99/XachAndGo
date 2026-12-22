@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
     Bootstraps a self-contained Android 15 (API 35) + JDK 17 + Gradle 8.9 build & APK test environment
-    inside e:\Android\.toolchain (gitignored).
+    inside .toolchain (gitignored).
 #>
 [CmdletBinding()]
 param(
@@ -134,9 +134,9 @@ if (-not $SkipLocalKeystore) {
         & "$ResolvedJavaHome\bin\keytool.exe" -genkeypair `
             -v `
             -keystore $KeystorePath `
-            -storepass "droidtune-local-test" `
-            -alias "droidtune-test" `
-            -keypass "droidtune-local-test" `
+            -storepass "xachandgo-local-test" `
+            -alias "xachandgo-test" `
+            -keypass "xachandgo-local-test" `
             -keyalg RSA `
             -keysize 2048 `
             -validity 3650 `

@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.provider.Settings
 import vn.xachandgo.adb.core.DeviceInfo
+import java.util.Locale
 
 data class AdbSetupReadiness(
     val devOptionsEnabled: Boolean = false,
@@ -43,17 +44,17 @@ object AdbSetupInspector {
     }
 
     internal fun buildBrandHint(device: DeviceInfo, devEnabled: Boolean): Pair<String, String> {
-        val brandId = "${device.manufacturer} ${device.brand}".lowercase()
+        val brandId = "${device.manufacturer} ${device.brand}".lowercase(Locale.ROOT)
         if (!devEnabled) {
             return when {
                 brandId.contains("xiaomi") || brandId.contains("redmi") || brandId.contains("poco") ->
                     "Mở Giới thiệu điện thoại → chạm liên tiếp 7 lần vào 'Phiên bản OS'." to
                         "Open About phone → tap 'OS version' 7 times."
                 brandId.contains("samsung") ->
-                    "Mở Thông tin điện thoại → Thông tin phần mềm → chạm 7 lần 'Số hiệu bản tạo'." to
+                    "Mở Thông tin điện thoại → Thông tin phần mềm → chạm 7 lần 'Số bản dựng'." to
                         "Open About phone → Software info → tap 'Build number' 7 times."
                 brandId.contains("oppo") || brandId.contains("realme") || brandId.contains("oneplus") ->
-                    "Mở Giới thiệu về thiết bị → Phiên bản → chạm 7 lần 'Số hiệu bản tạo'." to
+                    "Mở Giới thiệu về thiết bị → Phiên bản → chạm 7 lần 'Số bản dựng'." to
                         "Open About device → Version → tap 'Build number' 7 times."
                 brandId.contains("vivo") || brandId.contains("iqoo") ->
                     "Mở Giới thiệu về điện thoại → Thông tin phần mềm → chạm 7 lần 'Số phiên bản'." to

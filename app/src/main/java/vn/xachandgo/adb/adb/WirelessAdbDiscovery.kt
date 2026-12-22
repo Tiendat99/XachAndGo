@@ -3,22 +3,29 @@ package vn.xachandgo.adb.adb
 import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import android.net.wifi.WifiManager
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.Socket
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 enum class AdbServiceType(val nsdType: String) {
     TLS_PAIRING("_adb-tls-pairing._tcp."),
-    TLS_CONNECT("_adb-tls-connect._tcp."),
-    TCP_ADB("_adb._tcp.")
+    TLS_CONNECT("_adb-tls-connect._tcp.")
 }
 
 data class DiscoveredAdbEndpoint(
@@ -105,119 +112,249 @@ object LocalEndpointSelector {
 interface WirelessDiscoveryGateway {
     val state: StateFlow<DiscoveredAdbState>
     fun startDiscovery(includePairing: Boolean = true, includeConnect: Boolean = true)
+    fun acquire(owner: String, includePairing: Boolean = true, includeConnect: Boolean = true) {
+        startDiscovery(includePairing = includePairing, includeConnect = includeConnect)
+    }
+    fun release(owner: String) {
+        stopDiscovery()
+    }
     fun refreshConnectDiscovery() {}
     fun stopDiscovery()
 }
 
 /**
  * Resilient mDNS (NsdManager) service discovery for Android 11+ Wireless Debugging.
- * Serializes `resolveService` callbacks (preventing older Android NsdManager busy errors) and
- * validates local interface + TCP reachability for both `_adb-tls-pairing._tcp` and `_adb-tls-connect._tcp`.
+ * Serializes `resolveService` callbacks (preventing older Android NsdManager busy errors),
+ * reference-counts owners and `WifiManager.MulticastLock`, offloads TCP probes onto IO,
+ * and validates local interface + TCP reachability for both `_adb-tls-pairing._tcp` and `_adb-tls-connect._tcp`.
  */
 class WirelessAdbDiscovery(
     context: Context,
     private val localAddressesProvider: () -> Set<String> = { LocalEndpointSelector.collectLocalInterfaceAddresses() },
     private val reachabilityProbe: (List<String>, Int) -> String? = { hosts, port ->
         LocalEndpointSelector.probeReachableHost(hosts, port)
-    }
+    },
+    probeDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : WirelessDiscoveryGateway {
+
+    private data class QueuedResolve(
+        val type: AdbServiceType,
+        val info: NsdServiceInfo,
+        val generation: Long,
+        val serviceKey: String
+    )
 
     private val appContext = context.applicationContext
     private val nsdManager: NsdManager? by lazy {
         appContext.getSystemService(Context.NSD_SERVICE) as? NsdManager
     }
+    private val multicastLock: WifiManager.MulticastLock? by lazy {
+        runCatching {
+            val wm = appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            wm?.createMulticastLock("xach_and_go_adb_mdns")?.apply {
+                setReferenceCounted(true)
+            }
+        }.getOrNull()
+    }
+
+    private val probeScope = CoroutineScope(SupervisorJob() + probeDispatcher)
 
     private val _state = MutableStateFlow(DiscoveredAdbState())
     override val state: StateFlow<DiscoveredAdbState> = _state.asStateFlow()
 
-    private val resolveQueue = ConcurrentLinkedQueue<Pair<AdbServiceType, NsdServiceInfo>>()
+    private val resolveQueue = ConcurrentLinkedQueue<QueuedResolve>()
+    private val queuedServiceKeys = ConcurrentHashMap.newKeySet<String>()
+    private val lostServiceKeys = ConcurrentHashMap.newKeySet<String>()
     private val resolving = AtomicBoolean(false)
+
+    private val pairingGeneration = AtomicLong(0L)
+    private val connectGeneration = AtomicLong(0L)
+
+    private val activeOwners = linkedMapOf<String, Pair<Boolean, Boolean>>()
+    private var multicastLockHeld = false
 
     private var pairingListener: NsdManager.DiscoveryListener? = null
     private var connectListener: NsdManager.DiscoveryListener? = null
 
+    internal val activeOwnerCount: Int
+        @Synchronized get() = activeOwners.size
+
+    internal fun isOwnerActive(owner: String): Boolean =
+        synchronized(this) { activeOwners.containsKey(owner) }
+
+    @Synchronized
+    override fun acquire(owner: String, includePairing: Boolean, includeConnect: Boolean) {
+        val existing = activeOwners[owner]
+        val mergedPairing = (existing?.first == true) || includePairing
+        val mergedConnect = (existing?.second == true) || includeConnect
+        activeOwners[owner] = mergedPairing to mergedConnect
+        reconcileDiscoveryLocked()
+    }
+
+    @Synchronized
+    override fun release(owner: String) {
+        activeOwners.remove(owner)
+        reconcileDiscoveryLocked()
+    }
+
     @Synchronized
     override fun startDiscovery(includePairing: Boolean, includeConnect: Boolean) {
-        val manager = nsdManager ?: return
-        if (includePairing && pairingListener == null) {
-            val listener = createDiscoveryListener(AdbServiceType.TLS_PAIRING)
-            pairingListener = listener
-            _state.update { it.copy(isScanningPairing = true) }
-            runCatching {
-                manager.discoverServices(AdbServiceType.TLS_PAIRING.nsdType, NsdManager.PROTOCOL_DNS_SD, listener)
-            }.onFailure {
-                pairingListener = null
-                _state.update { it.copy(isScanningPairing = false) }
-            }
-        }
-        if (includeConnect && connectListener == null) {
-            val listener = createDiscoveryListener(AdbServiceType.TLS_CONNECT)
-            connectListener = listener
-            _state.update { it.copy(isScanningConnect = true) }
-            runCatching {
-                manager.discoverServices(AdbServiceType.TLS_CONNECT.nsdType, NsdManager.PROTOCOL_DNS_SD, listener)
-            }.onFailure {
-                connectListener = null
-                _state.update { it.copy(isScanningConnect = false) }
-            }
-        }
+        acquire(DEFAULT_OWNER, includePairing = includePairing, includeConnect = includeConnect)
     }
 
     @Synchronized
     override fun refreshConnectDiscovery() {
-        val manager = nsdManager
-        connectListener?.let { listener ->
-            runCatching { manager?.stopServiceDiscovery(listener) }
+        stopTypeLocked(AdbServiceType.TLS_CONNECT, clearEndpoint = true)
+        val wantConnect = activeOwners.values.any { it.second }
+        if (!wantConnect) {
+            activeOwners[DEFAULT_OWNER] = (activeOwners[DEFAULT_OWNER]?.first == true) to true
         }
-        connectListener = null
-        _state.update { it.copy(connectEndpoint = null, isScanningConnect = false) }
-        startDiscovery(includePairing = false, includeConnect = true)
+        reconcileDiscoveryLocked()
     }
 
     @Synchronized
     override fun stopDiscovery() {
-        val manager = nsdManager
-        pairingListener?.let { listener ->
-            runCatching { manager?.stopServiceDiscovery(listener) }
-        }
-        connectListener?.let { listener ->
-            runCatching { manager?.stopServiceDiscovery(listener) }
-        }
-        pairingListener = null
-        connectListener = null
-        resolveQueue.clear()
-        resolving.set(false)
-        _state.update { it.copy(isScanningPairing = false, isScanningConnect = false) }
+        release(DEFAULT_OWNER)
     }
 
-    private fun createDiscoveryListener(type: AdbServiceType): NsdManager.DiscoveryListener =
+    @Synchronized
+    private fun reconcileDiscoveryLocked() {
+        val wantPairing = activeOwners.values.any { it.first }
+        val wantConnect = activeOwners.values.any { it.second }
+
+        if (!wantPairing && !wantConnect) {
+            stopTypeLocked(AdbServiceType.TLS_PAIRING, clearEndpoint = false)
+            stopTypeLocked(AdbServiceType.TLS_CONNECT, clearEndpoint = false)
+            resolveQueue.clear()
+            queuedServiceKeys.clear()
+            lostServiceKeys.clear()
+            resolving.set(false)
+            releaseMulticastLockLocked()
+            return
+        }
+
+        acquireMulticastLockLocked()
+
+        if (wantPairing) {
+            startTypeLocked(AdbServiceType.TLS_PAIRING)
+        } else {
+            stopTypeLocked(AdbServiceType.TLS_PAIRING, clearEndpoint = false)
+        }
+
+        if (wantConnect) {
+            startTypeLocked(AdbServiceType.TLS_CONNECT)
+        } else {
+            stopTypeLocked(AdbServiceType.TLS_CONNECT, clearEndpoint = false)
+        }
+    }
+
+    private fun startTypeLocked(type: AdbServiceType) {
+        val manager = nsdManager ?: return
+        val existing = if (type == AdbServiceType.TLS_PAIRING) pairingListener else connectListener
+        if (existing != null) return
+
+        val gen = generationCounter(type).incrementAndGet()
+        val listener = createDiscoveryListener(type, gen)
+        if (type == AdbServiceType.TLS_PAIRING) {
+            pairingListener = listener
+            _state.update { it.copy(isScanningPairing = true) }
+        } else {
+            connectListener = listener
+            _state.update { it.copy(isScanningConnect = true) }
+        }
+        runCatching {
+            manager.discoverServices(type.nsdType, NsdManager.PROTOCOL_DNS_SD, listener)
+        }.onFailure {
+            if (generationCounter(type).get() == gen) {
+                if (type == AdbServiceType.TLS_PAIRING) {
+                    pairingListener = null
+                    _state.update { it.copy(isScanningPairing = false) }
+                } else {
+                    connectListener = null
+                    _state.update { it.copy(isScanningConnect = false) }
+                }
+            }
+        }
+    }
+
+    private fun stopTypeLocked(type: AdbServiceType, clearEndpoint: Boolean) {
+        val manager = nsdManager
+        generationCounter(type).incrementAndGet()
+        val listener = if (type == AdbServiceType.TLS_PAIRING) {
+            pairingListener.also { pairingListener = null }
+        } else {
+            connectListener.also { connectListener = null }
+        }
+        listener?.let {
+            runCatching { manager?.stopServiceDiscovery(it) }
+        }
+        val prefix = "${type.name}:"
+        lostServiceKeys.removeIf { it.startsWith(prefix) }
+        queuedServiceKeys.removeIf { it.startsWith(prefix) }
+        resolveQueue.removeIf { it.type == type }
+        _state.update { cur ->
+            when (type) {
+                AdbServiceType.TLS_PAIRING -> cur.copy(
+                    isScanningPairing = false,
+                    pairingEndpoint = if (clearEndpoint) null else cur.pairingEndpoint
+                )
+                AdbServiceType.TLS_CONNECT -> cur.copy(
+                    isScanningConnect = false,
+                    connectEndpoint = if (clearEndpoint) null else cur.connectEndpoint
+                )
+            }
+        }
+    }
+
+    private fun acquireMulticastLockLocked() {
+        if (!multicastLockHeld) {
+            runCatching {
+                multicastLock?.acquire()
+                multicastLockHeld = true
+            }
+        }
+    }
+
+    private fun releaseMulticastLockLocked() {
+        if (multicastLockHeld) {
+            runCatching {
+                if (multicastLock?.isHeld == true) {
+                    multicastLock?.release()
+                }
+            }
+            multicastLockHeld = false
+        }
+    }
+
+    private fun generationCounter(type: AdbServiceType): AtomicLong =
+        if (type == AdbServiceType.TLS_PAIRING) pairingGeneration else connectGeneration
+
+    private fun createDiscoveryListener(type: AdbServiceType, gen: Long): NsdManager.DiscoveryListener =
         object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(regType: String) = Unit
 
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
-                resolveQueue.offer(type to serviceInfo)
+                if (generationCounter(type).get() != gen) return
+                val name = serviceInfo.serviceName.orEmpty()
+                val key = serviceKey(type, name)
+                if (name.isNotEmpty()) {
+                    lostServiceKeys.remove(key)
+                    if (!queuedServiceKeys.add(key)) return
+                }
+                resolveQueue.offer(QueuedResolve(type, serviceInfo, gen, key))
                 drainResolveQueue()
             }
 
             override fun onServiceLost(serviceInfo: NsdServiceInfo) {
-                val lostName = serviceInfo.serviceName ?: return
-                _state.update { cur ->
-                    when (type) {
-                        AdbServiceType.TLS_PAIRING -> if (cur.pairingEndpoint?.serviceName == lostName) {
-                            cur.copy(pairingEndpoint = null)
-                        } else cur
-                        AdbServiceType.TLS_CONNECT -> if (cur.connectEndpoint?.serviceName == lostName) {
-                            cur.copy(connectEndpoint = null)
-                        } else cur
-                        AdbServiceType.TCP_ADB -> cur
-                    }
-                }
+                if (generationCounter(type).get() != gen) return
+                handleServiceLost(type, serviceInfo.serviceName)
             }
 
             override fun onDiscoveryStopped(serviceType: String) = Unit
 
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
                 synchronized(this@WirelessAdbDiscovery) {
+                    if (generationCounter(type).get() != gen) return
                     if (type == AdbServiceType.TLS_PAIRING) pairingListener = null
                     if (type == AdbServiceType.TLS_CONNECT) connectListener = null
                 }
@@ -225,7 +362,6 @@ class WirelessAdbDiscovery(
                     when (type) {
                         AdbServiceType.TLS_PAIRING -> it.copy(isScanningPairing = false)
                         AdbServiceType.TLS_CONNECT -> it.copy(isScanningConnect = false)
-                        AdbServiceType.TCP_ADB -> it
                     }
                 }
             }
@@ -233,40 +369,78 @@ class WirelessAdbDiscovery(
             override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) = Unit
         }
 
-    private fun drainResolveQueue() {
-        if (!resolving.compareAndSet(false, true)) return
-        val next = resolveQueue.poll()
-        if (next == null) {
-            resolving.set(false)
-            return
-        }
-        val (type, info) = next
-        val manager = nsdManager
-        if (manager == null) {
-            resolving.set(false)
-            return
-        }
-        try {
-            @Suppress("DEPRECATION")
-            manager.resolveService(info, object : NsdManager.ResolveListener {
-                override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
-                    resolving.set(false)
-                    drainResolveQueue()
-                }
-
-                override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
-                    handleResolvedService(type, serviceInfo)
-                    resolving.set(false)
-                    drainResolveQueue()
-                }
-            })
-        } catch (_: Throwable) {
-            resolving.set(false)
-            drainResolveQueue()
+    internal fun handleServiceLost(type: AdbServiceType, serviceName: String?) {
+        val lostName = serviceName?.takeIf { it.isNotBlank() } ?: return
+        val key = serviceKey(type, lostName)
+        lostServiceKeys.add(key)
+        queuedServiceKeys.remove(key)
+        _state.update { cur ->
+            when (type) {
+                AdbServiceType.TLS_PAIRING -> if (cur.pairingEndpoint?.serviceName == lostName) {
+                    cur.copy(pairingEndpoint = null)
+                } else cur
+                AdbServiceType.TLS_CONNECT -> if (cur.connectEndpoint?.serviceName == lostName) {
+                    cur.copy(connectEndpoint = null)
+                } else cur
+            }
         }
     }
 
-    internal fun handleResolvedService(type: AdbServiceType, serviceInfo: NsdServiceInfo) {
+    private fun drainResolveQueue() {
+        if (!resolving.compareAndSet(false, true)) return
+        while (true) {
+            val next = resolveQueue.poll()
+            if (next == null) {
+                resolving.set(false)
+                return
+            }
+            if (next.info.serviceName.orEmpty().isNotEmpty()) {
+                queuedServiceKeys.remove(next.serviceKey)
+            }
+            if (generationCounter(next.type).get() != next.generation) continue
+            if (next.info.serviceName.orEmpty().isNotEmpty() && lostServiceKeys.contains(next.serviceKey)) continue
+
+            val manager = nsdManager
+            if (manager == null) {
+                resolving.set(false)
+                return
+            }
+            try {
+                @Suppress("DEPRECATION")
+                manager.resolveService(next.info, object : NsdManager.ResolveListener {
+                    override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                        if (generationCounter(next.type).get() != next.generation) return
+                        resolving.set(false)
+                        drainResolveQueue()
+                    }
+
+                    override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
+                        if (generationCounter(next.type).get() != next.generation) return
+                        val callbackGen = next.generation
+                        probeScope.launch {
+                            handleResolvedService(next.type, serviceInfo, expectedGeneration = callbackGen)
+                        }
+                        resolving.set(false)
+                        drainResolveQueue()
+                    }
+                })
+                return
+            } catch (_: Throwable) {
+                // Continue draining remaining entries in queue.
+            }
+        }
+    }
+
+    internal fun handleResolvedService(
+        type: AdbServiceType,
+        serviceInfo: NsdServiceInfo,
+        expectedGeneration: Long? = null
+    ) {
+        if (expectedGeneration != null && generationCounter(type).get() != expectedGeneration) return
+        val serviceName = serviceInfo.serviceName.orEmpty()
+        val key = serviceKey(type, serviceName)
+        if (serviceName.isNotEmpty() && lostServiceKeys.contains(key)) return
+
         val port = serviceInfo.port
         if (port !in 1..65535) return
         @Suppress("DEPRECATION")
@@ -279,18 +453,29 @@ class WirelessAdbDiscovery(
         val preferLoopback = resolvedAddr is Inet4Address || resolvedIp == "127.0.0.1"
         val candidates = LocalEndpointSelector.buildConnectCandidates(resolvedIp, preferLoopback)
         val reachableHost = reachabilityProbe(candidates, port) ?: return
+
+        // Re-check after blocking TCP probe so lost/stopped services cannot resurrect.
+        if (expectedGeneration != null && generationCounter(type).get() != expectedGeneration) return
+        if (serviceName.isNotEmpty() && lostServiceKeys.contains(key)) return
+
         val endpoint = DiscoveredAdbEndpoint(
             serviceType = type,
             host = reachableHost,
             port = port,
-            serviceName = serviceInfo.serviceName.orEmpty()
+            serviceName = serviceName
         )
         _state.update { cur ->
             when (type) {
                 AdbServiceType.TLS_PAIRING -> cur.copy(pairingEndpoint = endpoint)
                 AdbServiceType.TLS_CONNECT -> cur.copy(connectEndpoint = endpoint)
-                AdbServiceType.TCP_ADB -> cur
             }
         }
+    }
+
+    private fun serviceKey(type: AdbServiceType, serviceName: String): String =
+        "${type.name}:$serviceName"
+
+    companion object {
+        private const val DEFAULT_OWNER = "default"
     }
 }

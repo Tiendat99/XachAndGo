@@ -1,5 +1,7 @@
 package io.github.muntashirakon.adb;
 
+import android.util.Log;
+
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.net.ConnectException;
@@ -19,6 +21,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 public final class SafeAdbStreamOpener {
 
+    private static final String TAG = "SafeAdbStreamOpener";
     private static final Field LAST_LOCAL_ID_FIELD;
     private static final Field OPENED_STREAMS_FIELD;
     private static final Field WRITE_READY_FIELD;
@@ -37,7 +40,8 @@ public final class SafeAdbStreamOpener {
             writeReady = AdbStream.class.getDeclaredField("mWriteReady");
             writeReady.setAccessible(true);
             ready = true;
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            Log.w(TAG, "Reflection init failed; falling back to AdbConnection.open()", t);
             ready = false;
         }
         LAST_LOCAL_ID_FIELD = lastLocalId;
@@ -103,17 +107,38 @@ public final class SafeAdbStreamOpener {
 
         long timeoutNanos = Math.max(1000L, timeoutMs) * 1_000_000L;
         long deadlineNanos = System.nanoTime() + timeoutNanos;
-        synchronized (stream) {
-            while (!stream.isClosed() && !writeReady.get()) {
-                long remainingNanos = deadlineNanos - System.nanoTime();
-                if (remainingNanos <= 0L) {
-                    openedStreams.remove(localId);
-                    stream.notifyClose(false);
-                    throw new SocketTimeoutException("Timed out waiting for ADB stream open: " + destination);
+        boolean timedOut = false;
+        boolean interrupted = false;
+        boolean ready = false;
+        try {
+            synchronized (stream) {
+                while (!stream.isClosed() && !writeReady.get()) {
+                    long remainingNanos = deadlineNanos - System.nanoTime();
+                    if (remainingNanos <= 0L) {
+                        timedOut = true;
+                        break;
+                    }
+                    long waitMs = Math.max(1L, (remainingNanos + 999_999L) / 1_000_000L);
+                    stream.wait(waitMs);
                 }
-                long waitMs = Math.max(1L, (remainingNanos + 999_999L) / 1_000_000L);
-                stream.wait(waitMs);
+                ready = !timedOut && !stream.isClosed() && writeReady.get();
             }
+        } catch (InterruptedException e) {
+            interrupted = true;
+            Thread.currentThread().interrupt();
+            throw e;
+        } finally {
+            if (!ready) {
+                openedStreams.remove(localId);
+                stream.notifyClose(false);
+                if (timedOut || interrupted) {
+                    sendBestEffortClose(connection, localId);
+                }
+            }
+        }
+
+        if (timedOut) {
+            throw new SocketTimeoutException("Timed out waiting for ADB stream open: " + destination);
         }
 
         if (stream.isClosed()) {
@@ -122,5 +147,13 @@ public final class SafeAdbStreamOpener {
         }
 
         return stream;
+    }
+
+    private static void sendBestEffortClose(AdbConnection connection, int localId) {
+        try {
+            connection.sendPacket(AdbProtocol.generateClose(localId, 0));
+        } catch (Throwable ignored) {
+            // Best-effort cleanup only; socket may already be torn down.
+        }
     }
 }

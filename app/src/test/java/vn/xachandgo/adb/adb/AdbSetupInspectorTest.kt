@@ -11,6 +11,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import vn.xachandgo.adb.testutil.TestFixtures
+import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -61,5 +62,28 @@ class AdbSetupInspectorTest {
         val generic = TestFixtures.device(manufacturer = "Google", brand = "google")
         val (_, genericOffEn) = AdbSetupInspector.buildBrandHint(generic, devEnabled = false)
         assertTrue(genericOffEn.contains("Build number"))
+
+        val samsung = TestFixtures.device(manufacturer = "Samsung", brand = "samsung")
+        val (samsungOffVi, _) = AdbSetupInspector.buildBrandHint(samsung, devEnabled = false)
+        assertTrue(samsungOffVi.contains("Số bản dựng"))
+    }
+
+    @Test
+    fun `buildBrandHint uses Locale ROOT under Turkish locale`() {
+        val prev = Locale.getDefault()
+        Locale.setDefault(Locale("tr", "TR"))
+        try {
+            val xiaomiUpper = TestFixtures.device(manufacturer = "XIAOMI", brand = "REDMI")
+            val (xiaomiVi, xiaomiEn) = AdbSetupInspector.buildBrandHint(xiaomiUpper, devEnabled = false)
+            assertTrue(xiaomiVi.contains("Phiên bản OS"))
+            assertTrue(xiaomiEn.contains("OS version"))
+
+            val vivoUpper = TestFixtures.device(manufacturer = "VIVO", brand = "IQOO")
+            val (vivoVi, vivoEn) = AdbSetupInspector.buildBrandHint(vivoUpper, devEnabled = false)
+            assertTrue(vivoVi.contains("Số phiên bản"))
+            assertTrue(vivoEn.contains("Software version"))
+        } finally {
+            Locale.setDefault(prev)
+        }
     }
 }

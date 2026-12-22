@@ -14,14 +14,28 @@ import java.io.File
 object DiagnosticReportBuilder {
 
     private val PAIR_COMMAND_REGEX = Regex("(PAIR:\\d+:)(\\d+)")
-    private val CODE_DIGIT_REGEX = Regex("(?i)(code|mã\\s*(?:ghép\\s*đôi)?|pairing)\\s*[:=]?\\s*\\d{6}")
+    private val ADB_PAIR_CMD_REGEX = Regex("(?i)(adb\\s+pair\\s+\\S+:\\d+\\s+)(\\d{3}[\\s-]?\\d{3})\\b")
+    private val CODE_DIGIT_REGEX = Regex(
+        "(?i)\\b(code|passcode|pin|otp|mã\\s*(?:ghép\\s*đôi|xác\\s*(?:thực|nhận))?|pairing)(\\s*[:=]?\\s*)(?:\\d{6}|\\d{3}[\\s-]\\d{3})\\b"
+    )
+    private val LOCAL_IP_PORT_REGEX = Regex(
+        "\\b(?:192\\.168\\.\\d{1,3}\\.\\d{1,3}|10\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}|172\\.(?:1[6-9]|2\\d|3[01])\\.\\d{1,3}\\.\\d{1,3}|127\\.0\\.0\\.1)(?::\\d{1,5})?\\b"
+    )
+    private val MDNS_SERIAL_REGEX = Regex("\\badb-[A-Za-z0-9._-]+(?:\\._adb-tls-(?:pairing|connect)\\._tcp)?")
     private const val MAX_URL_LOG_CHARS = 2600
+    private const val MAX_GITHUB_URL_LENGTH = 7500
+    private const val TRUNCATION_NOTICE = "\n... [truncated; full report copied to clipboard]"
 
     fun sanitizeText(raw: String): String {
         var cleaned = PAIR_COMMAND_REGEX.replace(raw, "$1***")
+        cleaned = ADB_PAIR_CMD_REGEX.replace(cleaned, "$1***")
         cleaned = CODE_DIGIT_REGEX.replace(cleaned) { match ->
-            "${match.groupValues[1]}:***"
+            val label = match.groupValues[1]
+            val separator = match.groupValues[2].ifEmpty { " " }
+            "$label$separator***"
         }
+        cleaned = MDNS_SERIAL_REGEX.replace(cleaned, "adb-***")
+        cleaned = LOCAL_IP_PORT_REGEX.replace(cleaned, "<local-ip>")
         return cleaned
     }
 
@@ -43,7 +57,7 @@ object DiagnosticReportBuilder {
         )
         appendLine("ADB Connected: ${state.isAdbConnected} (${sanitizeText(state.adbStatusMessage)})")
         state.activeError?.let { err ->
-            appendLine("Active Error: [${err.source}] ${err.title} -> ${sanitizeText(err.message)}")
+            appendLine("Active Error: [${err.source}] ${sanitizeText(err.title)} -> ${sanitizeText(err.message)}")
         }
         if (userNote.isNotBlank()) {
             appendLine("User Description: ${sanitizeText(userNote.trim())}")
@@ -96,7 +110,7 @@ object DiagnosticReportBuilder {
             }
             state.activeError?.let { err ->
                 if (isNotEmpty()) appendLine()
-                appendLine("Error: ${err.title}")
+                appendLine("Error: ${sanitizeText(err.title)}")
                 appendLine("Detail: ${sanitizeText(err.message)}")
             }
             if (isEmpty()) {
@@ -104,7 +118,7 @@ object DiagnosticReportBuilder {
             }
         }.trim()
 
-        val steps = stepsToReproduce.trim().ifBlank {
+        val steps = sanitizeText(stepsToReproduce.trim()).ifBlank {
             "1. Open Xach & Go on ${state.device.model}\n2. Connect Wireless ADB (${if (state.isAdbConnected) "Connected" else "Disconnected"})\n3. Observe error / execution log"
         }
 
@@ -114,26 +128,48 @@ object DiagnosticReportBuilder {
         val driverSummary = state.driver?.let { "${it.id} (${if (it.fromCache) "cache" else "remote"})" }
             ?: "none (${sanitizeText(state.driverStatus).take(60)})"
 
+        val basePrefix = "https://github.com/$cleanRepo/issues/new?"
         val fullReport = buildFullReport(state, userNote)
-        val compactLogs = if (fullReport.length > MAX_URL_LOG_CHARS) {
-            fullReport.take(MAX_URL_LOG_CHARS) + "\n... [truncated; full report copied to clipboard]"
+
+        fun composeUrl(logsText: String): String {
+            val params = listOf(
+                "template" to "bug_report.yml",
+                "title" to title,
+                "description" to description,
+                "steps" to steps,
+                "device" to deviceSummary,
+                "driver" to driverSummary,
+                "logs" to logsText
+            ).joinToString("&") { (key, value) ->
+                "${Uri.encode(key)}=${Uri.encode(value)}"
+            }
+            return basePrefix + params
+        }
+
+        val initialLogs = if (fullReport.length > MAX_URL_LOG_CHARS) {
+            fullReport.take(MAX_URL_LOG_CHARS) + TRUNCATION_NOTICE
         } else {
             fullReport
         }
+        var url = composeUrl(initialLogs)
+        if (url.length <= MAX_GITHUB_URL_LENGTH) return url
 
-        val params = listOf(
-            "template" to "bug_report.yml",
-            "title" to title,
-            "description" to description,
-            "steps" to steps,
-            "device" to deviceSummary,
-            "driver" to driverSummary,
-            "logs" to compactLogs
-        ).joinToString("&") { (key, value) ->
-            "${Uri.encode(key)}=${Uri.encode(value)}"
+        // Binary-search largest log prefix that fits inside MAX_GITHUB_URL_LENGTH after URL encoding.
+        var low = 0
+        var high = minOf(fullReport.length, MAX_URL_LOG_CHARS)
+        var best = composeUrl(TRUNCATION_NOTICE.trimStart())
+        while (low <= high) {
+            val mid = (low + high) ushr 1
+            val candidate = composeUrl(fullReport.take(mid) + TRUNCATION_NOTICE)
+            if (candidate.length <= MAX_GITHUB_URL_LENGTH) {
+                best = candidate
+                low = mid + 1
+            } else {
+                high = mid - 1
+            }
         }
-
-        return "https://github.com/$cleanRepo/issues/new?$params"
+        url = best
+        return if (url.length <= MAX_GITHUB_URL_LENGTH) url else url.take(MAX_GITHUB_URL_LENGTH)
     }
 
     fun writeReportFile(context: Context, report: String): File? = runCatching {

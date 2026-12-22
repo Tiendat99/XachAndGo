@@ -8,15 +8,16 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -25,6 +26,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,7 +34,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import vn.xachandgo.adb.core.DriverTweak
@@ -52,11 +58,32 @@ import vn.xachandgo.adb.ui.components.AdbRequiredGate
 import vn.xachandgo.adb.ui.components.FeatureStatusBadge
 import vn.xachandgo.adb.ui.components.GroupedSurface
 import vn.xachandgo.adb.ui.components.MinimalSearchBar
+import vn.xachandgo.adb.ui.components.MinimalToggleSwitch
 import vn.xachandgo.adb.ui.components.PillActionButton
 import vn.xachandgo.adb.ui.components.SectionHeader
 import vn.xachandgo.adb.ui.components.StatusPill
 import vn.xachandgo.adb.ui.components.appFilterChipColors
 import vn.xachandgo.adb.ui.theme.LocalAppColors
+
+private data class BuiltinTweakVisibility(
+    val notif: Boolean,
+    val dns: Boolean,
+    val anim: Boolean,
+    val refresh: Boolean,
+    val blur: Boolean,
+    val density: Boolean,
+    val trimCache: Boolean,
+    val doze: Boolean,
+    val fixedPerf: Boolean,
+    val ramPlus: Boolean,
+    val captive: Boolean,
+    val locale: Boolean,
+    val art: Boolean
+) {
+    val anyVisible: Boolean
+        get() = notif || dns || anim || refresh || blur || density || trimCache ||
+            doze || fixedPerf || ramPlus || captive || locale || art
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -90,13 +117,15 @@ fun TweaksScreen(
 
     val ext = LocalAppColors.current
     val isVi = strings.language == AppLanguage.VI
+    val listState = rememberLazyListState()
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf(TweakCategoryFilter.ALL) }
     var showCustomNotifInput by remember { mutableStateOf(false) }
     var showCustomDnsInput by remember { mutableStateOf(false) }
     var customDnsInput by remember { mutableStateOf("") }
+    var lastDensityChoice by remember { mutableStateOf<String?>(null) }
 
-    val canMutate = state.device.isYear2020OrNewer && state.isAdbConnected && !state.isBusy
+    val canMutate = state.device.isYear2020OrNewer && !state.isBusy
     val showNotifFeature = state.driver?.needsNotificationFix ?: (state.device.romRegion == RomRegion.CN)
     val showLocaleFeature = state.driver?.supportsLocaleForce == true
     val showCaptivePortalFeature = state.device.romRegion == RomRegion.CN || state.showAllHardwareTweaks
@@ -125,65 +154,83 @@ fun TweaksScreen(
 
     val q = searchQuery.trim().lowercase()
 
-    fun matchesFilter(category: TweakCategoryFilter, vararg keywords: String): Boolean {
-        val catOk = effectiveCategory == TweakCategoryFilter.ALL || effectiveCategory == category
-        if (!catOk) return false
-        if (q.isEmpty()) return true
-        return keywords.any { it.lowercase().contains(q) }
+    LaunchedEffect(effectiveCategory, q) {
+        listState.scrollToItem(0)
     }
 
-    val showNotifCard = showNotifFeature && matchesFilter(
-        TweakCategoryFilter.NOTIFICATIONS,
-        strings.featNotifTitle, strings.featNotifDesc, "zalo", "messenger", "gms", "fcm", "thong bao"
-    )
-    val showDnsCard = matchesFilter(
-        TweakCategoryFilter.PRIVACY_NETWORK,
-        strings.featDnsTitle, strings.featDnsDesc, "dns", "adguard", "cloudflare", "quad9", "adblock"
-    )
-    val showAnimCard = matchesFilter(
-        TweakCategoryFilter.DISPLAY_SMOOTH,
-        strings.featAnimTitle, strings.featAnimDesc, "animation", "0.5x", "hieu ung", "muot"
-    )
-    val showRefreshCard = supportsRefreshControl && matchesFilter(
-        TweakCategoryFilter.DISPLAY_SMOOTH,
-        strings.featRefreshTitle, strings.featRefreshDesc, "hz", "120", "90", "144", "60", "refresh", "tan so"
-    )
-    val showBlurCard = supportsBlurControl && matchesFilter(
-        TweakCategoryFilter.DISPLAY_SMOOTH,
-        strings.featBlurTitle, strings.featBlurDesc, "blur", "lam mo", "gpu"
-    )
-    val showDensityCard = matchesFilter(
-        TweakCategoryFilter.DISPLAY_SMOOTH,
-        strings.featDensityTitle, strings.featDensityDesc, "dpi", "density", "ti le", "man hinh"
-    )
-    val showTrimCacheCard = matchesFilter(
-        TweakCategoryFilter.BATTERY_BACKGROUND,
-        strings.featTrimCacheTitle, strings.featTrimCacheDesc, "cache", "bo nho dem", "rac", "trim"
-    )
-    val showDozeCard = supportsDozeControl && matchesFilter(
-        TweakCategoryFilter.BATTERY_BACKGROUND,
-        strings.featDozeTitle, strings.featDozeDesc, "doze", "ngu sau", "pin", "battery"
-    )
-    val showFixedPerfCard = matchesFilter(
-        TweakCategoryFilter.BATTERY_BACKGROUND,
-        strings.featFixedPerfTitle, strings.featFixedPerfDesc, "game", "hieu nang", "performance"
-    )
-    val showRamPlusCard = supportsRamPlusControl && matchesFilter(
-        TweakCategoryFilter.BATTERY_BACKGROUND,
-        strings.featRamPlusTitle, strings.featRamPlusDesc, "ram", "ram plus", "swap"
-    )
-    val showCaptiveCard = showCaptivePortalFeature && matchesFilter(
-        TweakCategoryFilter.PRIVACY_NETWORK,
-        strings.featCaptiveTitle, strings.featCaptiveDesc, "wifi", "captive", "cham than"
-    )
-    val showLocaleCard = showLocaleFeature && matchesFilter(
-        TweakCategoryFilter.CN_BANKING,
-        strings.featLocaleTitle, strings.featLocaleDesc, "tieng viet", "locale", "vi-vn"
-    )
-    val showArtCard = matchesFilter(
-        TweakCategoryFilter.CN_BANKING,
-        strings.featArtTitle, strings.featArtDesc, "art", "dexopt", "bien dich", "muot"
-    )
+    val visibility = remember(
+        effectiveCategory,
+        q,
+        strings,
+        showNotifFeature,
+        supportsRefreshControl,
+        supportsBlurControl,
+        supportsDozeControl,
+        supportsRamPlusControl,
+        showCaptivePortalFeature,
+        showLocaleFeature
+    ) {
+        fun matches(category: TweakCategoryFilter, vararg keywords: String): Boolean {
+            val catOk = effectiveCategory == TweakCategoryFilter.ALL || effectiveCategory == category
+            if (!catOk) return false
+            if (q.isEmpty()) return true
+            return keywords.any { it.lowercase().contains(q) }
+        }
+        BuiltinTweakVisibility(
+            notif = showNotifFeature && matches(
+                TweakCategoryFilter.NOTIFICATIONS,
+                strings.featNotifTitle, strings.featNotifDesc, "zalo", "messenger", "gms", "fcm", "thong bao"
+            ),
+            dns = matches(
+                TweakCategoryFilter.PRIVACY_NETWORK,
+                strings.featDnsTitle, strings.featDnsDesc, "dns", "adguard", "cloudflare", "quad9", "adblock"
+            ),
+            anim = matches(
+                TweakCategoryFilter.DISPLAY_SMOOTH,
+                strings.featAnimTitle, strings.featAnimDesc, "animation", "0.5x", "hieu ung", "muot"
+            ),
+            refresh = supportsRefreshControl && matches(
+                TweakCategoryFilter.DISPLAY_SMOOTH,
+                strings.featRefreshTitle, strings.featRefreshDesc, "hz", "120", "90", "144", "60", "refresh", "tan so"
+            ),
+            blur = supportsBlurControl && matches(
+                TweakCategoryFilter.DISPLAY_SMOOTH,
+                strings.featBlurTitle, strings.featBlurDesc, "blur", "lam mo", "gpu"
+            ),
+            density = matches(
+                TweakCategoryFilter.DISPLAY_SMOOTH,
+                strings.featDensityTitle, strings.featDensityDesc, "dpi", "density", "ti le", "man hinh"
+            ),
+            trimCache = matches(
+                TweakCategoryFilter.BATTERY_BACKGROUND,
+                strings.featTrimCacheTitle, strings.featTrimCacheDesc, "cache", "bo nho dem", "rac", "trim"
+            ),
+            doze = supportsDozeControl && matches(
+                TweakCategoryFilter.BATTERY_BACKGROUND,
+                strings.featDozeTitle, strings.featDozeDesc, "doze", "ngu sau", "pin", "battery"
+            ),
+            fixedPerf = matches(
+                TweakCategoryFilter.BATTERY_BACKGROUND,
+                strings.featFixedPerfTitle, strings.featFixedPerfDesc, "game", "hieu nang", "performance"
+            ),
+            ramPlus = supportsRamPlusControl && matches(
+                TweakCategoryFilter.BATTERY_BACKGROUND,
+                strings.featRamPlusTitle, strings.featRamPlusDesc, "ram", "ram plus", "swap"
+            ),
+            captive = showCaptivePortalFeature && matches(
+                TweakCategoryFilter.PRIVACY_NETWORK,
+                strings.featCaptiveTitle, strings.featCaptiveDesc, "wifi", "captive", "cham than"
+            ),
+            locale = showLocaleFeature && matches(
+                TweakCategoryFilter.CN_BANKING,
+                strings.featLocaleTitle, strings.featLocaleDesc, "tieng viet", "locale", "vi-vn"
+            ),
+            art = matches(
+                TweakCategoryFilter.CN_BANKING,
+                strings.featArtTitle, strings.featArtDesc, "art", "dexopt", "bien dich", "muot"
+            )
+        )
+    }
 
     val filteredDriverTweaks: List<DriverTweak> = remember(
         state.driver,
@@ -206,9 +253,7 @@ fun TweaksScreen(
             }
     }
 
-    val hasAnyVisibleTweak = showNotifCard || showDnsCard || showAnimCard || showRefreshCard ||
-        showBlurCard || showDensityCard || showTrimCacheCard || showDozeCard || showFixedPerfCard ||
-        showRamPlusCard || showCaptiveCard || showLocaleCard || showArtCard || filteredDriverTweaks.isNotEmpty()
+    val hasAnyVisibleTweak = visibility.anyVisible || filteredDriverTweaks.isNotEmpty()
 
     val visibleCategories = remember(showNotifFeature) {
         TweakCategoryFilter.entries.filter { it != TweakCategoryFilter.NOTIFICATIONS || showNotifFeature }
@@ -230,12 +275,13 @@ fun TweaksScreen(
                 onQueryChange = { searchQuery = it },
                 placeholder = strings.tweaksSearchHint,
                 fieldTag = "tweaks_search_input",
-                clearTag = "btn_clear_tweaks_search"
+                clearTag = "btn_clear_tweaks_search",
+                clearContentDescription = strings.clearSearchDesc
             )
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                items(visibleCategories) { cat ->
+                items(visibleCategories, key = { "cat_${it.name}" }) { cat ->
                     FilterChip(
                         selected = effectiveCategory == cat,
                         onClick = { selectedCategory = cat },
@@ -248,6 +294,7 @@ fun TweaksScreen(
         }
 
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("tweaks_list"),
@@ -255,7 +302,7 @@ fun TweaksScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (!hasAnyVisibleTweak) {
-                item {
+                item(key = "tweaks_empty_state") {
                     GroupedSurface(modifier = Modifier.testTag("tweaks_empty_state")) {
                         Text(
                             text = strings.tweaksEmptyFilter,
@@ -267,7 +314,7 @@ fun TweaksScreen(
                 }
             }
 
-            if (showNotifCard) {
+            if (visibility.notif) {
                 item(key = "feat_notif") {
                     NotificationTweakCard(
                         state = state,
@@ -281,7 +328,7 @@ fun TweaksScreen(
                 }
             }
 
-            if (showDnsCard) {
+            if (visibility.dns) {
                 item(key = "feat_dns") {
                     val status = state.featureStatuses[FeatureId.PRIVATE_DNS] ?: FeatureStatus()
                     TweakCardFrame(
@@ -344,9 +391,15 @@ fun TweaksScreen(
                                     onValueChange = { customDnsInput = it },
                                     enabled = canMutate,
                                     placeholder = { Text(strings.dnsCustomHint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    keyboardOptions = KeyboardOptions(
+                                        autoCorrectEnabled = false,
+                                        keyboardType = KeyboardType.Uri
+                                    ),
                                     singleLine = true,
                                     shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("dns_custom_input")
                                 )
                                 PillActionButton(
                                     text = strings.btnDnsApplyCustom,
@@ -359,9 +412,11 @@ fun TweaksScreen(
                 }
             }
 
-            if (showAnimCard) {
+            if (visibility.anim) {
                 item(key = "feat_anim") {
                     val status = state.featureStatuses[FeatureId.ANIMATION_SCALE] ?: FeatureStatus()
+                    val parsedScale = parseNormalizedScale(status.detail)
+                    val isApplied = status.phase == ApplyPhase.APPLIED
                     TweakCardFrame(
                         title = strings.featAnimTitle,
                         description = strings.featAnimDesc,
@@ -372,31 +427,42 @@ fun TweaksScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            val isAnim0 = isApplied && parsedScale == 0.0
+                            val isAnim05 = isApplied && parsedScale == 0.5
                             PillActionButton(
                                 text = strings.featAnimInstant,
                                 enabled = canMutate,
-                                highlighted = status.phase == ApplyPhase.APPLIED && status.detail.startsWith("0"),
-                                onClick = { viewModel.applyAnimationScale("0") }
+                                highlighted = isAnim0,
+                                onClick = { viewModel.applyAnimationScale("0") },
+                                modifier = Modifier
+                                    .testTag("btn_anim_0")
+                                    .semantics { selected = isAnim0 }
                             )
                             PillActionButton(
                                 text = strings.btnAnimFast,
                                 enabled = canMutate,
-                                highlighted = status.phase == ApplyPhase.APPLIED && status.detail.contains("0.5"),
-                                onClick = { viewModel.applyAnimationScale("0.5") }
+                                highlighted = isAnim05,
+                                onClick = { viewModel.applyAnimationScale("0.5") },
+                                modifier = Modifier
+                                    .testTag("btn_anim_0_5")
+                                    .semantics { selected = isAnim05 }
                             )
                             PillActionButton(
                                 text = strings.btnAnimDefault,
                                 enabled = canMutate,
-                                onClick = { viewModel.applyAnimationScale("1") }
+                                onClick = { viewModel.applyAnimationScale("1") },
+                                modifier = Modifier.testTag("btn_anim_1")
                             )
                         }
                     }
                 }
             }
 
-            if (showRefreshCard) {
+            if (visibility.refresh) {
                 item(key = "feat_refresh") {
                     val status = state.featureStatuses[FeatureId.REFRESH_RATE] ?: FeatureStatus()
+                    val isApplied = status.phase == ApplyPhase.APPLIED
+                    val parsedHz = parseRefreshRateHz(status.detail)
                     TweakCardFrame(
                         title = strings.featRefreshTitle,
                         description = strings.featRefreshDesc,
@@ -413,39 +479,51 @@ fun TweaksScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             if (60 in rates) {
+                                val is60 = isApplied && parsedHz == 60
                                 PillActionButton(
                                     text = strings.btnRefresh60,
                                     enabled = canMutate,
-                                    highlighted = status.detail.startsWith("60"),
+                                    highlighted = is60,
                                     onClick = { viewModel.applyRefreshRate("60", "60") },
-                                    modifier = Modifier.testTag("btn_hz_60")
+                                    modifier = Modifier
+                                        .testTag("btn_hz_60")
+                                        .semantics { selected = is60 }
                                 )
                             }
                             if (90 in rates) {
+                                val is90 = isApplied && parsedHz == 90
                                 PillActionButton(
                                     text = strings.btnRefresh90,
                                     enabled = canMutate,
-                                    highlighted = status.detail.startsWith("90"),
+                                    highlighted = is90,
                                     onClick = { viewModel.applyRefreshRate("90", "90") },
-                                    modifier = Modifier.testTag("btn_hz_90")
+                                    modifier = Modifier
+                                        .testTag("btn_hz_90")
+                                        .semantics { selected = is90 }
                                 )
                             }
                             if (120 in rates) {
+                                val is120 = isApplied && parsedHz == 120
                                 PillActionButton(
                                     text = strings.btnRefresh120,
                                     enabled = canMutate,
-                                    highlighted = status.detail.startsWith("120"),
+                                    highlighted = is120,
                                     onClick = { viewModel.applyRefreshRate("120", "120") },
-                                    modifier = Modifier.testTag("btn_hz_120")
+                                    modifier = Modifier
+                                        .testTag("btn_hz_120")
+                                        .semantics { selected = is120 }
                                 )
                             }
                             if (144 in rates) {
+                                val is144 = isApplied && parsedHz == 144
                                 PillActionButton(
                                     text = strings.btnRefresh144,
                                     enabled = canMutate,
-                                    highlighted = status.detail.startsWith("144"),
+                                    highlighted = is144,
                                     onClick = { viewModel.applyRefreshRate("144", "144") },
-                                    modifier = Modifier.testTag("btn_hz_144")
+                                    modifier = Modifier
+                                        .testTag("btn_hz_144")
+                                        .semantics { selected = is144 }
                                 )
                             }
                             PillActionButton(
@@ -458,36 +536,32 @@ fun TweaksScreen(
                 }
             }
 
-            if (showBlurCard) {
+            if (visibility.blur) {
                 item(key = "feat_blur") {
                     val status = state.featureStatuses[FeatureId.DISABLE_WINDOW_BLURS] ?: FeatureStatus()
-                    TweakCardFrame(
+                    TweakToggleRowCard(
                         title = strings.featBlurTitle,
                         description = strings.featBlurDesc,
+                        checked = status.phase == ApplyPhase.APPLIED,
+                        enabled = canMutate,
                         status = status,
-                        strings = strings
-                    ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            PillActionButton(
-                                text = strings.btnBlurDisable,
-                                enabled = canMutate,
-                                highlighted = status.phase == ApplyPhase.APPLIED,
-                                onClick = { viewModel.applyWindowBlurs(true) },
-                                modifier = Modifier.testTag("btn_blur_disable")
-                            )
-                            PillActionButton(
-                                text = strings.btnBlurEnable,
-                                enabled = canMutate,
-                                onClick = { viewModel.applyWindowBlurs(false) }
-                            )
-                        }
-                    }
+                        strings = strings,
+                        onCheckedChange = { disable -> viewModel.applyWindowBlurs(disable) },
+                        rowTag = "btn_blur_disable"
+                    )
                 }
             }
 
-            if (showDensityCard) {
+            if (visibility.density) {
                 item(key = "feat_density") {
                     val status = state.featureStatuses[FeatureId.DISPLAY_DENSITY] ?: FeatureStatus()
+                    val isApplied = status.phase == ApplyPhase.APPLIED
+                    val detailLower = status.detail.lowercase()
+                    val compactActive = isApplied && (detailLower.contains("compact") || lastDensityChoice == "compact")
+                    val largeActive = isApplied && (detailLower.contains("large") || lastDensityChoice == "large")
+                    LaunchedEffect(status.phase) {
+                        if (!isApplied) lastDensityChoice = null
+                    }
                     TweakCardFrame(
                         title = strings.featDensityTitle,
                         description = strings.featDensityDesc,
@@ -501,24 +575,42 @@ fun TweaksScreen(
                             PillActionButton(
                                 text = strings.btnDensityCompact,
                                 enabled = canMutate,
-                                onClick = { viewModel.applyDisplayDensity("compact") }
+                                highlighted = compactActive,
+                                onClick = {
+                                    lastDensityChoice = "compact"
+                                    viewModel.applyDisplayDensity("compact")
+                                },
+                                modifier = Modifier
+                                    .testTag("btn_density_compact")
+                                    .semantics { selected = compactActive }
                             )
                             PillActionButton(
                                 text = strings.btnDensityLarge,
                                 enabled = canMutate,
-                                onClick = { viewModel.applyDisplayDensity("large") }
+                                highlighted = largeActive,
+                                onClick = {
+                                    lastDensityChoice = "large"
+                                    viewModel.applyDisplayDensity("large")
+                                },
+                                modifier = Modifier
+                                    .testTag("btn_density_large")
+                                    .semantics { selected = largeActive }
                             )
                             PillActionButton(
                                 text = strings.btnDensityReset,
                                 enabled = canMutate,
-                                onClick = { viewModel.applyDisplayDensity("reset") }
+                                onClick = {
+                                    lastDensityChoice = null
+                                    viewModel.applyDisplayDensity("reset")
+                                },
+                                modifier = Modifier.testTag("btn_density_reset")
                             )
                         }
                     }
                 }
             }
 
-            if (showTrimCacheCard) {
+            if (visibility.trimCache) {
                 item(key = "feat_trim_caches") {
                     val status = state.featureStatuses[FeatureId.TRIM_CACHES] ?: FeatureStatus()
                     TweakCardFrame(
@@ -538,111 +630,111 @@ fun TweaksScreen(
                 }
             }
 
-            if (showDozeCard) {
+            if (visibility.doze) {
                 item(key = "feat_doze") {
                     val status = state.featureStatuses[FeatureId.AGGRESSIVE_DOZE] ?: FeatureStatus()
-                    TweakCardFrame(
+                    TweakToggleRowCard(
                         title = strings.featDozeTitle,
                         description = strings.featDozeDesc,
+                        checked = status.phase == ApplyPhase.APPLIED,
+                        enabled = canMutate,
                         status = status,
-                        strings = strings
-                    ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            PillActionButton(
-                                text = strings.btnDozeAggressive,
-                                enabled = canMutate,
-                                highlighted = status.phase == ApplyPhase.APPLIED,
-                                onClick = { viewModel.applyAggressiveDoze(true) }
-                            )
-                            PillActionButton(
-                                text = strings.btnDozeDefault,
-                                enabled = canMutate,
-                                onClick = { viewModel.applyAggressiveDoze(false) }
-                            )
-                        }
-                    }
+                        strings = strings,
+                        onCheckedChange = { enable -> viewModel.applyAggressiveDoze(enable) },
+                        rowTag = "toggle_aggressive_doze"
+                    )
                 }
             }
 
-            if (showFixedPerfCard) {
+            if (visibility.fixedPerf) {
                 item(key = "feat_fixed_perf") {
                     val status = state.featureStatuses[FeatureId.FIXED_PERFORMANCE] ?: FeatureStatus()
-                    TweakCardFrame(
+                    TweakToggleRowCard(
                         title = strings.featFixedPerfTitle,
                         description = strings.featFixedPerfDesc,
+                        checked = status.phase == ApplyPhase.APPLIED,
+                        enabled = canMutate,
                         status = status,
-                        strings = strings
-                    ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            PillActionButton(
-                                text = strings.btnFixedPerfOn,
-                                enabled = canMutate,
-                                highlighted = status.phase == ApplyPhase.APPLIED,
-                                onClick = { viewModel.applyFixedPerformance(true) }
-                            )
-                            PillActionButton(
-                                text = strings.btnFixedPerfOff,
-                                enabled = canMutate,
-                                onClick = { viewModel.applyFixedPerformance(false) }
-                            )
-                        }
-                    }
+                        strings = strings,
+                        onCheckedChange = { enable -> viewModel.applyFixedPerformance(enable) },
+                        rowTag = "toggle_fixed_perf"
+                    )
                 }
             }
 
-            if (showRamPlusCard) {
+            if (visibility.ramPlus) {
                 item(key = "feat_ram_plus") {
                     val status = state.featureStatuses[FeatureId.RAM_PLUS_OFF] ?: FeatureStatus()
-                    TweakCardFrame(
+                    val isApplied = status.phase == ApplyPhase.APPLIED
+                    val hasSnapshot = state.snapshots.any {
+                        it.type == "tweak_settings" && it.target == "ram_plus_off"
+                    }
+                    TweakToggleRowCard(
                         title = strings.featRamPlusTitle,
                         description = strings.featRamPlusDesc,
+                        checked = isApplied,
+                        enabled = canMutate && (!isApplied || hasSnapshot),
                         status = status,
-                        strings = strings
-                    ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            PillActionButton(
-                                text = strings.btnRamPlusOff,
-                                enabled = canMutate,
-                                highlighted = status.phase == ApplyPhase.APPLIED,
-                                onClick = { viewModel.applyRamExpandSize("0") }
-                            )
-                            PillActionButton(
-                                text = strings.btnRamPlusDefault,
-                                enabled = canMutate,
-                                onClick = { viewModel.applyRamExpandSize("4096") }
-                            )
-                        }
-                    }
+                        strings = strings,
+                        onCheckedChange = { turnOff ->
+                            if (turnOff) {
+                                viewModel.applyRamExpandSize("0")
+                            } else if (hasSnapshot) {
+                                viewModel.revertDriverTweak("ram_plus_off")
+                            }
+                        },
+                        rowTag = "toggle_ram_plus",
+                        extraContent = if (isApplied && !hasSnapshot) {
+                            {
+                                PillActionButton(
+                                    text = "4 GB",
+                                    enabled = canMutate,
+                                    onClick = { viewModel.applyRamExpandSize("4096") },
+                                    modifier = Modifier.testTag("btn_ram_plus_4gb")
+                                )
+                            }
+                        } else null
+                    )
                 }
             }
 
-            if (showCaptiveCard) {
+            if (visibility.captive) {
                 item(key = "feat_captive") {
                     val status = state.featureStatuses[FeatureId.CAPTIVE_PORTAL_OFF] ?: FeatureStatus()
-                    TweakCardFrame(
+                    val isApplied = status.phase == ApplyPhase.APPLIED
+                    val hasSnapshot = state.snapshots.any {
+                        it.type == "tweak_settings" && it.target == "captive_portal_off"
+                    }
+                    TweakToggleRowCard(
                         title = strings.featCaptiveTitle,
                         description = strings.featCaptiveDesc,
+                        checked = isApplied,
+                        enabled = canMutate && (!isApplied || hasSnapshot),
                         status = status,
-                        strings = strings
-                    ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            PillActionButton(
-                                text = strings.btnCaptiveOff,
-                                enabled = canMutate,
-                                highlighted = status.phase == ApplyPhase.APPLIED,
-                                onClick = { viewModel.applyCaptivePortalMode("0") }
-                            )
-                            PillActionButton(
-                                text = strings.btnCaptiveDefault,
-                                enabled = canMutate,
-                                onClick = { viewModel.applyCaptivePortalMode("1") }
-                            )
-                        }
-                    }
+                        strings = strings,
+                        onCheckedChange = { turnOff ->
+                            if (turnOff) {
+                                viewModel.applyCaptivePortalMode("0")
+                            } else if (hasSnapshot) {
+                                viewModel.revertDriverTweak("captive_portal_off")
+                            }
+                        },
+                        rowTag = "toggle_captive_portal",
+                        extraContent = if (isApplied && !hasSnapshot) {
+                            {
+                                PillActionButton(
+                                    text = if (isVi) "Bật (1)" else "Enable (1)",
+                                    enabled = canMutate,
+                                    onClick = { viewModel.applyCaptivePortalMode("1") },
+                                    modifier = Modifier.testTag("btn_captive_enable_1")
+                                )
+                            }
+                        } else null
+                    )
                 }
             }
 
-            if (showLocaleCard) {
+            if (visibility.locale) {
                 item(key = "feat_locale") {
                     val status = state.featureStatuses[FeatureId.FORCE_LOCALE_VI] ?: FeatureStatus()
                     TweakCardFrame(
@@ -662,7 +754,7 @@ fun TweaksScreen(
                 }
             }
 
-            if (showArtCard) {
+            if (visibility.art) {
                 item(key = "feat_art") {
                     val status = state.featureStatuses[FeatureId.ART_DEXOPT] ?: FeatureStatus()
                     TweakCardFrame(
@@ -691,6 +783,7 @@ fun TweaksScreen(
                 items(filteredDriverTweaks, key = { "driver_tweak_${it.id}" }) { tweak ->
                     val status = state.tweakStatuses[tweak.id] ?: FeatureStatus()
                     val canRevert = state.snapshots.any { it.type == "tweak_settings" && it.target == tweak.id }
+                    val isApplied = status.phase == ApplyPhase.APPLIED
                     TweakCardFrame(
                         title = if (isVi) tweak.titleVi else tweak.titleEn,
                         description = if (isVi) tweak.descVi else tweak.descEn,
@@ -699,11 +792,12 @@ fun TweaksScreen(
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             PillActionButton(
-                                text = if (status.phase == ApplyPhase.APPLIED) strings.badgeApplied else {
+                                text = if (isApplied) {
+                                    if (isVi) "Áp dụng lại" else "Re-apply"
+                                } else {
                                     if (isVi) "Áp dụng" else "Apply"
                                 },
                                 enabled = canMutate,
-                                highlighted = status.phase == ApplyPhase.APPLIED,
                                 onClick = { viewModel.applyDriverTweak(tweak) },
                                 modifier = Modifier.testTag("btn_tweak_${tweak.id}")
                             )
@@ -806,17 +900,20 @@ private fun NotificationTweakCard(
                 )
             }
         }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+        TextButton(
+            enabled = canMutate,
+            onClick = onToggleCustomInput,
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+            modifier = Modifier.testTag("btn_toggle_custom_notif")
         ) {
-            TextButton(
-                enabled = canMutate,
-                onClick = onToggleCustomInput,
-                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
-            ) {
-                Text(strings.notifCustomToggle, style = MaterialTheme.typography.labelMedium)
-            }
+            Text(
+                text = if (showCustomInput) {
+                    if (isVi) "Ẩn" else "Hide"
+                } else {
+                    "+ ${strings.notifCustomToggle}"
+                },
+                style = MaterialTheme.typography.labelMedium
+            )
         }
         AnimatedVisibility(visible = showCustomInput) {
             OutlinedTextField(
@@ -824,9 +921,15 @@ private fun NotificationTweakCard(
                 onValueChange = { viewModel.setCustomNotifInput(it) },
                 enabled = canMutate,
                 label = { Text(strings.featNotifInputLabel) },
+                keyboardOptions = KeyboardOptions(
+                    autoCorrectEnabled = false,
+                    keyboardType = KeyboardType.Uri
+                ),
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("custom_notif_input")
             )
         }
         FlowRow(
@@ -852,9 +955,78 @@ private fun NotificationTweakCard(
                 modifier = Modifier.testTag("btn_open_autostart")
             ) {
                 Text(
-                    text = strings.btnOpenAutostart.ifBlank { if (isVi) "Mở Tự khởi chạy" else "Autostart" },
+                    text = strings.btnOpenAutostart,
                     style = MaterialTheme.typography.labelMedium
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TweakToggleRowCard(
+    title: String,
+    description: String,
+    checked: Boolean,
+    enabled: Boolean,
+    status: FeatureStatus,
+    strings: AppStrings,
+    onCheckedChange: (Boolean) -> Unit,
+    rowTag: String,
+    extraContent: (@Composable () -> Unit)? = null
+) {
+    GroupedSurface {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .toggleable(
+                    value = checked,
+                    enabled = enabled,
+                    role = Role.Switch,
+                    onValueChange = onCheckedChange
+                )
+                .padding(14.dp)
+                .testTag(rowTag),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (status.phase == ApplyPhase.FAILED || status.phase == ApplyPhase.UNAVAILABLE) {
+                            FeatureStatusBadge(status = status, strings = strings)
+                        }
+                    }
+                    Text(
+                        text = description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                MinimalToggleSwitch(
+                    checked = checked,
+                    enabled = enabled,
+                    onCheckedChange = null
+                )
+            }
+            if (extraContent != null) {
+                extraContent()
             }
         }
     }
@@ -898,6 +1070,22 @@ private fun TweakCardFrame(
         }
     }
 }
+
+private fun parseNormalizedScale(detail: String): Double? =
+    detail.trim()
+        .removeSuffix("x")
+        .removeSuffix("X")
+        .trim()
+        .toDoubleOrNull()
+
+private fun parseRefreshRateHz(detail: String): Int? =
+    detail.trim()
+        .removeSuffix("Hz")
+        .removeSuffix("hz")
+        .removeSuffix("HZ")
+        .trim()
+        .toDoubleOrNull()
+        ?.toInt()
 
 private fun categoryLabel(filter: TweakCategoryFilter, strings: AppStrings): String = when (filter) {
     TweakCategoryFilter.ALL -> strings.catAll

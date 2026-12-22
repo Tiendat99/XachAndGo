@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -34,14 +35,19 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,80 +87,61 @@ fun HomeScreen(
             .verticalScroll(scrollState)
             .padding(horizontal = 16.dp, vertical = 14.dp)
             .testTag("home_screen"),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalAlignment = if (isTabletWidth) Alignment.CenterHorizontally else Alignment.Start
     ) {
+        val contentWidthModifier = Modifier
+            .fillMaxWidth()
+            .let { if (isTabletWidth) it.widthIn(max = 680.dp) else it }
+
         if (!state.device.isYear2020OrNewer) {
-            Pre2020SafetyBanner(strings = strings)
+            Pre2020SafetyBanner(
+                strings = strings,
+                modifier = contentWidthModifier
+            )
         }
 
         if (!state.isAdbConnected) {
             // Ultra-minimal offline Home: ONLY connection card (and finish banner after banking close)
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.TopCenter
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .let { if (isTabletWidth) it.widthIn(max = 560.dp) else it },
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .let { if (isTabletWidth) it.widthIn(max = 560.dp) else it },
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    if (state.bankingApplied) {
-                        SafeFinishBankingCard(
-                            state = state,
-                            strings = strings,
-                            onHideAdb = { viewModel.hideAdbForBanking() }
-                        )
-                    }
-                    ConnectionHeroCard(
-                        state = state,
-                        strings = strings,
-                        viewModel = viewModel,
-                        onStartNotificationPairing = onStartNotificationPairing,
-                        onStopNotificationPairing = onStopNotificationPairing,
-                        onOpenDeveloperSettings = onOpenDeveloperSettings,
-                        onOpenAboutPhoneSettings = onOpenAboutPhoneSettings
-                    )
-                }
-            }
-        } else if (isTabletWidth) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.Top
-            ) {
-                Column(
-                    modifier = Modifier.weight(1.15f),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    OptimizationSummaryCard(
-                        state = state,
-                        strings = strings,
-                        viewModel = viewModel
-                    )
-                }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
+                if (state.bankingApplied) {
                     SafeFinishBankingCard(
                         state = state,
                         strings = strings,
                         onHideAdb = { viewModel.hideAdbForBanking() }
                     )
                 }
+                ConnectionHeroCard(
+                    state = state,
+                    strings = strings,
+                    viewModel = viewModel,
+                    onStartNotificationPairing = onStartNotificationPairing,
+                    onStopNotificationPairing = onStopNotificationPairing,
+                    onOpenDeveloperSettings = onOpenDeveloperSettings,
+                    onOpenAboutPhoneSettings = onOpenAboutPhoneSettings
+                )
             }
         } else {
-            OptimizationSummaryCard(
-                state = state,
-                strings = strings,
-                viewModel = viewModel
-            )
-            SafeFinishBankingCard(
-                state = state,
-                strings = strings,
-                onHideAdb = { viewModel.hideAdbForBanking() }
-            )
+            Column(
+                modifier = contentWidthModifier,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                OptimizationSummaryCard(
+                    state = state,
+                    strings = strings,
+                    viewModel = viewModel
+                )
+                SafeFinishBankingCard(
+                    state = state,
+                    strings = strings,
+                    onHideAdb = { viewModel.hideAdbForBanking() }
+                )
+            }
         }
 
         Spacer(Modifier.height(12.dp))
@@ -162,10 +149,13 @@ fun HomeScreen(
 }
 
 @Composable
-private fun Pre2020SafetyBanner(strings: AppStrings) {
+private fun Pre2020SafetyBanner(
+    strings: AppStrings,
+    modifier: Modifier = Modifier
+) {
     val ext = LocalAppColors.current
     Surface(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .testTag("device_year_status"),
         shape = MaterialTheme.shapes.medium,
@@ -213,10 +203,23 @@ private fun ConnectionHeroCard(
 ) {
     val ext = LocalAppColors.current
     var showManualPair by remember { mutableStateOf(false) }
-    var pairPortInput by remember(state.discoveredPairingPort) {
-        mutableStateOf(state.discoveredPairingPort?.toString().orEmpty())
-    }
+    var pairPortInput by remember { mutableStateOf(state.discoveredPairingPort?.toString().orEmpty()) }
+    var userEditedPort by remember { mutableStateOf(false) }
     var pairCodeInput by remember { mutableStateOf("") }
+
+    // Only auto-fill mDNS discovered port if the user hasn't manually edited the field.
+    LaunchedEffect(state.discoveredPairingPort) {
+        val discovered = state.discoveredPairingPort
+        if (!userEditedPort && pairPortInput.isEmpty() && discovered != null) {
+            pairPortInput = discovered.toString()
+        }
+    }
+
+    val parsedPort = pairPortInput.toIntOrNull()
+    val isPairInputValid = parsedPort != null &&
+        parsedPort in 1..65535 &&
+        pairCodeInput.length == 6 &&
+        pairCodeInput.all { it.isDigit() }
 
     val canMutate = state.device.isYear2020OrNewer
     val devDisabled = !state.adbSetupReadiness.devOptionsEnabled
@@ -243,27 +246,39 @@ private fun ConnectionHeroCard(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
                 )
-                val (badgeBg, badgeFg, dotColor) = when (state.adbConnectionPhase) {
-                    AdbConnectionPhase.PAIRING_REQUIRED,
-                    AdbConnectionPhase.ERROR -> Triple(ext.warningContainer, ext.warningContent, ext.warningContent)
-                    AdbConnectionPhase.DISCOVERING,
-                    AdbConnectionPhase.PAIRING,
-                    AdbConnectionPhase.CONNECTING,
-                    AdbConnectionPhase.VERIFYING -> Triple(
-                        MaterialTheme.colorScheme.primaryContainer,
-                        MaterialTheme.colorScheme.onPrimaryContainer,
-                        ext.accentGreen
+                if (state.isNotificationPairingActive) {
+                    StatusPill(
+                        text = strings.quickPairNotifActiveBadge,
+                        containerColor = ext.successContainer,
+                        contentColor = ext.successContent,
+                        dotColor = ext.successContent,
+                        modifier = Modifier.testTag("notif_pair_active_badge")
                     )
-                    else -> Triple(ext.neutralBadgeBg, ext.neutralBadgeText, ext.neutralBadgeText)
+                } else {
+                    val (badgeBg, badgeFg, dotColor) = when (state.adbConnectionPhase) {
+                        AdbConnectionPhase.PAIRING_REQUIRED,
+                        AdbConnectionPhase.ERROR -> Triple(ext.warningContainer, ext.warningContent, ext.warningContent)
+                        AdbConnectionPhase.DISCOVERING,
+                        AdbConnectionPhase.PAIRING,
+                        AdbConnectionPhase.CONNECTING,
+                        AdbConnectionPhase.VERIFYING -> Triple(
+                            MaterialTheme.colorScheme.primaryContainer,
+                            MaterialTheme.colorScheme.onPrimaryContainer,
+                            ext.accentGreen
+                        )
+                        else -> Triple(ext.neutralBadgeBg, ext.neutralBadgeText, ext.neutralBadgeText)
+                    }
+                    StatusPill(
+                        text = strings.adbPhaseLabel(state.adbConnectionPhase),
+                        containerColor = badgeBg,
+                        contentColor = badgeFg,
+                        dotColor = dotColor
+                    )
                 }
-                StatusPill(
-                    text = strings.adbPhaseLabel(state.adbConnectionPhase),
-                    containerColor = badgeBg,
-                    contentColor = badgeFg,
-                    dotColor = dotColor
-                )
             }
 
             Text(
@@ -271,16 +286,6 @@ private fun ConnectionHeroCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-
-            if (state.isNotificationPairingActive) {
-                StatusPill(
-                    text = strings.quickPairNotifActiveBadge,
-                    containerColor = ext.successContainer,
-                    contentColor = ext.successContent,
-                    dotColor = ext.successContent,
-                    modifier = Modifier.testTag("notif_pair_active_badge")
-                )
-            }
 
             // Primary action: direct reconnect when paired/port known, otherwise 1-tap notification pairing
             val preferDirectConnect = state.hasPairedPreviously || state.discoveredConnectPort != null
@@ -378,7 +383,10 @@ private fun ConnectionHeroCard(
                     ) {
                         OutlinedTextField(
                             value = pairPortInput,
-                            onValueChange = { raw -> pairPortInput = raw.filter { it.isDigit() }.take(5) },
+                            onValueChange = { raw ->
+                                userEditedPort = true
+                                pairPortInput = raw.filter { it.isDigit() }.take(5)
+                            },
                             enabled = canMutate && !state.isBusy,
                             label = { Text(strings.labelPairPort) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -402,7 +410,7 @@ private fun ConnectionHeroCard(
                         )
                     }
                     Button(
-                        enabled = canMutate && !state.isBusy,
+                        enabled = canMutate && !state.isBusy && isPairInputValid,
                         onClick = { viewModel.pairWirelessAdb(pairPortInput, pairCodeInput) },
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(
@@ -431,26 +439,27 @@ private fun OptimizationSummaryCard(
     val ext = LocalAppColors.current
     val isVi = strings.language == AppLanguage.VI
     var showAuditDetails by remember { mutableStateOf(false) }
+    var showAppliedAuditItems by remember { mutableStateOf(false) }
 
     val audit = state.auditReport
     val selectedRecs = state.effectiveSelectedRecommendations
     val pendingPresetCount = state.pendingCountForPreset(state.selectedPreset, state.includeArtInOneTap)
     val effectivePending = if (audit != null) selectedRecs.size else pendingPresetCount
-    val canApply = state.device.isYear2020OrNewer && state.isAdbConnected && !state.isBusy && effectivePending > 0
+    val canApply = state.device.isYear2020OrNewer && !state.isBusy && effectivePending > 0
 
     GroupedSurface(modifier = Modifier.testTag("optimize_summary_card")) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 MinimalScoreRing(
                     percent = state.appliedPercent,
-                    size = 66.dp,
+                    size = 64.dp,
                     badgeTag = "optimize_percent_badge"
                 )
                 Column(
@@ -472,80 +481,72 @@ private fun OptimizationSummaryCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (state.device.isYear2020OrNewer) {
-                        StatusPill(
-                            text = "${state.device.model.ifBlank { state.device.manufacturer }} • ${strings.labelYearPassed}",
-                            containerColor = ext.neutralBadgeBg,
-                            contentColor = ext.neutralBadgeText,
-                            modifier = Modifier
-                                .padding(top = 2.dp)
-                                .testTag("device_year_status")
-                        )
-                    }
                 }
-                if (state.isAdbConnected) {
+                // Minimum 48x48dp touch target wrapping crisp 36dp visual button.
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable(
+                            enabled = !state.isBusy,
+                            role = Role.Button,
+                            onClick = { viewModel.refreshDeviceStatus() }
+                        )
+                        .testTag("btn_refresh_status")
+                ) {
                     Surface(
-                        onClick = { viewModel.refreshDeviceStatus() },
-                        enabled = !state.isBusy,
                         shape = CircleShape,
                         color = ext.neutralBadgeBg,
-                        modifier = Modifier
-                            .size(34.dp)
-                            .testTag("btn_refresh_status")
+                        modifier = Modifier.size(36.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxSize(),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = AppIcons.RefreshIcon,
                                 contentDescription = strings.btnRefreshStatus,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(17.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
                 }
             }
 
-            if (state.isAdbConnected) {
-                val diag = state.diagnostics
-                FlowRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("diagnostics_chips_row"),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (diag?.batteryLevel != null) {
-                        StatusPill(
-                            text = strings.healthBatteryLabel(diag.batteryLevel, diag.batteryTempC),
-                            containerColor = ext.neutralBadgeBg,
-                            contentColor = ext.neutralBadgeText
-                        )
-                    }
-                    if (diag?.freeStorageGb != null) {
-                        StatusPill(
-                            text = strings.healthStorageLabel(diag.freeStorageGb),
-                            containerColor = ext.neutralBadgeBg,
-                            contentColor = ext.neutralBadgeText
-                        )
-                    }
-                    if (diag?.freeRamMb != null) {
-                        StatusPill(
-                            text = strings.healthRamLabel(diag.freeRamMb),
-                            containerColor = ext.neutralBadgeBg,
-                            contentColor = ext.neutralBadgeText
-                        )
-                    }
-                    if (diag == null) {
-                        StatusPill(
-                            text = strings.adbReadySummary(state.installedPackages.size),
-                            containerColor = ext.neutralBadgeBg,
-                            contentColor = ext.neutralBadgeText
-                        )
-                    }
+            val diag = state.diagnostics
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("diagnostics_chips_row"),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (diag?.batteryLevel != null) {
+                    StatusPill(
+                        text = strings.healthBatteryLabel(diag.batteryLevel, diag.batteryTempC),
+                        containerColor = ext.neutralBadgeBg,
+                        contentColor = ext.neutralBadgeText
+                    )
+                }
+                if (diag?.freeStorageGb != null) {
+                    StatusPill(
+                        text = strings.healthStorageLabel(diag.freeStorageGb),
+                        containerColor = ext.neutralBadgeBg,
+                        contentColor = ext.neutralBadgeText
+                    )
+                }
+                if (diag?.freeRamMb != null) {
+                    StatusPill(
+                        text = strings.healthRamLabel(diag.freeRamMb),
+                        containerColor = ext.neutralBadgeBg,
+                        contentColor = ext.neutralBadgeText
+                    )
+                }
+                if (diag == null) {
+                    StatusPill(
+                        text = strings.adbReadySummary(state.installedPackages.size),
+                        containerColor = ext.neutralBadgeBg,
+                        contentColor = ext.neutralBadgeText
+                    )
                 }
             }
 
@@ -573,19 +574,30 @@ private fun OptimizationSummaryCard(
             )
 
             if (audit != null) {
-                val pendingCount = audit.pendingRecommendations.size
-                val junkPending = audit.recommendations.count { !it.isApplied && it.bucket == AuditBucket.JUNK_AND_BACKGROUND }
-                val perfPending = audit.recommendations.count { !it.isApplied && it.bucket == AuditBucket.PERFORMANCE_AND_BATTERY }
-                val notifPending = audit.recommendations.count { !it.isApplied && it.bucket == AuditBucket.NOTIFICATIONS_AND_LOCALE }
+                val pendingItems = audit.recommendations.filter { !it.isApplied }
+                val appliedItems = audit.recommendations.filter { it.isApplied }
+                val pendingCount = pendingItems.size
+                val junkPending = pendingItems.count { it.bucket == AuditBucket.JUNK_AND_BACKGROUND }
+                val perfPending = pendingItems.count { it.bucket == AuditBucket.PERFORMANCE_AND_BATTERY }
+                val notifPending = pendingItems.count { it.bucket == AuditBucket.NOTIFICATIONS_AND_LOCALE }
 
-                GroupedSurface {
+                // Flat divider-separated accordion (no redundant card-inside-card border).
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    HorizontalDivider(color = ext.sectionDivider)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { showAuditDetails = !showAuditDetails }
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .clickable(role = Role.Button) { showAuditDetails = !showAuditDetails }
+                            .semantics {
+                                stateDescription = if (showAuditDetails) {
+                                    if (isVi) "Đang mở rộng" else "Expanded"
+                                } else {
+                                    if (isVi) "Đang thu gọn" else "Collapsed"
+                                }
+                            }
+                            .padding(vertical = 10.dp)
                             .testTag("btn_toggle_home_audit"),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(
@@ -608,19 +620,21 @@ private fun OptimizationSummaryCard(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Text(
-                            text = if (showAuditDetails) "▲" else "▼",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        ChevronIcon(
+                            expanded = showAuditDetails,
+                            contentDescription = if (showAuditDetails) {
+                                if (isVi) "Thu gọn danh sách đề xuất" else "Collapse recommendations"
+                            } else {
+                                if (isVi) "Mở rộng danh sách đề xuất" else "Expand recommendations"
+                            }
                         )
                     }
 
                     AnimatedVisibility(visible = showAuditDetails) {
                         Column(modifier = Modifier.fillMaxWidth()) {
-                            HorizontalDivider(color = ext.sectionDivider)
                             if (junkPending > 0 || perfPending > 0 || notifPending > 0) {
                                 FlowRow(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    modifier = Modifier.padding(bottom = 8.dp),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
@@ -647,36 +661,34 @@ private fun OptimizationSummaryCard(
                                     }
                                 }
                             }
-                            audit.recommendations.forEach { rec ->
+
+                            pendingItems.forEach { rec ->
                                 val isSelected = state.isRecommendationSelected(rec)
                                 HorizontalDivider(color = ext.sectionDivider)
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .then(
-                                            if (!rec.isApplied) {
-                                                Modifier.clickable { viewModel.toggleRecommendationSelection(rec) }
-                                            } else Modifier
+                                        .toggleable(
+                                            value = isSelected,
+                                            enabled = !state.isBusy,
+                                            role = Role.Checkbox,
+                                            onValueChange = { viewModel.toggleRecommendationSelection(rec) }
                                         )
-                                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                                        .padding(vertical = 8.dp)
                                         .testTag("audit_item_${rec.id}"),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Checkbox(
                                         checked = isSelected,
-                                        enabled = !rec.isApplied && !state.isBusy,
-                                        onCheckedChange = { viewModel.toggleRecommendationSelection(rec) }
+                                        enabled = !state.isBusy,
+                                        onCheckedChange = null
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = if (isVi) rec.titleVi else rec.titleEn,
                                             style = MaterialTheme.typography.bodyMedium,
-                                            color = if (rec.isApplied) {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurface
-                                            },
+                                            color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -690,42 +702,108 @@ private fun OptimizationSummaryCard(
                                     }
                                 }
                             }
-                            HorizontalDivider(color = ext.sectionDivider)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = strings.includeArtToggleLabel,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
+
+                            if (appliedItems.isNotEmpty()) {
+                                HorizontalDivider(color = ext.sectionDivider)
+                                Row(
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .padding(end = 8.dp)
-                                )
-                                MinimalToggleSwitch(
-                                    checked = state.includeArtInOneTap,
-                                    enabled = !state.isBusy,
-                                    onCheckedChange = { viewModel.toggleIncludeArtInOneTap() },
-                                    modifier = Modifier.testTag("toggle_include_art")
-                                )
+                                        .fillMaxWidth()
+                                        .clickable(role = Role.Button) { showAppliedAuditItems = !showAppliedAuditItems }
+                                        .padding(vertical = 8.dp)
+                                        .testTag("btn_toggle_audit_done"),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (isVi) {
+                                            "Đã xong (${appliedItems.size})"
+                                        } else {
+                                            "Done (${appliedItems.size})"
+                                        },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = ext.successContent,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    ChevronIcon(
+                                        expanded = showAppliedAuditItems,
+                                        size = 16.dp,
+                                        tint = ext.successContent,
+                                        contentDescription = if (showAppliedAuditItems) {
+                                            if (isVi) "Ẩn mục đã xong" else "Hide completed items"
+                                        } else {
+                                            if (isVi) "Hiện mục đã xong" else "Show completed items"
+                                        }
+                                    )
+                                }
+
+                                AnimatedVisibility(visible = showAppliedAuditItems) {
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        appliedItems.forEach { rec ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 6.dp)
+                                                    .testTag("audit_item_${rec.id}"),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = AppIcons.CheckCircle,
+                                                    contentDescription = null,
+                                                    tint = ext.successContent,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = if (isVi) rec.titleVi else rec.titleEn,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
+                    HorizontalDivider(color = ext.sectionDivider)
                 }
-            } else if (!state.isAdbConnected) {
+            }
+
+            // Surfaced directly above CTA so users immediately see why the Apply count changes.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .toggleable(
+                        value = state.includeArtInOneTap,
+                        enabled = !state.isBusy,
+                        role = Role.Switch,
+                        onValueChange = { viewModel.toggleIncludeArtInOneTap() }
+                    )
+                    .padding(vertical = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
-                    text = strings.optimizeNeedAdbHint,
+                    text = strings.includeArtToggleLabel,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 10.dp)
+                )
+                MinimalToggleSwitch(
+                    checked = state.includeArtInOneTap,
+                    enabled = !state.isBusy,
+                    onCheckedChange = null,
+                    modifier = Modifier.testTag("toggle_include_art")
                 )
             }
 
             val applyLabel = when {
-                !state.isAdbConnected -> strings.btnApplyAllOneTap
                 effectivePending == 0 -> strings.btnApplyAllDone
                 else -> strings.btnApplySelectedAudit(effectivePending)
             }

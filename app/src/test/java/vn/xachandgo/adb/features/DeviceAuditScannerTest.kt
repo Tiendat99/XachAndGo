@@ -87,5 +87,92 @@ class DeviceAuditScannerTest {
         // Universal bloat and battery hog detected
         assertEquals(1, report.safeJunkCount)
         assertEquals(1, report.batteryHogCount)
+        // CAPTIVE_PORTAL_OFF is surfaced in Smart Audit (opt-in) instead of silently dropped
+        val captiveRec = report.recommendations.firstOrNull { it.featureId == FeatureId.CAPTIVE_PORTAL_OFF }
+        assertTrue(captiveRec != null && !captiveRec.defaultSelected)
+        // EN descriptions match VI parity for 5m Doze and free GB
+        val trimRec = report.recommendations.firstOrNull { it.isTrimCache }
+        assertTrue(trimRec != null && trimRec.impactEn.contains("32.5 GB"))
+    }
+
+    @Test
+    fun `recommendedSmoothHz returns null when supported list is empty`() {
+        val unknownCaps = DeviceCapabilities(supportedRefreshRatesHz = emptyList())
+        assertNull(unknownCaps.recommendedSmoothHz())
+    }
+
+    @Test
+    fun `parseSupportedRefreshRates supports 75 100 165Hz and ignores noisy log numbers`() {
+        val dumpsys = """
+            Log line dropped fps 120 frames during animation
+            otherMetric=144
+            DisplayMode{id=1, fps=75.0}
+            DisplayMode{id=2, refreshRate: 100.0}
+            DisplayMode{id=3, vsyncRate=165.0}
+            DisplayMode{id=4, renderFrameRate=120.0}
+        """.trimIndent()
+        assertEquals(listOf(75, 100, 120, 165), DeviceAuditScanner.parseSupportedRefreshRates(dumpsys))
+    }
+
+    @Test
+    fun `scorePercent is 100 when empty and notifications omitted when targets empty`() {
+        val report = DeviceAuditScanner.buildReport(
+            device = TestFixtures.device(manufacturer = "Google", brand = "google", romRegion = RomRegion.GLOBAL, sdkInt = 29),
+            driver = null,
+            preset = OptimizationPreset.RECOMMENDED,
+            capabilities = DeviceCapabilities(supportedRefreshRatesHz = emptyList(), supportsWindowBlurs = false, supportsRamExpand = false),
+            installedPackages = emptySet(),
+            thirdPartyPackages = emptySet(),
+            disabledPackages = emptySet(),
+            frozenPackages = emptySet(),
+            restrictedPackages = emptySet(),
+            uninstalledUser0Packages = emptySet(),
+            prioritizedPackages = emptySet(),
+            notificationTargets = emptyList(),
+            unrestrictedHogPackages = emptySet(),
+            featureStatuses = mapOf(
+                FeatureId.NOTIFICATIONS to FeatureStatus(ApplyPhase.NOT_APPLIED),
+                FeatureId.PRIVATE_DNS to FeatureStatus(ApplyPhase.APPLIED),
+                FeatureId.ANIMATION_SCALE to FeatureStatus(ApplyPhase.APPLIED),
+                FeatureId.TRIM_CACHES to FeatureStatus(ApplyPhase.APPLIED)
+            ),
+            tweakStatuses = emptyMap()
+        )
+        assertFalse(report.recommendations.any { it.featureId == FeatureId.NOTIFICATIONS })
+        assertEquals(100, report.scorePercent)
+
+        val emptyScoreReport = report.copy(
+            recommendations = emptyList()
+        )
+        assertEquals(100, emptyScoreReport.scorePercent)
+
+        val heuristicReport = report.copy(
+            detectedJunk = listOf(
+                vn.xachandgo.adb.core.DetectedJunkApp(
+                    pkg = "com.ads.tracker",
+                    label = "Ad Tracker",
+                    category = vn.xachandgo.adb.core.JunkCategory.HEURISTIC_AD_TELEMETRY,
+                    reasonVi = "Theo dõi",
+                    reasonEn = "Telemetry",
+                    recommendedAction = vn.xachandgo.adb.core.JunkRecommendedAction.FREEZE_SAFE
+                )
+            ),
+            recommendations = listOf(
+                AuditRecommendation(
+                    id = "feat_trim_caches",
+                    bucket = AuditBucket.JUNK_AND_BACKGROUND,
+                    titleVi = "Dọn cache",
+                    titleEn = "Trim cache",
+                    impactVi = "",
+                    impactEn = "",
+                    isApplied = false,
+                    defaultSelected = false,
+                    isTrimCache = true
+                )
+            )
+        )
+        assertTrue(heuristicReport.summaryLine(vn.xachandgo.adb.ui.AppLanguage.EN).contains("1 suspect apps"))
+        assertTrue(heuristicReport.summaryLine(vn.xachandgo.adb.ui.AppLanguage.EN).contains("cache trim pending"))
+        assertTrue(heuristicReport.summaryLine(vn.xachandgo.adb.ui.AppLanguage.VI).contains("1 app nghi vấn rác"))
     }
 }

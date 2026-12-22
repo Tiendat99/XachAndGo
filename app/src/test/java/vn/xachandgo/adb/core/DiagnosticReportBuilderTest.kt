@@ -90,4 +90,52 @@ class DiagnosticReportBuilderTest {
         assertTrue(file!!.exists())
         assertTrue(file.readText().contains("Diagnostic Report"))
     }
+
+    @Test
+    fun `sanitizeText redacts spaced codes, adb pair, local IPs, mDNS serials, respects word boundaries, and sanitizes title`() {
+        val raw = buildString {
+            append("code 123456 | code: 123 456 | passcode=654-321 | pin 998877 | ")
+            append("adb pair 192.168.1.42:37123 456789 | ")
+            append("connect 10.0.0.5:5555 or 127.0.0.1:5037 | ")
+            append("mdns adb-R5CW12345AB-xyz._adb-tls-connect._tcp | ")
+            append("barcode 123456")
+        }
+        val clean = DiagnosticReportBuilder.sanitizeText(raw)
+
+        assertTrue("Expected 'code ***' in: $clean", clean.contains("code ***"))
+        assertTrue("Expected 'code: ***' in: $clean", clean.contains("code: ***"))
+        assertTrue("Expected 'passcode=***' in: $clean", clean.contains("passcode=***"))
+        assertTrue("Expected 'pin ***' in: $clean", clean.contains("pin ***"))
+        assertFalse(clean.contains("456789"))
+        assertFalse(clean.contains("192.168.1.42"))
+        assertFalse(clean.contains("10.0.0.5"))
+        assertFalse(clean.contains("127.0.0.1"))
+        assertFalse(clean.contains("R5CW12345AB"))
+        assertTrue("Expected word-boundary to leave 'barcode 123456' untouched: $clean", clean.contains("barcode 123456"))
+
+        val stateWithSecretTitle = MainUiState(
+            device = TestFixtures.device(),
+            activeError = AppErrorInfo(
+                title = "Fail PAIR:37123:654321 at 192.168.1.9:40001",
+                message = "mDNS adb-SERIAL99-abc._adb-tls-pairing._tcp",
+                source = "WirelessADB"
+            )
+        )
+        val report = DiagnosticReportBuilder.buildFullReport(stateWithSecretTitle)
+        assertFalse(report.contains("654321"))
+        assertFalse(report.contains("192.168.1.9"))
+        assertFalse(report.contains("SERIAL99"))
+
+        val encodedUrl = DiagnosticReportBuilder.buildGitHubIssueUrl(
+            state = stateWithSecretTitle.copy(
+                logEntries = (1..250).map { i ->
+                    LogEntry("09:00:00", LogSeverity.ERROR, "Lỗi tiếng Việt dài dòng số $i với 192.168.1.9:5555 và code 123456")
+                }
+            ),
+            userNote = "Không ghép nối được với 192.168.1.9:37123"
+        )
+        assertTrue("Expected GitHub URL <= 7500 chars, got ${encodedUrl.length}", encodedUrl.length <= 7500)
+        assertFalse(encodedUrl.contains("654321"))
+        assertFalse(encodedUrl.contains("192.168.1.9"))
+    }
 }

@@ -9,6 +9,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -175,5 +176,40 @@ class DeviceInspectorTest {
                 if (it == "msc.config.country") "CN" else ""
             }
         )
+    }
+
+    @Test
+    fun `detectRegion and firstApiLevel fallback behave consistently under Turkish locale and invalid API level`() {
+        val prevLocale = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale("tr", "TR"))
+            assertEquals(
+                RomRegion.CN,
+                DeviceInspector.detectRegion("XIAOMI", "REDMI") {
+                    if (it == "ro.miui.region") "cn" else ""
+                }
+            )
+            assertEquals(
+                RomRegion.CARRIER,
+                DeviceInspector.detectRegion("SAMSUNG", "samsung") {
+                    if (it == "ro.csc.sales_code") "vzw" else ""
+                }
+            )
+        } finally {
+            Locale.setDefault(prevLocale)
+        }
+
+        val zeroApi = DeviceInspector.inspectFromProps(
+            manufacturer = "Google",
+            brand = "google",
+            model = "Pixel 9",
+            sdkInt = 35,
+            isTablet = false,
+            hasGms = true,
+            isGmsSystemApp = true,
+            propReader = { if (it == "ro.product.first_api_level") "0" else "" }
+        )
+        assertEquals(35, zeroApi.firstApiLevel)
+        assertTrue(zeroApi.isYear2020OrNewer)
     }
 }

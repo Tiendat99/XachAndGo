@@ -1,5 +1,6 @@
 package vn.xachandgo.adb.adb
 
+import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -18,6 +19,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
 import vn.xachandgo.adb.MainActivity
 import vn.xachandgo.adb.R
@@ -66,17 +68,19 @@ class WirelessPairingNotificationService : Service() {
             }
             ACTION_REPLY_PAIRING -> {
                 ensureNotificationChannel()
+                if (!startForegroundCompat(buildNotification())) {
+                    return START_NOT_STICKY
+                }
                 WirelessPairingBridge.setNotificationRunning(true)
                 if (discoveryObserverJob == null) {
                     startMdnsObservation()
                 }
-                startForegroundCompat(buildNotification())
                 val replyText = RemoteInput.getResultsFromIntent(intent)
                     ?.getCharSequence(KEY_PAIRING_REPLY)
                     ?.toString()
                     .orEmpty()
                 handleReplySubmission(replyText)
-                return START_STICKY
+                return START_NOT_STICKY
             }
             else -> {
                 ensureNotificationChannel()
@@ -84,17 +88,19 @@ class WirelessPairingNotificationService : Service() {
                 isBusy = false
                 isError = false
                 isConnected = adbManager.isSessionConnected
+                if (!startForegroundCompat(buildNotification())) {
+                    return START_NOT_STICKY
+                }
                 WirelessPairingBridge.setNotificationRunning(true)
-                startForegroundCompat(buildNotification())
                 startMdnsObservation()
-                return START_STICKY
+                return START_NOT_STICKY
             }
         }
     }
 
     override fun onDestroy() {
         discoveryObserverJob?.cancel()
-        runCatching { adbManager.discoveryGateway.stopDiscovery() }
+        runCatching { adbManager.discoveryGateway.release(DISCOVERY_OWNER) }
         WirelessPairingBridge.setNotificationRunning(false)
         serviceScope.cancel()
         super.onDestroy()
@@ -102,22 +108,25 @@ class WirelessPairingNotificationService : Service() {
 
     private fun startMdnsObservation() {
         val discovery = adbManager.discoveryGateway
-        discovery.startDiscovery(includePairing = true, includeConnect = true)
+        discovery.acquire(DISCOVERY_OWNER, includePairing = true, includeConnect = true)
         discoveryObserverJob?.cancel()
         discoveryObserverJob = serviceScope.launch {
-            discovery.state.collectLatest { st ->
-                latestPairingEndpoint = st.pairingEndpoint
-                latestConnectEndpoint = st.connectEndpoint
-                WirelessPairingBridge.updateDiscoveredEndpoints(
-                    pairingPort = st.pairingEndpoint?.port,
-                    connectPort = st.connectEndpoint?.port
-                )
-                updateNotification()
-            }
+            discovery.state
+                .distinctUntilChangedBy { it.pairingEndpoint to it.connectEndpoint }
+                .collectLatest { st ->
+                    latestPairingEndpoint = st.pairingEndpoint
+                    latestConnectEndpoint = st.connectEndpoint
+                    WirelessPairingBridge.updateDiscoveredEndpoints(
+                        pairingPort = st.pairingEndpoint?.port,
+                        connectPort = st.connectEndpoint?.port
+                    )
+                    updateNotification()
+                }
         }
     }
 
     private fun handleReplySubmission(replyText: String) {
+        if (isBusy) return
         isBusy = true
         isError = false
         statusOverride = if (currentLanguage == AppLanguage.VI) {
@@ -141,32 +150,60 @@ class WirelessPairingNotificationService : Service() {
             isError = !ok
             statusOverride = bridgeState.statusMessage.takeIf { it.isNotBlank() }
             updateNotification()
+            if (ok) {
+                discoveryObserverJob?.cancel()
+                runCatching { adbManager.discoveryGateway.release(DISCOVERY_OWNER) }
+                WirelessPairingBridge.setNotificationRunning(false)
+                stopForeground(STOP_FOREGROUND_DETACH)
+                stopSelf()
+            }
         }
     }
 
     private fun stopSelfCleanly() {
         discoveryObserverJob?.cancel()
-        runCatching { adbManager.discoveryGateway.stopDiscovery() }
+        runCatching { adbManager.discoveryGateway.release(DISCOVERY_OWNER) }
         WirelessPairingBridge.setNotificationRunning(false)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-        } else {
-            @Suppress("DEPRECATION")
-            stopForeground(true)
-        }
+        stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
-    private fun startForegroundCompat(notification: Notification) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+    private fun startForegroundCompat(notification: Notification): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            true
+        } catch (e: SecurityException) {
+            handleForegroundStartFailure(e)
+            false
+        } catch (e: RuntimeException) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                e is ForegroundServiceStartNotAllowedException
+            ) {
+                handleForegroundStartFailure(e)
+                false
+            } else {
+                throw e
+            }
         }
+    }
+
+    private fun handleForegroundStartFailure(e: Throwable) {
+        val msg = if (currentLanguage == AppLanguage.VI) {
+            "Không thể khởi chạy thông báo ghép đôi nền: ${e.message ?: "thiếu quyền"}"
+        } else {
+            "Unable to start pairing notification service: ${e.message ?: "permission denied"}"
+        }
+        WirelessPairingBridge.setNotificationRunning(false)
+        WirelessPairingBridge.emitResult(connected = false, isError = true, message = msg)
+        stopSelf()
     }
 
     private fun updateNotification() {
@@ -270,7 +307,7 @@ class WirelessPairingNotificationService : Service() {
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setContentIntent(openAppPending)
 
-        if (!isConnected) {
+        if (!isConnected && !isBusy) {
             val replyHint = when {
                 pairingPort != null && currentLanguage == AppLanguage.VI ->
                     "Nhập mã 6 số (cổng $pairingPort)"
@@ -312,7 +349,7 @@ class WirelessPairingNotificationService : Service() {
                 .build()
 
             builder.addAction(replyAction)
-        } else {
+        } else if (isConnected) {
             val openLabel = if (currentLanguage == AppLanguage.VI) "Mở Xach & Go" else "Open Xach & Go"
             builder.addAction(0, openLabel, openAppPending)
         }
@@ -340,6 +377,7 @@ class WirelessPairingNotificationService : Service() {
 
         private const val CHANNEL_ID = "xach_go_notif_pairing"
         private const val NOTIFICATION_ID = 4402
+        private const val DISCOVERY_OWNER = "notif_pairing"
 
         fun startIntent(context: Context, language: AppLanguage): Intent =
             Intent(context, WirelessPairingNotificationService::class.java).apply {

@@ -336,4 +336,81 @@ class SafetyGateTest {
         assertTrue(SafetyGate.evaluate(SafeActionType.APPLY_DRIVER_TWEAK, sdk34, drv, true, tweak = emptyTweak) is SafetyDecision.Blocked)
         assertTrue(SafetyGate.evaluate(SafeActionType.SYSTEM_SETTING_TWEAK, sdk34, drv, true, tweak = emptyTweak) is SafetyDecision.Blocked)
     }
+
+    @Test
+    fun `blocks Vietnamese banking apps and critical system packages across destructive actions`() {
+        val device = TestFixtures.device(sdkInt = 34)
+        val driver = TestFixtures.xiaomiCnDriver()
+        val mustProtect = listOf(
+            // VN banking & wallets
+            "com.VCB",
+            "vn.com.techcombank.bb.app",
+            "com.mbmobile",
+            "com.vnpay.bidv",
+            "mobile.acb.com.vn",
+            "com.tpb.mb.gprsandroid",
+            "com.vnpay.vpbankonline",
+            "xyz.be.cake",
+            "com.mservice.momotransfer",
+            "vn.com.vng.zalopay",
+            // Critical system services
+            "com.android.permissioncontroller",
+            "com.google.android.permissioncontroller",
+            "com.android.telecom",
+            "com.android.server.telecom",
+            "com.android.incallui",
+            "com.android.documentsui",
+            "com.google.android.documentsui",
+            "com.android.externalstorage",
+            "com.android.providers.downloads",
+            "com.android.providers.media",
+            "com.google.android.providers.media.module",
+            "com.android.bluetooth",
+            "com.android.nfc",
+            "com.android.keychain",
+            "com.android.certinstaller",
+            "com.android.inputmethod.latin",
+            "com.android.captiveportallogin",
+            "com.google.android.captiveportallogin",
+            "com.android.networkstack",
+            "com.google.android.networkstack"
+        )
+        mustProtect.forEach { pkg ->
+            assertTrue("Missing $pkg in ESSENTIAL_PROTECTED", pkg in ProtectedPackages.ESSENTIAL_PROTECTED)
+            assertTrue(
+                "Expected $pkg blocked for debloat",
+                SafetyGate.evaluate(SafeActionType.DEBLOAT_PACKAGE, device, driver, true, targetPackage = pkg) is SafetyDecision.Blocked
+            )
+            assertTrue(
+                "Expected $pkg blocked for freeze",
+                SafetyGate.evaluate(SafeActionType.FREEZE_SUSPEND, device, driver, true, targetPackage = pkg) is SafetyDecision.Blocked
+            )
+            assertTrue(
+                "Expected $pkg blocked for standby restricted",
+                SafetyGate.evaluate(SafeActionType.APP_STANDBY_BUCKET, device, driver, true, targetPackage = pkg, targetValue = "restricted") is SafetyDecision.Blocked
+            )
+            assertTrue(
+                "Expected $pkg blocked for grant restricted settings",
+                SafetyGate.evaluate(SafeActionType.GRANT_RESTRICTED_SETTINGS, device, driver, true, targetPackage = pkg) is SafetyDecision.Blocked
+            )
+        }
+    }
+
+    @Test
+    fun `blocks null PRIVATE_DNS and ANIMATION_SCALE and empty or pipe REFRESH_RATE fail-closed`() {
+        val device = TestFixtures.device(sdkInt = 34)
+        val driver = TestFixtures.xiaomiCnDriver()
+
+        assertTrue(SafetyGate.evaluate(SafeActionType.PRIVATE_DNS, device, driver, true, targetValue = null) is SafetyDecision.Blocked)
+        assertTrue(SafetyGate.evaluate(SafeActionType.PRIVATE_DNS, device, driver, true, targetValue = "") is SafetyDecision.Allowed)
+        assertTrue(SafetyGate.evaluate(SafeActionType.ANIMATION_SCALE, device, driver, true, targetValue = null) is SafetyDecision.Blocked)
+        assertTrue(SafetyGate.evaluate(SafeActionType.ANIMATION_SCALE, device, driver, true, targetValue = "0.5") is SafetyDecision.Allowed)
+
+        listOf(null, "", "|", "120|", "|120").forEach { badRate ->
+            assertTrue(
+                "Expected refresh rate '$badRate' to be blocked",
+                SafetyGate.evaluate(SafeActionType.REFRESH_RATE, device, driver, true, targetValue = badRate) is SafetyDecision.Blocked
+            )
+        }
+    }
 }
