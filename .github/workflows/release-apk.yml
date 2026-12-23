@@ -36,10 +36,10 @@ jobs:
 
       - name: Decode release keystore (required for tag releases)
         env:
-          KEYSTORE_B64: ${{ secrets.XACHANDGO_KEYSTORE_BASE64 }}
-          KEYSTORE_PASS: ${{ secrets.XACHANDGO_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.XACHANDGO_KEY_ALIAS }}
-          KEY_PASS: ${{ secrets.XACHANDGO_KEY_PASSWORD }}
+          KEYSTORE_B64: ${{ secrets.XACHANDGO_KEYSTORE_BASE64 || secrets.DROIDTUNE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.XACHANDGO_KEYSTORE_PASSWORD || secrets.DROIDTUNE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.XACHANDGO_KEY_ALIAS || secrets.DROIDTUNE_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.XACHANDGO_KEY_PASSWORD || secrets.DROIDTUNE_KEY_PASSWORD }}
         run: |
           if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
             printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > release-keystore.jks
@@ -54,9 +54,9 @@ jobs:
 
       - name: Test & Build Release APK
         env:
-          XACHANDGO_KEYSTORE_PASSWORD: ${{ secrets.XACHANDGO_KEYSTORE_PASSWORD }}
-          XACHANDGO_KEY_ALIAS: ${{ secrets.XACHANDGO_KEY_ALIAS }}
-          XACHANDGO_KEY_PASSWORD: ${{ secrets.XACHANDGO_KEY_PASSWORD }}
+          XACHANDGO_KEYSTORE_PASSWORD: ${{ secrets.XACHANDGO_KEYSTORE_PASSWORD || secrets.DROIDTUNE_KEYSTORE_PASSWORD }}
+          XACHANDGO_KEY_ALIAS: ${{ secrets.XACHANDGO_KEY_ALIAS || secrets.DROIDTUNE_KEY_ALIAS }}
+          XACHANDGO_KEY_PASSWORD: ${{ secrets.XACHANDGO_KEY_PASSWORD || secrets.DROIDTUNE_KEY_PASSWORD }}
           XACHANDGO_DRIVER_BASE_URL: ${{ vars.DRIVER_BASE_URL || format('https://raw.githubusercontent.com/{0}/main/drivers/', github.repository) }}
         run: |
           chmod +x gradlew
