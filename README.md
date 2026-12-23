@@ -114,11 +114,12 @@ All 15 OEM driver profiles live in [`drivers/manifest.json`](drivers/manifest.js
 ## 5. Quick Start (Users)
 
 1. Download the APK from **[Download Latest APK](https://github.com/Tiendat99/XachAndGo/releases/latest/download/XachAndGo.apk)** or [GitHub Releases](https://github.com/Tiendat99/XachAndGo/releases/latest) and install on Android 10+ (`first_api_level >= 29`).
-   > [!NOTE]
-   > **Upgrading from v1.x (`vn.droidtune.adb`):** Starting with **v2.0.0**, Xach & Go uses the dedicated package ID `vn.xachandgo.adb`. Restore any tweaks you want to revert on `v1.x`, install `v2.0.0`, and uninstall the legacy `vn.droidtune.adb` build once. All `v2.0.0+` releases share both `vn.xachandgo.adb` and the permanent signing certificate for seamless in-app updates.
 2. Open **Home** -> tap **Open Developer Options** -> enable **Wireless Debugging**.
 3. Tap **Pair via Notification** (or enter Port + 6-digit code manually) -> **Pair & Connect**. Next time, simply tap **Connect ADB Now**.
 4. Pick a preset (**Balanced**, **Max Battery**, or **Smooth & Gaming**) -> tap **Optimize**, then tap **Close ADB & Finish** before opening Banking / VNeID apps.
+
+> [!NOTE]
+> **Upgrading from v1.x (`vn.droidtune.adb`):** Starting with **v2.0.0**, Xach & Go uses the dedicated package ID `vn.xachandgo.adb`. Restore any tweaks you want to revert on `v1.x`, install the latest release, and uninstall the legacy `vn.droidtune.adb` build once. All `v2.0.0+` releases share both `vn.xachandgo.adb` and the permanent signing certificate for seamless in-app updates.
 
 ---
 

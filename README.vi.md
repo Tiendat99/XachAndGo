@@ -114,11 +114,12 @@ Toàn bộ 15 hồ sơ OEM nằm trong [`drivers/manifest.json`](drivers/manifes
 ## 5. Hướng dẫn sử dụng nhanh
 
 1. Tải APK tại **[Tải APK mới nhất](https://github.com/Tiendat99/XachAndGo/releases/latest/download/XachAndGo.apk)** hoặc [GitHub Releases](https://github.com/Tiendat99/XachAndGo/releases/latest), cài trên Android 10+ (`first_api_level >= 29`).
-   > [!NOTE]
-   > **Khi nâng cấp từ v1.x (`vn.droidtune.adb`):** Từ bản **v2.0.0**, ứng dụng chuyển sang mã gói riêng `vn.xachandgo.adb`. Nếu máy đang cài `v1.x`, hãy hoàn tác các thay đổi nếu cần, cài `v2.0.0` rồi gỡ bản cũ `vn.droidtune.adb` một lần. Từ `v2.0.0` trở đi mọi bản phát hành đều dùng chung `vn.xachandgo.adb` và khóa ký cố định để cập nhật trực tiếp trong app.
 2. Ở tab **Tổng quan** -> bấm **Mở Tùy chọn nhà phát triển** -> bật **Gỡ lỗi không dây**.
 3. Dùng **Ghép đôi qua thông báo** (hoặc nhập Cổng + Mã 6 số thủ công) -> **Ghép đôi & Kết nối**. Những lần sau chỉ cần bấm **Kết nối ADB ngay**.
 4. Chọn chế độ 1 chạm (**Khuyên dùng**, **Tiết kiệm pin**, **Mượt & Game**) -> bấm **Tối ưu**, sau đó bấm **Tự đóng ADB & Kết thúc** trước khi mở app Ngân hàng / VNeID.
+
+> [!NOTE]
+> **Khi nâng cấp từ v1.x (`vn.droidtune.adb`):** Từ bản **v2.0.0**, ứng dụng chuyển sang mã gói riêng `vn.xachandgo.adb`. Nếu máy đang cài `v1.x`, hãy hoàn tác các thay đổi nếu cần, cài bản mới nhất rồi gỡ bản cũ `vn.droidtune.adb` một lần. Từ `v2.0.0` trở đi mọi bản phát hành đều dùng chung `vn.xachandgo.adb` và khóa ký cố định để cập nhật trực tiếp trong app.
 
 ---
 
