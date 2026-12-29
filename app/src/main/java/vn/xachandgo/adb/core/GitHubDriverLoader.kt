@@ -347,7 +347,8 @@ class GitHubDriverLoader(
             val host = uri.host?.lowercase(Locale.ROOT) ?: return@runCatching false
             uri.scheme.equals("https", ignoreCase = true) &&
                 uri.userInfo == null &&
-                host in allowedHosts
+                host in allowedHosts &&
+                !hasPathTraversal(uri)
         }.getOrDefault(false)
 
         internal fun isDefaultPinnedRepoUrl(
@@ -360,6 +361,7 @@ class GitHubDriverLoader(
                 !defaultUri.scheme.equals("https", ignoreCase = true)
             ) return false
             if (candidate.userInfo != null || defaultUri.userInfo != null) return false
+            if (hasPathTraversal(candidate) || hasPathTraversal(defaultUri)) return false
             val candidateHost = candidate.host?.lowercase(Locale.ROOT) ?: return false
             val defaultHost = defaultUri.host?.lowercase(Locale.ROOT) ?: return false
             if (candidateHost != defaultHost) return false
@@ -370,6 +372,36 @@ class GitHubDriverLoader(
             val defaultPath = defaultUri.normalize().path.orEmpty().trimEnd('/')
             if (defaultPath.isEmpty()) return false
             return candidatePath == defaultPath || candidatePath.startsWith("$defaultPath/")
+        }
+
+        private fun hasPathTraversal(uri: URI): Boolean {
+            val rawPath = uri.rawPath.orEmpty()
+            val lowerRaw = rawPath.lowercase(Locale.ROOT)
+            if (lowerRaw.contains("%2e") || lowerRaw.contains("%2f") || lowerRaw.contains("%5c") ||
+                rawPath.contains('\\') || rawPath.contains("//") || rawPath.contains('\u0000')
+            ) {
+                return true
+            }
+            if (lowerRaw.contains("%25")) {
+                var current = rawPath
+                repeat(3) {
+                    val next = runCatching {
+                        java.net.URLDecoder.decode(current.replace("+", "%2B"), Charsets.UTF_8.name())
+                    }.getOrNull() ?: return true
+                    val lowerNext = next.lowercase(Locale.ROOT)
+                    if (lowerNext.contains("%2e") || lowerNext.contains("%2f") || lowerNext.contains("%5c") ||
+                        next.contains('\\') || next.contains("//") || next.contains('\u0000') ||
+                        next.split('/').any { it == ".." || it == "." }
+                    ) {
+                        return true
+                    }
+                    if (next == current) return@repeat
+                    current = next
+                }
+            }
+            val decoded = uri.path.orEmpty()
+            if (decoded.contains('\\') || decoded.contains("//") || decoded.contains('\u0000')) return true
+            return decoded.split('/').any { it == ".." || it == "." }
         }
 
         internal fun verifySha256(content: String, expectedHex: String): Boolean {

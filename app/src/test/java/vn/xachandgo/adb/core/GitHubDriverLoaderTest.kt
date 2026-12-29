@@ -434,5 +434,17 @@ class GitHubDriverLoaderTest {
                 defaultBase
             )
         )
+        // Percent-encoded, double-encoded, backslash, and double-slash traversal bypasses
+        listOf(
+            "https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/%2e%2e/other",
+            "https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/%2E%2E/other",
+            "https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/%252e%252e/other",
+            "https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/a%2fb",
+            "https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/a%5cb",
+            "https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers//manifest.json"
+        ).forEach { evilUrl ->
+            assertFalse("Expected pinned check to reject $evilUrl", GitHubDriverLoader.isDefaultPinnedRepoUrl(evilUrl, defaultBase))
+            assertFalse("Expected allowlist check to reject $evilUrl", GitHubDriverLoader.isAllowedDriverUrl(evilUrl))
+        }
     }
 }

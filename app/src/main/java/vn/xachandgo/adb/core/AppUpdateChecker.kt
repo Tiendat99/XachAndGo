@@ -120,7 +120,12 @@ class GitHubUpdateChecker(
             mapOf("User-Agent" to uaHeader)
         )
         if (manifestResp.code == 200) {
-            val manifestRelease = runCatching { parseLatestManifestJson(manifestResp.body.orEmpty()) }.getOrNull()
+            val manifestRelease = runCatching {
+                parseLatestManifestJson(
+                    rawJson = manifestResp.body.orEmpty(),
+                    enforceHostAllowlist = enforceHostAllowlist
+                )
+            }.getOrNull()
             if (manifestRelease != null) {
                 return@withContext if (isNewerVersion(manifestRelease.versionTag, currentVersion)) {
                     UpdateCheckResult.UpdateAvailable(currentVersion = currentVersion, release = manifestRelease)
@@ -361,7 +366,10 @@ class GitHubUpdateChecker(
             }
         }
 
-        internal fun parseLatestManifestJson(rawJson: String): AppReleaseInfo? {
+        internal fun parseLatestManifestJson(
+            rawJson: String,
+            enforceHostAllowlist: Boolean = false
+        ): AppReleaseInfo? {
             val obj = JSONObject(rawJson)
             val rawTag = obj.optString("versionTag").trim()
             val rawName = obj.optString("versionName").trim()
@@ -370,6 +378,7 @@ class GitHubUpdateChecker(
             val versionName = rawName.ifBlank { normalizeVersionDisplay(versionTag) }
             val apkDownloadUrl = obj.optString("apkDownloadUrl").trim()
             if (apkDownloadUrl.isBlank() || !isHttpsUrl(apkDownloadUrl)) return null
+            if (enforceHostAllowlist && !isAllowedUpdateUrl(apkDownloadUrl)) return null
             val apkFileName = obj.optString("apkFileName").trim().ifBlank { "XachAndGo.apk" }
             val apkSizeBytes = obj.optLong("apkSizeBytes", 0L).coerceAtLeast(0L)
             val title = obj.optString("title").trim().ifBlank { "Xach & Go $versionName" }
@@ -380,6 +389,7 @@ class GitHubUpdateChecker(
             } else {
                 obj.optString("sha256Url").trim().ifBlank { null }
             }
+            if (enforceHostAllowlist && sha256Url != null && !isAllowedUpdateUrl(sha256Url)) return null
             val publishedAt = obj.optString("publishedAt").trim()
             return AppReleaseInfo(
                 versionTag = versionTag,

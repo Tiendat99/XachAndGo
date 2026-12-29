@@ -134,23 +134,23 @@
 
 **DoD Giai đoạn 1 (trạng thái thực tế ngày 2026-12-29):**
 - [x] `python3 scripts/validate_drivers.py` PASS (15 drivers + 6 common tweaks + SHA-256)
-- [x] `./gradlew :app:compileDebugKotlin :app:compileDebugUnitTestKotlin :app:assembleDebug :app:lintAnalyzeDebug --no-daemon` PASS (`lint-definite.xml`: 0 error/fatal, 23 warnings)
-- [ ] Chạy runtime `testDebugUnitTest` & full `lintDebug` (chờ CI GitHub Actions PR #2 sau khi push Wave 2A; trên VM bị HTTP 429 Maven Central)
+- [x] `./gradlew :app:compileDebugKotlin :app:compileDebugUnitTestKotlin :app:compileDebugAndroidTestKotlin :app:assembleDebug :app:lintAnalyzeDebug --no-daemon` PASS (`lint-definite.xml`: 0 error/fatal, 23 warnings)
+- [x] Chạy runtime `testDebugUnitTest` & full `lintDebug` — **PASS trên GitHub Actions CI** (run [`52487902120`](https://github.com/Tiendat99/XachAndGo/actions/runs/52487902120), commit `464ecef`, `5m19s`)
 - [ ] Xác minh `hideAdbForBanking` + share JSON/log trên **ít nhất 1 máy Android thật**
 
 ### Giai đoạn 2 — Củng cố Bảo mật, Dữ liệu & Kiến trúc lõi (P1, **1–2 tuần**)
-- [x] **Sửa T-09 (Updater)**: Thêm `release-assets.githubusercontent.com`, chống downgrade `longVersionCode`, sửa `selectSigningCertificates` dùng `hasMultipleSigners()`, dọn 2 warning `ObsoleteSdkInt`, và ưu tiên đọc file tĩnh `raw.githubusercontent.com/.../main/latest.json` với fallback `api.github.com` ([AppUpdateChecker.kt](file:///home/antigravity/Tiendat99/XachAndGo/app/src/main/java/vn/xachandgo/adb/core/AppUpdateChecker.kt)). *(Lưu ý nhỏ: nên tự động xuất `latest.json` trong `release-apk.yml` ở các bản phát hành tiếp theo.)*
+- [x] **Sửa T-09 (Updater)**: Thêm `release-assets.githubusercontent.com`, chống downgrade `longVersionCode`, sửa `selectSigningCertificates` dùng `hasMultipleSigners()`, dọn 2 warning `ObsoleteSdkInt`, ưu tiên đọc file tĩnh `raw.githubusercontent.com/.../main/latest.json` với fallback `api.github.com` và kiểm tra `ALLOWED_UPDATE_HOSTS` ngay lúc parse, kèm script `scripts/generate_latest_json.py` tích hợp vào `release-apk.yml` ([AppUpdateChecker.kt](file:///home/antigravity/Tiendat99/XachAndGo/app/src/main/java/vn/xachandgo/adb/core/AppUpdateChecker.kt)).
 - [ ] **Sửa T-10 (Tái cấu trúc Driver)** *(gần xong)*:
   - [x] Gỡ `com.miui.msa.global` khỏi [xiaomi_cn.json](file:///home/antigravity/Tiendat99/XachAndGo/drivers/xiaomi_cn.json), thêm 6 launcher vào `protectedPackages` của [generic_global.json](file:///home/antigravity/Tiendat99/XachAndGo/drivers/generic_global.json), và tách 6 tweak dùng chung ra [drivers/_common.json](file:///home/antigravity/Tiendat99/XachAndGo/drivers/_common.json) + `validate_drivers.py --sync` (giữ mỗi driver JSON tự chứa 1 fetch).
   - [ ] Đồng bộ mở rộng dữ liệu an toàn từ **UAD-NG** (kiểm tra license trước khi dùng).
 - [x] **Sửa T-11 (Nhận diện máy & bảo vệ app VN)**: Bỏ `XAA` khỏi `CARRIER_CODES`, thôi ép toàn bộ Huawei/Meizu là `CN` ([DeviceInspector.kt](file:///home/antigravity/Tiendat99/XachAndGo/app/src/main/java/vn/xachandgo/adb/core/DeviceInspector.kt)); bổ sung Laban Key, SwiftKey và 14 ngân hàng/ví VN (VietinBank, Agribank, Sacombank, VIB, HDBank, SHB, MSB, OCB, ShopeePay, Viettel Money, SeABank, LPBank, Eximbank `com.vnpay.EximBankOmni`, VNPT Money `vnptpay.vnptmedia.vnpt.com.vnptpay`).
 - [ ] **Sửa T-13 (Supply chain & Keystore)** *(gần xong)*:
-  - [x] Scope `jitpack.io` (`com.github.MuntashirAkon` + `com.github.MuntashirAkon.spake2-java`); mã hóa `adb_private.pk8` → `adb_private.pk8.enc` bằng Android Keystore `AES/GCM/NoPadding` + tự migrate giữ ghép đôi + exclude `adb_private.pk8.enc` trong `data_extraction_rules.xml`; unique `.tmp` cho `writeTextAtomic` và helper `isDefaultPinnedRepoUrl`.
-  - [ ] Bật Gradle dependency verification (`verification-metadata.xml`).
+  - [x] Scope `jitpack.io` (`com.github.MuntashirAkon` + `com.github.MuntashirAkon.spake2-java`); mã hóa `adb_private.pk8` → `adb_private.pk8.enc` bằng Android Keystore `AES/GCM/NoPadding` + tự migrate giữ ghép đôi + exclude `adb_private.pk8.enc` trong `data_extraction_rules.xml`; unique `.tmp` cho `writeTextAtomic`, `isDefaultPinnedRepoUrl`, và chặn `%2e`/`%2f`/`%5c` multi-encoded path traversal.
+  - [ ] Bật Gradle dependency verification (`verification-metadata.xml` — cần mạng Maven Central không bị HTTP 429).
 - [ ] **Sửa T-14 (Privacy & Consent)** *(gần xong)*:
   - [x] Nâng cấp `DiagnosticReportBuilder.sanitizeText` che IPv6, IPv4 công khai (giữ nguyên version 4 số có nhãn như `v1.2.3.4`), mã 6 số ngữ cảnh pairing; thêm card Privacy & Risk Notice non-blocking trong `SettingsRestoreScreen.kt` và dòng lưu ý DNS bên thứ 3 AdGuard ở `HomeScreen.kt`/`TweaksScreen`.
   - [ ] Đưa Private DNS ra khỏi default auto-tick trong 1-tap Optimize (chỉ bật khi người dùng chủ động chọn); cân nhắc che tên package nhạy cảm trong log lỗi.
-- [ ] **Sửa T-07 (Chẻ nhỏ God Files)**: Tách `MainViewModel.kt` thành tối thiểu 4 collaborator/use-case (`ConnectionController`, `DriverSyncCoordinator`, `OptimizationRunner`, `ProfileController`). Tách `OptimizationEngine.kt` theo domain (`PackageEngine`, `SystemSettingsEngine`, `DiagnosticsEngine`, `RollbackEngine`).
+- [x] **Sửa T-07 (Chẻ nhỏ God Files)**: Đã tách `OptimizationEngine.kt` (`1,671 → 215` dòng) thành 5 domain file dưới `features/engine/` (`EngineShellHelpers`, `PackageEngine`, `SystemSettingsEngine`, `DiagnosticsEngine`, `RollbackEngine`) và tách `MainViewModel.kt` (`3,204 → 1,157` dòng, `-64%`) thành 4 collaborator dưới `ui/vm/` (`DriverSyncCoordinator`, `ConnectionController`, `ProfileController`, `OptimizationRunner`) — giữ nguyên 100% API public. *(Còn có thể kéo `MainViewModel.kt` xuống `< 1,000` dòng để khớp chặt Guardrail #4.)*
 - [ ] **Sửa T-08 (Giảm rủi ro reflection `libadb`)**: Cân nhắc gửi PR upstream hoặc fork/vendor bản `libadb-android` có fix mất wakeup để loại bỏ reflection package-spoofing trong `SafeAdbStreamOpener.java` và `mHost`/`mPort`.
 
 ### Giai đoạn 3 — Chất lượng Engineering & Trải nghiệm (P2, **2–4 tuần**)

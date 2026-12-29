@@ -523,4 +523,70 @@ class AppUpdateCheckerTest {
             fallbackUrls
         )
     }
+
+    @Test
+    fun `parseLatestManifestJson enforces host allowlist for apkDownloadUrl and sha256Url when enabled`() = runBlocking {
+        val untrustedApk = """
+            {
+              "versionTag": "v3.2.0",
+              "apkDownloadUrl": "https://evil.example/XachAndGo.apk",
+              "sha256Url": "https://github.com/Tiendat99/XachAndGo/releases/download/v3.2.0/XachAndGo.apk.sha256"
+            }
+        """.trimIndent()
+        val untrustedSha = """
+            {
+              "versionTag": "v3.2.0",
+              "apkDownloadUrl": "https://github.com/Tiendat99/XachAndGo/releases/download/v3.2.0/XachAndGo.apk",
+              "sha256Url": "https://evil.example/XachAndGo.apk.sha256"
+            }
+        """.trimIndent()
+        val trustedBoth = """
+            {
+              "versionTag": "v3.2.0",
+              "apkDownloadUrl": "https://release-assets.githubusercontent.com/123/XachAndGo.apk",
+              "sha256Url": "https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/XachAndGo.apk.sha256"
+            }
+        """.trimIndent()
+
+        // Backward-compatible default (enforceHostAllowlist = false) allows custom HTTPS hosts
+        assertNotNull(GitHubUpdateChecker.parseLatestManifestJson(untrustedApk))
+        assertNotNull(GitHubUpdateChecker.parseLatestManifestJson(untrustedSha))
+
+        // Strict mode rejects untrusted apkDownloadUrl and untrusted sha256Url at parse time
+        assertNull(GitHubUpdateChecker.parseLatestManifestJson(untrustedApk, enforceHostAllowlist = true))
+        assertNull(GitHubUpdateChecker.parseLatestManifestJson(untrustedSha, enforceHostAllowlist = true))
+        assertNotNull(GitHubUpdateChecker.parseLatestManifestJson(trustedBoth, enforceHostAllowlist = true))
+
+        // End-to-end checkForUpdate with enforceHostAllowlist = true skips untrusted latest.json and falls back
+        val requested = mutableListOf<String>()
+        val strictChecker = GitHubUpdateChecker(
+            context = context,
+            httpClient = object : UpdateHttpClient {
+                override fun getText(urlString: String, headers: Map<String, String>): HttpTextResponse {
+                    requested += urlString
+                    return when {
+                        urlString.endsWith("/latest.json") -> HttpTextResponse(200, untrustedSha)
+                        urlString.contains("api.github.com") -> HttpTextResponse(404)
+                        else -> HttpTextResponse(500)
+                    }
+                }
+
+                override fun downloadToFile(
+                    urlString: String,
+                    destFile: File,
+                    onProgress: (bytesRead: Long, totalBytes: Long) -> Unit
+                ) = false
+            },
+            enforceHostAllowlist = true
+        )
+        val res = strictChecker.checkForUpdate("3.0.0", "Tiendat99/XachAndGo")
+        assertTrue(res is UpdateCheckResult.Error && res.isNotFound)
+        assertEquals(
+            listOf(
+                "https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/latest.json",
+                "https://api.github.com/repos/Tiendat99/XachAndGo/releases/latest"
+            ),
+            requested
+        )
+    }
 }
