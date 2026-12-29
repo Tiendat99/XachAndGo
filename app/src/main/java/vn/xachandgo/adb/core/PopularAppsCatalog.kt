@@ -57,8 +57,12 @@ object PopularAppsCatalog {
         PopularAppEntry("vn.shb.mbanking", "SHB Mobile", PopularAppCategory.MESSAGING_NOTIFY),
         PopularAppEntry("vn.com.msb.smartBanking", "MSB mBank", PopularAppCategory.MESSAGING_NOTIFY),
         PopularAppEntry("com.ocb.omni", "OCB OMNI", PopularAppCategory.MESSAGING_NOTIFY),
+        PopularAppEntry("vn.com.seabank.mb1", "SeAMobile", PopularAppCategory.MESSAGING_NOTIFY),
+        PopularAppEntry("com.vnpay.EximBankOmni", "Eximbank EDigi", PopularAppCategory.MESSAGING_NOTIFY),
+        PopularAppEntry("vn.com.lpb.lienviet24h", "LPBank", PopularAppCategory.MESSAGING_NOTIFY),
         PopularAppEntry("com.airpay.vn", "ShopeePay", PopularAppCategory.MESSAGING_NOTIFY),
         PopularAppEntry("com.bplus.vtpay", "Viettel Money", PopularAppCategory.MESSAGING_NOTIFY),
+        PopularAppEntry("vnptpay.vnptmedia.vnpt.com.vnptpay", "VNPT Money", PopularAppCategory.MESSAGING_NOTIFY),
         PopularAppEntry("com.shopee.vn", "Shopee", PopularAppCategory.BACKGROUND_BATTERY_HOG),
         PopularAppEntry("com.lazada.android", "Lazada", PopularAppCategory.BACKGROUND_BATTERY_HOG),
         PopularAppEntry("vn.tiki.app.tikiandroid", "Tiki", PopularAppCategory.BACKGROUND_BATTERY_HOG),
@@ -131,7 +135,8 @@ object PopularAppsCatalog {
         "vneid", "skype", "gmail", "techcombank", "mbmobile",
         "bidv", "vpbank", "tpb.mb", "acb.com",
         "vietcombank", "vietinbank", "agribank", "sacombank",
-        "hdbank", "myvib", "viettelmoney"
+        "hdbank", "myvib", "viettelmoney", "seabank", "eximbank",
+        "vnptpay"
     )
 
     // Tighter package-qualified patterns to avoid false positives like camera.zoom, signalmeter, cake recipes, etc.
@@ -147,6 +152,7 @@ object PopularAppsCatalog {
         "shb.mbanking",
         "msb.smartbanking",
         "ocb.omni",
+        "lpb.lienviet24h",
         "airpay.vn",
         "bplus.vtpay"
     )

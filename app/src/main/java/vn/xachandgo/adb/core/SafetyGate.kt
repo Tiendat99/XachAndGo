@@ -105,10 +105,14 @@ object ProtectedPackages {
         "vn.shb.mbanking",
         "vn.com.msb.smartBanking",
         "com.ocb.omni",
+        "vn.com.seabank.mb1",
+        "com.vnpay.EximBankOmni",
+        "vn.com.lpb.lienviet24h",
         "com.mservice.momotransfer",
         "vn.com.vng.zalopay",
         "com.airpay.vn",
-        "com.bplus.vtpay"
+        "com.bplus.vtpay",
+        "vnptpay.vnptmedia.vnpt.com.vnptpay"
     )
 }
 

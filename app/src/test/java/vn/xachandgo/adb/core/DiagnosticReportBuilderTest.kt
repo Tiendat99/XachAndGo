@@ -173,4 +173,21 @@ class DiagnosticReportBuilderTest {
         assertFalse("Spaced VN pairing code leaked: $clean", clean.contains("654 321"))
         assertFalse("Dashed VN pairing code leaked: $clean", clean.contains("112-233"))
     }
+
+    @Test
+    fun `sanitizeText preserves 4-part version labels while still redacting public IPv4 and ip port`() {
+        val raw = buildString {
+            append("v1.2.3.4 | version 2.3.4.5 | version: 3.4.5.6 | build 4.5.6.7 | code 5.6.7.8 | ")
+            append("ver=6.7.8.9 | mybuild 203.0.113.10 | host 198.51.100.20 | code 203.0.113.42:8080")
+        }
+        val clean = DiagnosticReportBuilder.sanitizeText(raw)
+
+        listOf("v1.2.3.4", "version 2.3.4.5", "version: 3.4.5.6", "build 4.5.6.7", "code 5.6.7.8", "ver=6.7.8.9")
+            .forEach { expected ->
+                assertTrue("Expected version label '$expected' preserved in: $clean", clean.contains(expected))
+            }
+        assertFalse("IP after non-label word leaked: $clean", clean.contains("203.0.113.10"))
+        assertFalse("Bare public IPv4 leaked: $clean", clean.contains("198.51.100.20"))
+        assertFalse("Public IPv4:port leaked even after 'code': $clean", clean.contains("203.0.113.42"))
+    }
 }

@@ -2,6 +2,8 @@ package vn.xachandgo.adb.adb
 
 import android.content.Context
 import android.os.Build
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import io.github.muntashirakon.adb.AbsAdbConnectionManager
 import io.github.muntashirakon.adb.AdbAuthenticationFailedException
 import io.github.muntashirakon.adb.AdbPairingRequiredException
@@ -16,6 +18,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -23,8 +26,10 @@ import java.math.BigInteger
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.nio.charset.StandardCharsets
+import java.security.GeneralSecurityException
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
+import java.security.KeyStore
 import java.security.PrivateKey
 import java.security.Signature
 import java.security.cert.Certificate
@@ -33,6 +38,10 @@ import java.security.spec.PKCS8EncodedKeySpec
 import java.util.Date
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLProtocolException
@@ -96,13 +105,15 @@ private class LibAdbStreamAdapter(private val stream: AdbStream) : AdbShellStrea
 class LocalAdbManager internal constructor(
     context: Context,
     private val customDiscovery: WirelessDiscoveryGateway? = null,
-    prefsName: String = ADB_PREFS_NAME
+    prefsName: String = ADB_PREFS_NAME,
+    private val keyCipher: AdbKeyCipher = AndroidKeystoreAdbKeyCipher()
 ) : AbsAdbConnectionManager(), AdbShellGateway {
 
     private val appContext: Context = context.applicationContext
     private val prefs = appContext.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
     private val filesDir: File = appContext.filesDir
     private val keyFile = File(filesDir, "adb_private.pk8")
+    private val encryptedKeyFile = File(filesDir, "adb_private.pk8.enc")
     private val certFile = File(filesDir, "adb_cert.der")
 
     private val credentialLock = Any()
@@ -619,19 +630,72 @@ class LocalAdbManager internal constructor(
     }
 
     private fun loadOrCreateCredentials(): Pair<PrivateKey, Certificate> {
-        if (keyFile.exists() && certFile.exists()) {
-            runCatching {
-                val kf = KeyFactory.getInstance("RSA")
-                val priv = kf.generatePrivate(PKCS8EncodedKeySpec(keyFile.readBytes()))
-                val cf = CertificateFactory.getInstance("X.509")
-                val cert = cf.generateCertificate(ByteArrayInputStream(certFile.readBytes()))
-                return priv to cert
+        var encryptedLoadFailed = false
+        if (encryptedKeyFile.exists() && certFile.exists() && keyCipher.supportsEncryption) {
+            val loaded = runCatching {
+                val plainBytes = keyCipher.decrypt(encryptedKeyFile.readBytes())
+                try {
+                    val kf = KeyFactory.getInstance("RSA")
+                    val priv = kf.generatePrivate(PKCS8EncodedKeySpec(plainBytes))
+                    val cf = CertificateFactory.getInstance("X.509")
+                    val cert = cf.generateCertificate(ByteArrayInputStream(certFile.readBytes()))
+                    priv to cert
+                } finally {
+                    plainBytes.fill(0)
+                }
+            }.getOrNull()
+            if (loaded != null) {
+                if (keyFile.exists()) {
+                    keyFile.delete()
+                }
+                return loaded
+            }
+            encryptedLoadFailed = true
+            encryptedKeyFile.delete()
+        }
+
+        if (!encryptedLoadFailed && !encryptedKeyFile.exists() && keyFile.exists() && certFile.exists()) {
+            val legacyLoaded = runCatching {
+                val plainBytes = keyFile.readBytes()
+                try {
+                    val kf = KeyFactory.getInstance("RSA")
+                    val priv = kf.generatePrivate(PKCS8EncodedKeySpec(plainBytes))
+                    val cf = CertificateFactory.getInstance("X.509")
+                    val cert = cf.generateCertificate(ByteArrayInputStream(certFile.readBytes()))
+                    if (keyCipher.supportsEncryption) {
+                        runCatching {
+                            val wrapped = keyCipher.encrypt(plainBytes)
+                            writeFileAtomically(encryptedKeyFile, wrapped)
+                            keyFile.delete()
+                        }
+                    }
+                    priv to cert
+                } finally {
+                    plainBytes.fill(0)
+                }
+            }.getOrNull()
+            if (legacyLoaded != null) {
+                return legacyLoaded
             }
         }
+
         val kpg = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }
         val kp = kpg.generateKeyPair()
         val certDer = MinimalX509.generateSelfSigned(kp.public.encoded, kp.private)
-        writeFileAtomically(keyFile, kp.private.encoded)
+        val encodedPrivate = kp.private.encoded
+        try {
+            if (keyCipher.supportsEncryption) {
+                val wrapped = keyCipher.encrypt(encodedPrivate)
+                writeFileAtomically(encryptedKeyFile, wrapped)
+                if (keyFile.exists()) {
+                    keyFile.delete()
+                }
+            } else {
+                writeFileAtomically(keyFile, encodedPrivate)
+            }
+        } finally {
+            encodedPrivate.fill(0)
+        }
         writeFileAtomically(certFile, certDer)
         prefs.edit().remove(KEY_HAS_PAIRED).apply()
         val cert = CertificateFactory.getInstance("X.509").generateCertificate(ByteArrayInputStream(certDer))
@@ -641,11 +705,22 @@ class LocalAdbManager internal constructor(
     private fun writeFileAtomically(target: File, bytes: ByteArray) {
         val parent = target.parentFile
         parent?.mkdirs()
-        val tmp = File(parent, "${target.name}.tmp")
-        tmp.writeBytes(bytes)
-        if (!tmp.renameTo(target)) {
-            target.writeBytes(bytes)
+        val tmp = File(parent, "${target.name}.${System.nanoTime()}.tmp")
+        try {
+            FileOutputStream(tmp).use { out ->
+                out.write(bytes)
+                out.fd.sync()
+            }
+            if (!tmp.renameTo(target)) {
+                FileOutputStream(target).use { out ->
+                    out.write(bytes)
+                    out.fd.sync()
+                }
+                tmp.delete()
+            }
+        } catch (t: Throwable) {
             tmp.delete()
+            throw t
         }
     }
 
@@ -759,3 +834,117 @@ internal object MinimalX509 {
         return out.toByteArray()
     }
 }
+
+/**
+ * Abstraction for wrapping the persisted RSA-2048 ADB private key at rest.
+ */
+internal interface AdbKeyCipher {
+    fun encrypt(plain: ByteArray): ByteArray
+    fun decrypt(blob: ByteArray): ByteArray
+    val supportsEncryption: Boolean get() = true
+}
+
+/**
+ * Versioned AES/GCM/NoPadding envelope helper: `[1-byte version=1][12-byte IV][ciphertext+tag]`.
+ */
+internal object AdbKeyEnvelope {
+    const val VERSION: Byte = 1
+    const val IV_LENGTH_BYTES: Int = 12
+    const val TAG_LENGTH_BITS: Int = 128
+    private const val TRANSFORMATION = "AES/GCM/NoPadding"
+
+    fun encryptWithKey(key: SecretKey, plain: ByteArray): ByteArray {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        val iv = cipher.iv
+        require(iv != null && iv.size == IV_LENGTH_BYTES) {
+            "Unexpected GCM IV length: ${iv?.size ?: -1}"
+        }
+        val ciphertext = cipher.doFinal(plain)
+        return ByteArray(1 + IV_LENGTH_BYTES + ciphertext.size).apply {
+            this[0] = VERSION
+            System.arraycopy(iv, 0, this, 1, IV_LENGTH_BYTES)
+            System.arraycopy(ciphertext, 0, this, 1 + IV_LENGTH_BYTES, ciphertext.size)
+        }
+    }
+
+    fun decryptWithKey(key: SecretKey, blob: ByteArray): ByteArray {
+        val minSize = 1 + IV_LENGTH_BYTES + (TAG_LENGTH_BITS / 8)
+        if (blob.size < minSize) {
+            throw GeneralSecurityException("Encrypted ADB key blob too short (${blob.size} bytes)")
+        }
+        if (blob[0] != VERSION) {
+            throw GeneralSecurityException("Unsupported encrypted ADB key version: ${blob[0]}")
+        }
+        val iv = blob.copyOfRange(1, 1 + IV_LENGTH_BYTES)
+        val ciphertext = blob.copyOfRange(1 + IV_LENGTH_BYTES, blob.size)
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_LENGTH_BITS, iv))
+        return cipher.doFinal(ciphertext)
+    }
+}
+
+/**
+ * Wraps ADB private key material using an Android Keystore AES-256-GCM key (`xachandgo_adb_key_wrap`).
+ * Falls back gracefully to unencrypted storage ONLY when AndroidKeyStore is unavailable (e.g. JVM/Robolectric tests).
+ */
+internal class AndroidKeystoreAdbKeyCipher(
+    private val alias: String = KEY_ALIAS
+) : AdbKeyCipher {
+
+    @Volatile
+    private var keyStoreAvailable: Boolean? = null
+
+    private fun resolveKeyStoreOrNull(): KeyStore? {
+        val cached = keyStoreAvailable
+        if (cached == false) return null
+        return try {
+            KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }.also {
+                keyStoreAvailable = true
+            }
+        } catch (_: Throwable) {
+            keyStoreAvailable = false
+            null
+        }
+    }
+
+    override val supportsEncryption: Boolean
+        get() = resolveKeyStoreOrNull() != null
+
+    override fun encrypt(plain: ByteArray): ByteArray {
+        val ks = resolveKeyStoreOrNull() ?: return plain.copyOf()
+        val key = getOrCreateSecretKey(ks)
+        return AdbKeyEnvelope.encryptWithKey(key, plain)
+    }
+
+    override fun decrypt(blob: ByteArray): ByteArray {
+        val ks = resolveKeyStoreOrNull()
+            ?: throw GeneralSecurityException("AndroidKeyStore unavailable to decrypt ADB key")
+        val entry = ks.getEntry(alias, null) as? KeyStore.SecretKeyEntry
+            ?: throw GeneralSecurityException("AndroidKeyStore wrapping key missing for alias $alias")
+        return AdbKeyEnvelope.decryptWithKey(entry.secretKey, blob)
+    }
+
+    private fun getOrCreateSecretKey(ks: KeyStore): SecretKey {
+        val existing = (runCatching { ks.getEntry(alias, null) }.getOrNull() as? KeyStore.SecretKeyEntry)?.secretKey
+        if (existing != null) return existing
+        val kg = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+        val spec = KeyGenParameterSpec.Builder(
+            alias,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .setRandomizedEncryptionRequired(true)
+            .build()
+        kg.init(spec)
+        return kg.generateKey()
+    }
+
+    companion object {
+        private const val ANDROID_KEYSTORE = "AndroidKeyStore"
+        const val KEY_ALIAS = "xachandgo_adb_key_wrap"
+    }
+}
+

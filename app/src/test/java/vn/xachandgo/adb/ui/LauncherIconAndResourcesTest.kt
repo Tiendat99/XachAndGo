@@ -164,4 +164,45 @@ class LauncherIconAndResourcesTest {
             }
         }
     }
+
+    @Test
+    fun `data_extraction_rules xml excludes both adb_private pk8 and enc from device transfer`() {
+        val xmlCandidates = listOf(
+            File("app/src/main/res/xml/data_extraction_rules.xml"),
+            File("src/main/res/xml/data_extraction_rules.xml")
+        )
+        val xmlFile = xmlCandidates.firstOrNull { it.exists() }
+            ?: error("Could not locate xml/data_extraction_rules.xml from ${File(".").absolutePath}")
+
+        val excludedDeviceTransferFiles = mutableSetOf<String>()
+        var inDeviceTransfer = false
+        val factory = XmlPullParserFactory.newInstance()
+        val parser = factory.newPullParser().apply {
+            setInput(xmlFile.inputStream().reader(Charsets.UTF_8))
+        }
+        var event = parser.eventType
+        while (event != XmlPullParser.END_DOCUMENT) {
+            when (event) {
+                XmlPullParser.START_TAG -> when (parser.name) {
+                    "device-transfer" -> inDeviceTransfer = true
+                    "exclude" -> if (inDeviceTransfer && parser.getAttributeValue(null, "domain") == "file") {
+                        parser.getAttributeValue(null, "path")?.let { excludedDeviceTransferFiles += it }
+                    }
+                }
+                XmlPullParser.END_TAG -> if (parser.name == "device-transfer") {
+                    inDeviceTransfer = false
+                }
+            }
+            event = parser.next()
+        }
+
+        assertTrue(
+            "Expected device-transfer to exclude adb_private.pk8, found $excludedDeviceTransferFiles",
+            "adb_private.pk8" in excludedDeviceTransferFiles
+        )
+        assertTrue(
+            "Expected device-transfer to exclude adb_private.pk8.enc, found $excludedDeviceTransferFiles",
+            "adb_private.pk8.enc" in excludedDeviceTransferFiles
+        )
+    }
 }

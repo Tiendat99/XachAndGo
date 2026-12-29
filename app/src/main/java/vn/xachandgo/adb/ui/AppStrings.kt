@@ -229,6 +229,38 @@ data class AppStrings(
     val dnsCustomToggle: String,
     val dnsCustomHide: String
 ) {
+    val sectionPrivacyNoticeTitle: String
+        get() = if (language == AppLanguage.VI) "Quyền riêng tư & Lưu ý an toàn" else "Privacy & Safety Notice"
+    val privacyKeyStorageNote: String
+        get() = if (language == AppLanguage.VI) {
+            "Khóa ADB RSA-2048 được lưu cục bộ trên thiết bị (được mã hóa bởi Android Keystore khi máy hỗ trợ)."
+        } else {
+            "The RSA-2048 ADB key is stored locally on this device (encrypted with Android Keystore when supported)."
+        }
+    val privacyNoTelemetryNote: String
+        get() = if (language == AppLanguage.VI) {
+            "Ứng dụng không có máy chủ thu thập dữ liệu hay theo dõi hành vi. Chỉ kết nối GitHub khi tải hồ sơ hãng hoặc kiểm tra cập nhật."
+        } else {
+            "No telemetry or tracking servers. Network requests only go to GitHub for OEM profiles or update checks."
+        }
+    val privacyDnsNote: String
+        get() = if (language == AppLanguage.VI) {
+            "Tùy chọn DNS riêng tư (dns.adguard-dns.com) gửi truy vấn DNS tới máy chủ bên thứ ba của AdGuard, có thể ảnh hưởng Wi-Fi công ty hoặc một số app; bạn có thể đổi hoặc tắt bất cứ lúc nào."
+        } else {
+            "Optional Private DNS (dns.adguard-dns.com) routes DNS queries to third-party AdGuard servers, which may affect corporate Wi-Fi or some apps; you can change or disable it anytime."
+        }
+    val privacyRiskRollbackNote: String
+        get() = if (language == AppLanguage.VI) {
+            "Các tinh chỉnh ADB có thể hoạt động khác nhau tùy hãng/phiên bản ROM. Hãy luôn giữ bản lưu hoàn tác và dùng nút Khôi phục nếu cần."
+        } else {
+            "ADB tweaks may behave differently across OEMs and ROM versions. Always keep snapshots and use Rollback to revert if needed."
+        }
+    val dnsThirdPartyNotice: String
+        get() = if (language == AppLanguage.VI) {
+            "Lưu ý: định tuyến truy vấn qua AdGuard bên thứ ba (có thể ảnh hưởng Wi-Fi công ty/app). Tùy chọn & tắt lại được."
+        } else {
+            "Note: routes DNS queries to third-party AdGuard servers (may affect corporate Wi-Fi/apps). Optional & reversible."
+        }
     val btnOpenAboutPhone: String
         get() = if (language == AppLanguage.VI) "Mở Giới thiệu điện thoại" else "Open About Phone"
     val connectUnlockDevTitle: String
@@ -708,7 +740,7 @@ data class AppStrings(
             btnApplyNotif = "Áp dụng ưu tiên chạy nền",
             btnOpenAutostart = "Mở Tự khởi chạy hãng",
             featDnsTitle = "Chặn quảng cáo DNS riêng tư",
-            featDnsDesc = "Lọc quảng cáo cấp hệ thống qua AdGuard DNS không hao pin.",
+            featDnsDesc = "Lọc quảng cáo cấp hệ thống qua máy chủ AdGuard DNS bên thứ ba (không hao pin). Có thể ảnh hưởng Wi-Fi công ty; tắt/đổi lại bất cứ lúc nào.",
             btnDnsAdguard = "AdGuard DNS",
             btnDnsCloudflare = "Cloudflare",
             btnDnsReset = "Mặc định",
@@ -944,7 +976,7 @@ data class AppStrings(
             btnApplyNotif = "Apply Background Whitelist",
             btnOpenAutostart = "Open OEM Autostart",
             featDnsTitle = "Ad-Blocking Private DNS",
-            featDnsDesc = "Blocks ads system-wide over AdGuard DNS with zero VPN drain.",
+            featDnsDesc = "Blocks ads system-wide via third-party AdGuard DNS servers (zero VPN drain). May affect corporate Wi-Fi; optional and reversible anytime.",
             btnDnsAdguard = "AdGuard DNS",
             btnDnsCloudflare = "Cloudflare",
             btnDnsReset = "Default",

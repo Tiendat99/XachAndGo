@@ -375,10 +375,64 @@ class GitHubDriverLoaderTest {
         )
         assertTrue("Manifest entry without SHA-256 must be rejected offline", emptyShaOfflineRes is DriverLoadResult.Error)
 
-        // Case 4: writeTextAtomic writes cleanly without leaving .tmp files
+        // Case 4: writeTextAtomic writes cleanly without leaving any .tmp files
         val target = File(cacheDir, "atomic_test.json")
         assertTrue(GitHubDriverLoader.writeTextAtomic(target, goodDriver))
         assertEquals(goodDriver, target.readText(Charsets.UTF_8))
-        assertFalse(File(cacheDir, "atomic_test.json.tmp").exists())
+        assertTrue(cacheDir.listFiles().orEmpty().none { it.name.endsWith(".tmp") })
+    }
+
+    @Test
+    fun `isDefaultPinnedRepoUrl matches only default HTTPS repo URL and subpaths`() {
+        val defaultBase = "https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/"
+        assertTrue(GitHubDriverLoader.isDefaultPinnedRepoUrl(defaultBase, defaultBase))
+        assertTrue(
+            GitHubDriverLoader.isDefaultPinnedRepoUrl(
+                "https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers",
+                defaultBase
+            )
+        )
+        assertTrue(
+            GitHubDriverLoader.isDefaultPinnedRepoUrl(
+                "https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/manifest.json",
+                defaultBase
+            )
+        )
+        assertFalse(
+            GitHubDriverLoader.isDefaultPinnedRepoUrl(
+                "https://raw.githubusercontent.com/evil/XachAndGo/main/drivers/",
+                defaultBase
+            )
+        )
+        assertFalse(
+            GitHubDriverLoader.isDefaultPinnedRepoUrl(
+                "https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers-evil/manifest.json",
+                defaultBase
+            )
+        )
+        assertFalse(
+            GitHubDriverLoader.isDefaultPinnedRepoUrl(
+                "https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/../../other/repo/main/drivers/",
+                defaultBase
+            )
+        )
+        assertFalse(
+            GitHubDriverLoader.isDefaultPinnedRepoUrl(
+                "http://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/",
+                defaultBase
+            )
+        )
+        assertFalse(
+            GitHubDriverLoader.isDefaultPinnedRepoUrl(
+                "https://raw.githubusercontent.com:8443/Tiendat99/XachAndGo/main/drivers/",
+                defaultBase
+            )
+        )
+        assertFalse(
+            GitHubDriverLoader.isDefaultPinnedRepoUrl(
+                "https://user@raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/",
+                defaultBase
+            )
+        )
     }
 }

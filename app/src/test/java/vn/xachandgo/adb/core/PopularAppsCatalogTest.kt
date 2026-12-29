@@ -73,8 +73,12 @@ class PopularAppsCatalogTest {
             "vn.shb.mbanking",
             "vn.com.msb.smartBanking",
             "com.ocb.omni",
+            "vn.com.seabank.mb1",
+            "com.vnpay.EximBankOmni",
+            "vn.com.lpb.lienviet24h",
             "com.airpay.vn",
             "com.bplus.vtpay",
+            "vnptpay.vnptmedia.vnpt.com.vnptpay",
             "com.VCB",
             "com.custom.vietcombank.notify",
             // False-positive traps that must NOT match
@@ -95,8 +99,12 @@ class PopularAppsCatalogTest {
             "vn.shb.mbanking",
             "vn.com.msb.smartBanking",
             "com.ocb.omni",
+            "vn.com.seabank.mb1",
+            "com.vnpay.EximBankOmni",
+            "vn.com.lpb.lienviet24h",
             "com.airpay.vn",
             "com.bplus.vtpay",
+            "vnptpay.vnptmedia.vnpt.com.vnptpay",
             "com.VCB",
             "com.custom.vietcombank.notify"
         ).forEach { pkg ->
@@ -107,5 +115,6 @@ class PopularAppsCatalogTest {
         assertFalse("com.example.shbtools" in detected)
         assertEquals("VietinBank iPay", PopularAppsCatalog.displayNameFor("com.vietinbank.ipay"))
         assertEquals("ShopeePay", PopularAppsCatalog.displayNameFor("com.airpay.vn"))
+        assertEquals("VNPT Money", PopularAppsCatalog.displayNameFor("vnptpay.vnptmedia.vnpt.com.vnptpay"))
     }
 }

@@ -417,4 +417,110 @@ class AppUpdateCheckerTest {
         )
         assertEquals(listOf(sigC), fallbackSelected?.toList())
     }
+
+    @Test
+    fun `checkForUpdate prefers static latest json and falls back to GitHub API on 404 or invalid manifest`() = runBlocking {
+        val manifestJson = """
+            {
+              "versionTag": "v3.2.0",
+              "versionName": "3.2.0",
+              "title": "Xach & Go v3.2.0",
+              "releaseNotes": "Static manifest update",
+              "htmlUrl": "https://github.com/Tiendat99/XachAndGo/releases/tag/v3.2.0",
+              "apkDownloadUrl": "https://github.com/Tiendat99/XachAndGo/releases/download/v3.2.0/XachAndGo.apk",
+              "apkFileName": "XachAndGo.apk",
+              "apkSizeBytes": 12345678,
+              "sha256Url": "https://github.com/Tiendat99/XachAndGo/releases/download/v3.2.0/XachAndGo.apk.sha256",
+              "publishedAt": "2026-12-29T00:00:00Z"
+            }
+        """.trimIndent()
+        val parsedManifest = GitHubUpdateChecker.parseLatestManifestJson(manifestJson)
+        assertNotNull(parsedManifest)
+        assertEquals("v3.2.0", parsedManifest!!.versionTag)
+        assertEquals("3.2.0", parsedManifest.versionName)
+        assertEquals(12345678L, parsedManifest.apkSizeBytes)
+        assertEquals("https://github.com/Tiendat99/XachAndGo/releases/download/v3.2.0/XachAndGo.apk.sha256", parsedManifest.sha256Url)
+
+        val nullShaManifest = """
+            {
+              "versionTag": "v3.2.0",
+              "apkDownloadUrl": "https://github.com/Tiendat99/XachAndGo/releases/download/v3.2.0/XachAndGo.apk",
+              "sha256Url": null
+            }
+        """.trimIndent()
+        assertNull(GitHubUpdateChecker.parseLatestManifestJson(nullShaManifest)?.sha256Url)
+        assertNull(
+            GitHubUpdateChecker.parseLatestManifestJson(
+                """{"versionTag":"v3.2.0","apkDownloadUrl":"http://insecure.example/a.apk"}"""
+            )
+        )
+
+        val manifestRequestedUrls = mutableListOf<String>()
+        val manifestHitChecker = GitHubUpdateChecker(
+            context,
+            object : UpdateHttpClient {
+                override fun getText(urlString: String, headers: Map<String, String>): HttpTextResponse {
+                    manifestRequestedUrls += urlString
+                    return if (urlString.endsWith("/latest.json")) {
+                        HttpTextResponse(200, manifestJson)
+                    } else {
+                        error("Must not hit GitHub API when static latest.json succeeds")
+                    }
+                }
+
+                override fun downloadToFile(
+                    urlString: String,
+                    destFile: File,
+                    onProgress: (bytesRead: Long, totalBytes: Long) -> Unit
+                ) = false
+            }
+        )
+        val manifestHit = manifestHitChecker.checkForUpdate("3.0.0", "Tiendat99/XachAndGo")
+        assertTrue(manifestHit is UpdateCheckResult.UpdateAvailable)
+        assertEquals("3.2.0", (manifestHit as UpdateCheckResult.UpdateAvailable).release.versionName)
+        assertEquals(listOf("https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/latest.json"), manifestRequestedUrls)
+
+        val apiReleaseJson = """
+            {
+              "draft": false,
+              "tag_name": "v3.1.0",
+              "name": "v3.1.0",
+              "body": "API fallback",
+              "html_url": "https://github.com/Tiendat99/XachAndGo/releases/tag/v3.1.0",
+              "assets": [
+                {"name": "XachAndGo.apk", "browser_download_url": "https://github.com/Tiendat99/XachAndGo/releases/download/v3.1.0/XachAndGo.apk", "size": 1024}
+              ]
+            }
+        """.trimIndent()
+        val fallbackUrls = mutableListOf<String>()
+        val fallbackChecker = GitHubUpdateChecker(
+            context,
+            object : UpdateHttpClient {
+                override fun getText(urlString: String, headers: Map<String, String>): HttpTextResponse {
+                    fallbackUrls += urlString
+                    return when {
+                        urlString.endsWith("/latest.json") -> HttpTextResponse(404)
+                        urlString.contains("api.github.com") -> HttpTextResponse(200, apiReleaseJson)
+                        else -> HttpTextResponse(500)
+                    }
+                }
+
+                override fun downloadToFile(
+                    urlString: String,
+                    destFile: File,
+                    onProgress: (bytesRead: Long, totalBytes: Long) -> Unit
+                ) = false
+            }
+        )
+        val fallbackRes = fallbackChecker.checkForUpdate("3.0.0", "Tiendat99/XachAndGo")
+        assertTrue(fallbackRes is UpdateCheckResult.UpdateAvailable)
+        assertEquals("3.1.0", (fallbackRes as UpdateCheckResult.UpdateAvailable).release.versionName)
+        assertEquals(
+            listOf(
+                "https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/latest.json",
+                "https://api.github.com/repos/Tiendat99/XachAndGo/releases/latest"
+            ),
+            fallbackUrls
+        )
+    }
 }

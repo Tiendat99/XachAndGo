@@ -56,6 +56,7 @@ import vn.xachandgo.adb.features.AuditBucket
 import vn.xachandgo.adb.ui.AdbConnectionPhase
 import vn.xachandgo.adb.ui.AppLanguage
 import vn.xachandgo.adb.ui.AppStrings
+import vn.xachandgo.adb.ui.FeatureId
 import vn.xachandgo.adb.ui.MainUiState
 import vn.xachandgo.adb.ui.MainViewModel
 import vn.xachandgo.adb.ui.OptimizationPreset
@@ -699,6 +700,16 @@ private fun OptimizationSummaryCard(
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
                                         )
+                                        if (rec.featureId == FeatureId.PRIVATE_DNS) {
+                                            Text(
+                                                text = strings.dnsThirdPartyNotice,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier
+                                                    .padding(top = 2.dp)
+                                                    .testTag("dns_third_party_notice")
+                                            )
+                                        }
                                     }
                                 }
                             }

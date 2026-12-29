@@ -186,4 +186,63 @@ class DriverCatalogValidationTest {
             )
         }
     }
+
+    @Test
+    fun `all 15 drivers match every canonical tweak in _common_json`() {
+        val dir = resolveDriversDir()
+        val commonFile = File(dir, "_common.json")
+        assertTrue("Missing _common.json in ${dir.absolutePath}", commonFile.exists())
+        val common = JSONObject(commonFile.readText(Charsets.UTF_8))
+        assertEquals(1, common.getInt("schemaVersion"))
+        val commonTweaksArr = common.getJSONArray("tweaks")
+        assertEquals(6, commonTweaksArr.length())
+
+        val commonById = linkedMapOf<String, JSONObject>()
+        for (i in 0 until commonTweaksArr.length()) {
+            val tw = commonTweaksArr.getJSONObject(i)
+            val tid = tw.getString("id")
+            assertTrue("Duplicate tweak $tid in _common.json", commonById.put(tid, tw) == null)
+        }
+
+        val manifest = JSONObject(File(dir, "manifest.json").readText(Charsets.UTF_8))
+        val drivers = manifest.getJSONArray("drivers")
+        assertTrue("Expected at least 15 drivers", drivers.length() >= 15)
+
+        for (i in 0 until drivers.length()) {
+            val fileName = drivers.getJSONObject(i).getString("file")
+            val drv = JSONObject(File(dir, fileName).readText(Charsets.UTF_8))
+            val tweaksArr = drv.getJSONArray("tweaks")
+            val driverById = mutableMapOf<String, JSONObject>()
+            for (t in 0 until tweaksArr.length()) {
+                val tw = tweaksArr.getJSONObject(t)
+                driverById[tw.getString("id")] = tw
+            }
+            commonById.forEach { (tid, canonical) ->
+                val actual = driverById[tid]
+                assertNotNull("$fileName is missing common tweak '$tid' from _common.json", actual)
+                assertTrue(
+                    "$fileName tweak '$tid' drifted from _common.json",
+                    jsonEqual(canonical, actual)
+                )
+            }
+        }
+    }
+
+    private fun jsonEqual(expected: Any?, actual: Any?): Boolean = when {
+        expected === actual -> true
+        expected == null || actual == null -> false
+        expected is JSONObject && actual is JSONObject -> {
+            val expectedKeys = expected.keys().asSequence().toSet()
+            val actualKeys = actual.keys().asSequence().toSet()
+            expectedKeys == actualKeys && expectedKeys.all { key ->
+                jsonEqual(expected.get(key), actual.get(key))
+            }
+        }
+        expected is org.json.JSONArray && actual is org.json.JSONArray -> {
+            expected.length() == actual.length() && (0 until expected.length()).all { idx ->
+                jsonEqual(expected.get(idx), actual.get(idx))
+            }
+        }
+        else -> expected == actual
+    }
 }

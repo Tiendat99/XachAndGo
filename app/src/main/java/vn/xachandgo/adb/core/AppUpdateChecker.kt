@@ -113,10 +113,30 @@ class GitHubUpdateChecker(
             return@withContext UpdateCheckResult.Error("Cấu hình kho GitHub chưa hợp lệ ($githubRepo).")
         }
 
+        val uaHeader = "XachAndGo-Android/${currentVersion.ifBlank { "1.0" }}"
+        val staticManifestUrl = "https://raw.githubusercontent.com/$cleanRepo/main/latest.json"
+        val manifestResp = httpClient.getText(
+            staticManifestUrl,
+            mapOf("User-Agent" to uaHeader)
+        )
+        if (manifestResp.code == 200) {
+            val manifestRelease = runCatching { parseLatestManifestJson(manifestResp.body.orEmpty()) }.getOrNull()
+            if (manifestRelease != null) {
+                return@withContext if (isNewerVersion(manifestRelease.versionTag, currentVersion)) {
+                    UpdateCheckResult.UpdateAvailable(currentVersion = currentVersion, release = manifestRelease)
+                } else {
+                    UpdateCheckResult.UpToDate(
+                        currentVersion = currentVersion,
+                        latestVersion = manifestRelease.versionName
+                    )
+                }
+            }
+        }
+
         val apiUrl = "https://api.github.com/repos/$cleanRepo/releases/latest"
         val headers = mapOf(
             "Accept" to "application/vnd.github+json",
-            "User-Agent" to "XachAndGo-Android/${currentVersion.ifBlank { "1.0" }}"
+            "User-Agent" to uaHeader
         )
         val resp = httpClient.getText(apiUrl, headers)
         when (resp.code) {
@@ -339,6 +359,40 @@ class GitHubUpdateChecker(
                     }
                 }
             }
+        }
+
+        internal fun parseLatestManifestJson(rawJson: String): AppReleaseInfo? {
+            val obj = JSONObject(rawJson)
+            val rawTag = obj.optString("versionTag").trim()
+            val rawName = obj.optString("versionName").trim()
+            val versionTag = rawTag.ifBlank { rawName }
+            if (versionTag.isBlank()) return null
+            val versionName = rawName.ifBlank { normalizeVersionDisplay(versionTag) }
+            val apkDownloadUrl = obj.optString("apkDownloadUrl").trim()
+            if (apkDownloadUrl.isBlank() || !isHttpsUrl(apkDownloadUrl)) return null
+            val apkFileName = obj.optString("apkFileName").trim().ifBlank { "XachAndGo.apk" }
+            val apkSizeBytes = obj.optLong("apkSizeBytes", 0L).coerceAtLeast(0L)
+            val title = obj.optString("title").trim().ifBlank { "Xach & Go $versionName" }
+            val releaseNotes = obj.optString("releaseNotes").trim()
+            val htmlUrl = obj.optString("htmlUrl").trim()
+            val sha256Url = if (obj.isNull("sha256Url")) {
+                null
+            } else {
+                obj.optString("sha256Url").trim().ifBlank { null }
+            }
+            val publishedAt = obj.optString("publishedAt").trim()
+            return AppReleaseInfo(
+                versionTag = versionTag,
+                versionName = versionName,
+                title = title,
+                releaseNotes = releaseNotes,
+                htmlUrl = htmlUrl,
+                apkDownloadUrl = apkDownloadUrl,
+                apkFileName = apkFileName,
+                apkSizeBytes = apkSizeBytes,
+                sha256Url = sha256Url,
+                publishedAt = publishedAt
+            )
         }
 
         internal fun parseLatestRelease(rawJson: String): AppReleaseInfo? {
@@ -565,10 +619,7 @@ class GitHubUpdateChecker(
                 @Suppress("DEPRECATION")
                 pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
             }
-            val installedVersionCode = installedInfo?.let { info ->
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode
-                else @Suppress("DEPRECATION") info.versionCode.toLong()
-            }
+            val installedVersionCode = installedInfo?.longVersionCode
             val installedDigests = extractSigningSha256Digests(installedInfo?.signingInfo)
             val archiveInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pm.getPackageArchiveInfo(
@@ -583,8 +634,7 @@ class GitHubUpdateChecker(
                 installedVersionCode = installedVersionCode,
                 installedCertSha256 = installedDigests.firstOrNull()
             )
-            val archiveVersionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) archiveInfo.longVersionCode
-            else @Suppress("DEPRECATION") archiveInfo.versionCode.toLong()
+            val archiveVersionCode = archiveInfo.longVersionCode
             val archiveDigests = extractSigningSha256Digests(archiveInfo.signingInfo)
             return compareSigningDigests(
                 installedPackage = context.packageName,

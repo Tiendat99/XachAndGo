@@ -197,7 +197,7 @@ private fun XachAndGoAppContent(
 
     var selectedTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
     var showBugDialog by remember { mutableStateOf(false) }
-    var pendingSaveProfileJson by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingSaveProfileJson by remember { mutableStateOf<String?>(null) }
     var importedProfileJsonDraft by remember { mutableStateOf("") }
     val saveableStateHolder = rememberSaveableStateHolder()
 

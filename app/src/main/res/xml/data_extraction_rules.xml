@@ -6,6 +6,7 @@
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="adb_private.pk8" />
+        <exclude domain="file" path="adb_private.pk8.enc" />
         <exclude domain="file" path="adb_cert.der" />
         <exclude domain="sharedpref" path="xach_and_go_adb_prefs.xml" />
     </device-transfer>

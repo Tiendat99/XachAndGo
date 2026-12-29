@@ -350,6 +350,28 @@ class GitHubDriverLoader(
                 host in allowedHosts
         }.getOrDefault(false)
 
+        internal fun isDefaultPinnedRepoUrl(
+            urlString: String,
+            defaultBaseUrl: String = BuildConfig.DRIVER_BASE_URL
+        ): Boolean {
+            val candidate = runCatching { URI(urlString.trim()) }.getOrNull() ?: return false
+            val defaultUri = runCatching { URI(defaultBaseUrl.trim()) }.getOrNull() ?: return false
+            if (!candidate.scheme.equals("https", ignoreCase = true) ||
+                !defaultUri.scheme.equals("https", ignoreCase = true)
+            ) return false
+            if (candidate.userInfo != null || defaultUri.userInfo != null) return false
+            val candidateHost = candidate.host?.lowercase(Locale.ROOT) ?: return false
+            val defaultHost = defaultUri.host?.lowercase(Locale.ROOT) ?: return false
+            if (candidateHost != defaultHost) return false
+            val candidatePort = if (candidate.port == -1) 443 else candidate.port
+            val defaultPort = if (defaultUri.port == -1) 443 else defaultUri.port
+            if (candidatePort != defaultPort) return false
+            val candidatePath = candidate.normalize().path.orEmpty().trimEnd('/')
+            val defaultPath = defaultUri.normalize().path.orEmpty().trimEnd('/')
+            if (defaultPath.isEmpty()) return false
+            return candidatePath == defaultPath || candidatePath.startsWith("$defaultPath/")
+        }
+
         internal fun verifySha256(content: String, expectedHex: String): Boolean {
             val cleanExpected = expectedHex.trim()
             if (cleanExpected.isBlank()) return false
@@ -362,7 +384,7 @@ class GitHubDriverLoader(
             if (target.isDirectory) return false
             val parent = target.parentFile ?: return false
             if (!parent.exists() && !parent.mkdirs()) return false
-            val tempFile = File(parent, "${target.name}.tmp")
+            val tempFile = File(parent, "${target.name}.${System.nanoTime()}.tmp")
             return try {
                 FileOutputStream(tempFile).use { fos ->
                     fos.write(content.toByteArray(Charsets.UTF_8))

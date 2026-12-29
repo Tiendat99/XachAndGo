@@ -289,6 +289,33 @@ class XachAndGoUiTest {
         assertTrue("Condition timed out after ${timeoutMs}ms", predicate())
     }
 
+    private fun awaitDebouncedProfileNode(tag: String, timeoutMs: Long = 5000L) {
+        // Ensure LaunchedEffect has entered delay(150L) before advancing Compose's virtual clock.
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeBy(200L)
+        var extraAdvances = 0
+        var iterations = 0
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            composeRule.waitForIdle()
+            if (composeRule.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()) return
+            iterations++
+            // Handle rare LaunchedEffect restarts if state.driver finishes loading mid-debounce.
+            if (extraAdvances < 3 && iterations % 5 == 0) {
+                composeRule.mainClock.advanceTimeBy(200L)
+                extraAdvances++
+            }
+            Thread.sleep(10)
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        composeRule.waitForIdle()
+        assertTrue(
+            "Condition timed out after ${timeoutMs}ms waiting for tag '$tag'",
+            composeRule.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
+        )
+    }
+
     @Test
     @Config(sdk = [35], qualifiers = "w320dp-h560dp-night", fontScale = 1.3f)
     fun `non-blocking message invariant keeps main dashboard visible even with 30-line error on narrow high-font screen`() {
@@ -846,9 +873,7 @@ class XachAndGoUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("profile_import_input"))
         composeRule.onNodeWithTag("profile_import_input").performTextReplacement(sampleJson)
-        awaitCondition {
-            composeRule.onAllNodes(hasTestTag("profile_import_preview")).fetchSemanticsNodes().isNotEmpty()
-        }
+        awaitDebouncedProfileNode("profile_import_preview")
         composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("profile_import_preview"))
         composeRule.onNodeWithTag("profile_import_preview").assertIsDisplayed()
         composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("btn_apply_imported_profile"))
@@ -970,9 +995,7 @@ class XachAndGoUiTest {
 
         composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("profile_import_input"))
         composeRule.onNodeWithTag("profile_import_input").assertIsEnabled().performTextReplacement("not-valid-json")
-        awaitCondition {
-            composeRule.onAllNodes(hasTestTag("profile_import_error")).fetchSemanticsNodes().isNotEmpty()
-        }
+        awaitDebouncedProfileNode("profile_import_error")
         composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("profile_import_error"))
         composeRule.onNodeWithTag("profile_import_error").assertIsDisplayed()
         composeRule.onNodeWithTag("btn_apply_imported_profile").assertIsNotEnabled()
@@ -980,9 +1003,7 @@ class XachAndGoUiTest {
         val validJson = """{"schemaVersion":1,"profileName":"Offline Draft","selectedPreset":"BATTERY"}"""
         composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("profile_import_input"))
         composeRule.onNodeWithTag("profile_import_input").performTextReplacement(validJson)
-        awaitCondition {
-            composeRule.onAllNodes(hasTestTag("profile_import_preview")).fetchSemanticsNodes().isNotEmpty()
-        }
+        awaitDebouncedProfileNode("profile_import_preview")
         composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("profile_import_preview"))
         composeRule.onNodeWithTag("profile_import_preview").assertIsDisplayed()
         composeRule.onNodeWithTag("btn_apply_imported_profile").assertIsNotEnabled()

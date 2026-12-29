@@ -416,7 +416,42 @@ fun SettingsRestoreScreen(
             }
         }
 
-        // 5. Advanced Diagnostics (unified expandable card, collapsed by default)
+        // 5. Privacy & Risk Notice (T-14b)
+        item(key = "privacy_notice_header") {
+            SectionHeader(title = strings.sectionPrivacyNoticeTitle)
+        }
+
+        item(key = "privacy_notice_card") {
+            GroupedSurface(modifier = Modifier.testTag("privacy_notice_card")) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "• ${strings.privacyKeyStorageNote}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "• ${strings.privacyNoTelemetryNote}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "• ${strings.privacyDnsNote}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "• ${strings.privacyRiskRollbackNote}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        // 6. Advanced Diagnostics (unified expandable card, collapsed by default)
         item(key = "advanced_diagnostics_card") {
             ExpandableSectionCard(
                 title = strings.sectionAdvancedDiagTitle,

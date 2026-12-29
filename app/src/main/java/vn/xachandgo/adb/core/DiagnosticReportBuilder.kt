@@ -28,6 +28,9 @@ object DiagnosticReportBuilder {
     private val PUBLIC_IPV4_PORT_REGEX = Regex(
         "(?<![\\d.])(?:$IPV4_OCTET\\.){3}$IPV4_OCTET(?::\\d{1,5})?(?![\\d.])"
     )
+    private val VERSION_LABEL_PREFIX_REGEX = Regex(
+        "(?i)(?:\\bv|(?:^|[^\\p{L}\\d_])(?:version|ver|build|code|release)[\\s:=]+)$"
+    )
     private const val IPV6_CORE =
         "(?:" +
             "(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}" +
@@ -60,7 +63,14 @@ object DiagnosticReportBuilder {
         cleaned = LOCAL_IP_PORT_REGEX.replace(cleaned, "<local-ip>")
         cleaned = BRACKETED_IPV6_REGEX.replace(cleaned, "<ipv6>")
         cleaned = IPV6_REGEX.replace(cleaned, "<ipv6>")
-        cleaned = PUBLIC_IPV4_PORT_REGEX.replace(cleaned, "<ip>")
+        cleaned = PUBLIC_IPV4_PORT_REGEX.replace(cleaned) { match ->
+            val before = cleaned.substring(maxOf(0, match.range.first - 20), match.range.first)
+            if (!match.value.contains(':') && VERSION_LABEL_PREFIX_REGEX.containsMatchIn(before)) {
+                match.value
+            } else {
+                "<ip>"
+            }
+        }
         return cleaned
     }
 

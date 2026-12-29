@@ -34,7 +34,10 @@ class AppStringsTest {
             vi.adbGateTitle, vi.adbGateTweaksDesc, vi.adbGateAppsDesc,
             vi.adbGatePre2020Desc, vi.btnGoConnectAdb,
             vi.rollbackNeedAdbHint, vi.profileApplyNeedAdbHint,
-            vi.dnsCustomToggle, vi.dnsCustomHide
+            vi.dnsCustomToggle, vi.dnsCustomHide,
+            vi.sectionPrivacyNoticeTitle, vi.privacyKeyStorageNote,
+            vi.privacyNoTelemetryNote, vi.privacyDnsNote,
+            vi.privacyRiskRollbackNote, vi.dnsThirdPartyNotice
         )
         val forbiddenMixedFragments = listOf(
             "ADB Online", "Whitelist Doze", "AppOps", "Port ghép", "Phone", "Tablet",
@@ -80,7 +83,10 @@ class AppStringsTest {
             en.adbGateTitle, en.adbGateTweaksDesc, en.adbGateAppsDesc,
             en.adbGatePre2020Desc, en.btnGoConnectAdb,
             en.rollbackNeedAdbHint, en.profileApplyNeedAdbHint,
-            en.dnsCustomToggle, en.dnsCustomHide
+            en.dnsCustomToggle, en.dnsCustomHide,
+            en.sectionPrivacyNoticeTitle, en.privacyKeyStorageNote,
+            en.privacyNoTelemetryNote, en.privacyDnsNote,
+            en.privacyRiskRollbackNote, en.dnsThirdPartyNotice
         )
         val viChars = Regex("[ăâđêôơưàáạảãằắặẳẵầấậẩẫèéẹẻẽềếệểễìíịỉĩòóọỏõồốộổỗờớợởỡùúụủũừứựửữỳýỵỷỹ]", RegexOption.IGNORE_CASE)
         uiValues.forEach { text ->
