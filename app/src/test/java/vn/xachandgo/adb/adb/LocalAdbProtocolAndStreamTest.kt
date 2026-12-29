@@ -495,6 +495,76 @@ class LocalAdbProtocolAndStreamTest {
         session.close()
     }
 
+    @Test
+    fun `PersistentAdbShellSession reuses daemon abort executor threads across timeouts`() = runBlocking {
+        val abortThreads = CopyOnWriteArrayList<String>()
+        val allDaemon = AtomicBoolean(true)
+        val session = PersistentAdbShellSession {
+            object : AdbShellStream {
+                private val pipedIn = PipedInputStream(4096)
+                private val pipedOut = PipedOutputStream(pipedIn)
+                private val outBuf = ByteArrayOutputStream()
+                @Volatile private var closed = false
+                private var initDone = false
+
+                override val isClosed: Boolean get() = closed
+                override val inputStream: InputStream = pipedIn
+                override val outputStream: OutputStream = object : OutputStream() {
+                    override fun write(b: Int) {
+                        if (closed) throw IOException("Stream closed")
+                        outBuf.write(b)
+                        if (b == '\n'.code) {
+                            val line = outBuf.toString(StandardCharsets.UTF_8.name())
+                            outBuf.reset()
+                            if (!initDone) {
+                                initDone = true
+                                val nonce = Regex("'([a-f0-9]+)'").find(line)?.groupValues?.get(1) ?: return
+                                pipedOut.write("__XG_INIT_${nonce}__\n".toByteArray(StandardCharsets.UTF_8))
+                                pipedOut.flush()
+                            }
+                        }
+                    }
+                }
+
+                override fun close() {
+                    closed = true
+                    runCatching { pipedOut.close() }
+                    runCatching { pipedIn.close() }
+                }
+            }
+        }
+
+        repeat(6) { idx ->
+            val timedOut = try {
+                session.exec(
+                    command = "echo hang_$idx",
+                    timeoutMs = 80L,
+                    onTimeout = {
+                        val t = Thread.currentThread()
+                        if (!t.isDaemon) allDaemon.set(false)
+                        abortThreads += t.name
+                    }
+                )
+                false
+            } catch (_: SocketTimeoutException) {
+                true
+            }
+            assertTrue("Expected timeout on iteration $idx", timedOut)
+            awaitCondition(timeoutMs = 1000L) { abortThreads.size == idx + 1 }
+        }
+
+        assertTrue("All abort executor threads must be daemon threads", allDaemon.get())
+        assertTrue(
+            "Expected xg-adb-abort-* thread naming, got: $abortThreads",
+            abortThreads.all { it.startsWith("xg-adb-abort-") }
+        )
+        assertTrue(
+            "Expected executor thread reuse (<= 4 distinct threads), got: ${abortThreads.toSet()}",
+            abortThreads.toSet().size <= 4
+        )
+        session.close()
+    }
+
     private fun awaitCondition(timeoutMs: Long = 5000L, predicate: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {

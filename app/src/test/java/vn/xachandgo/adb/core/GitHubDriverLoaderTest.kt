@@ -326,4 +326,59 @@ class GitHubDriverLoaderTest {
             Locale.setDefault(prevLocale)
         }
     }
+
+    @Test
+    fun `offline fallback rejects unlisted and tampered cached drivers fail-closed without manifest match`() = runBlocking {
+        // Case 1: Cached driver file exists matching manufacturer/region name, but NO manifest.json
+        File(cacheDir, "xiaomi_cn.json").writeText(sampleDriverJson("xiaomi_cn", "Unverified"))
+        File(cacheDir, "generic_global.json").writeText(sampleDriverJson("generic_global", "Unverified Generic"))
+        val loader = GitHubDriverLoader(context, httpFetcher = { null })
+
+        val noManifestRes = loader.loadForDevice(
+            TestFixtures.device(manufacturer = "Xiaomi", romRegion = RomRegion.CN),
+            "https://example.test/drivers/"
+        )
+        assertTrue("Unlisted cached file must be rejected without manifest.json", noManifestRes is DriverLoadResult.Error)
+
+        // Case 2: manifest.json exists, but cached driver file is tampered (SHA-256 mismatch)
+        val goodDriver = sampleDriverJson("xiaomi_cn", "Xiaomi CN")
+        val manifest = """
+            {
+              "schemaVersion": 1,
+              "drivers": [
+                {"id": "xiaomi_cn", "region": "CN", "file": "xiaomi_cn.json", "manufacturers": ["xiaomi"], "sha256": "${sha256(goodDriver)}"}
+              ]
+            }
+        """.trimIndent()
+        File(cacheDir, "manifest.json").writeText(manifest)
+        File(cacheDir, "xiaomi_cn.json").writeText(sampleDriverJson("xiaomi_cn", "Tampered Offline"))
+
+        val tamperedOfflineRes = loader.loadForDevice(
+            TestFixtures.device(manufacturer = "Xiaomi", romRegion = RomRegion.CN),
+            "https://example.test/drivers/"
+        )
+        assertTrue("Tampered cached file must be rejected even offline", tamperedOfflineRes is DriverLoadResult.Error)
+
+        // Case 3: manifest.json exists with empty sha256 -> still rejected fail-closed
+        val emptyShaManifest = """
+            {
+              "schemaVersion": 1,
+              "drivers": [
+                {"id": "xiaomi_cn", "region": "CN", "file": "xiaomi_cn.json", "manufacturers": ["xiaomi"], "sha256": ""}
+              ]
+            }
+        """.trimIndent()
+        File(cacheDir, "manifest.json").writeText(emptyShaManifest)
+        val emptyShaOfflineRes = loader.loadForDevice(
+            TestFixtures.device(manufacturer = "Xiaomi", romRegion = RomRegion.CN),
+            "https://example.test/drivers/"
+        )
+        assertTrue("Manifest entry without SHA-256 must be rejected offline", emptyShaOfflineRes is DriverLoadResult.Error)
+
+        // Case 4: writeTextAtomic writes cleanly without leaving .tmp files
+        val target = File(cacheDir, "atomic_test.json")
+        assertTrue(GitHubDriverLoader.writeTextAtomic(target, goodDriver))
+        assertEquals(goodDriver, target.readText(Charsets.UTF_8))
+        assertFalse(File(cacheDir, "atomic_test.json.tmp").exists())
+    }
 }

@@ -20,7 +20,6 @@ import java.net.NetworkInterface
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 enum class AdbServiceType(val nsdType: String) {
@@ -144,10 +143,48 @@ class WirelessAdbDiscovery(
         val serviceKey: String
     )
 
+    internal interface NsdOps {
+        fun discoverServices(
+            serviceType: String,
+            protocolType: Int,
+            listener: NsdManager.DiscoveryListener
+        )
+
+        fun stopServiceDiscovery(listener: NsdManager.DiscoveryListener)
+
+        fun resolveService(
+            serviceInfo: NsdServiceInfo,
+            listener: NsdManager.ResolveListener
+        )
+    }
+
     private val appContext = context.applicationContext
     private val nsdManager: NsdManager? by lazy {
         appContext.getSystemService(Context.NSD_SERVICE) as? NsdManager
     }
+    private val realNsdOps: NsdOps? by lazy {
+        nsdManager?.let { manager ->
+            object : NsdOps {
+                override fun discoverServices(
+                    serviceType: String,
+                    protocolType: Int,
+                    listener: NsdManager.DiscoveryListener
+                ) = manager.discoverServices(serviceType, protocolType, listener)
+
+                override fun stopServiceDiscovery(listener: NsdManager.DiscoveryListener) =
+                    manager.stopServiceDiscovery(listener)
+
+                @Suppress("DEPRECATION")
+                override fun resolveService(
+                    serviceInfo: NsdServiceInfo,
+                    listener: NsdManager.ResolveListener
+                ) = manager.resolveService(serviceInfo, listener)
+            }
+        }
+    }
+    internal var nsdOpsOverride: NsdOps? = null
+
+    private fun currentNsdOps(): NsdOps? = nsdOpsOverride ?: realNsdOps
     private val multicastLock: WifiManager.MulticastLock? by lazy {
         runCatching {
             val wm = appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
@@ -165,7 +202,8 @@ class WirelessAdbDiscovery(
     private val resolveQueue = ConcurrentLinkedQueue<QueuedResolve>()
     private val queuedServiceKeys = ConcurrentHashMap.newKeySet<String>()
     private val lostServiceKeys = ConcurrentHashMap.newKeySet<String>()
-    private val resolving = AtomicBoolean(false)
+    private val resolveTokenSeq = AtomicLong(0L)
+    private val activeResolveToken = AtomicLong(0L)
 
     private val pairingGeneration = AtomicLong(0L)
     private val connectGeneration = AtomicLong(0L)
@@ -228,7 +266,7 @@ class WirelessAdbDiscovery(
             resolveQueue.clear()
             queuedServiceKeys.clear()
             lostServiceKeys.clear()
-            resolving.set(false)
+            activeResolveToken.set(0L)
             releaseMulticastLockLocked()
             return
         }
@@ -249,7 +287,7 @@ class WirelessAdbDiscovery(
     }
 
     private fun startTypeLocked(type: AdbServiceType) {
-        val manager = nsdManager ?: return
+        val ops = currentNsdOps() ?: return
         val existing = if (type == AdbServiceType.TLS_PAIRING) pairingListener else connectListener
         if (existing != null) return
 
@@ -263,7 +301,7 @@ class WirelessAdbDiscovery(
             _state.update { it.copy(isScanningConnect = true) }
         }
         runCatching {
-            manager.discoverServices(type.nsdType, NsdManager.PROTOCOL_DNS_SD, listener)
+            ops.discoverServices(type.nsdType, NsdManager.PROTOCOL_DNS_SD, listener)
         }.onFailure {
             if (generationCounter(type).get() == gen) {
                 if (type == AdbServiceType.TLS_PAIRING) {
@@ -278,7 +316,7 @@ class WirelessAdbDiscovery(
     }
 
     private fun stopTypeLocked(type: AdbServiceType, clearEndpoint: Boolean) {
-        val manager = nsdManager
+        val ops = currentNsdOps()
         generationCounter(type).incrementAndGet()
         val listener = if (type == AdbServiceType.TLS_PAIRING) {
             pairingListener.also { pairingListener = null }
@@ -286,7 +324,7 @@ class WirelessAdbDiscovery(
             connectListener.also { connectListener = null }
         }
         listener?.let {
-            runCatching { manager?.stopServiceDiscovery(it) }
+            runCatching { ops?.stopServiceDiscovery(it) }
         }
         val prefix = "${type.name}:"
         lostServiceKeys.removeIf { it.startsWith(prefix) }
@@ -387,47 +425,59 @@ class WirelessAdbDiscovery(
     }
 
     private fun drainResolveQueue() {
-        if (!resolving.compareAndSet(false, true)) return
         while (true) {
+            if (activeResolveToken.get() != 0L) return
+            val nextToken = resolveTokenSeq.incrementAndGet()
+            if (!activeResolveToken.compareAndSet(0L, nextToken)) return
+
             val next = resolveQueue.poll()
             if (next == null) {
-                resolving.set(false)
-                return
+                activeResolveToken.compareAndSet(nextToken, 0L)
+                if (resolveQueue.isEmpty()) return
+                continue
             }
             if (next.info.serviceName.orEmpty().isNotEmpty()) {
                 queuedServiceKeys.remove(next.serviceKey)
             }
-            if (generationCounter(next.type).get() != next.generation) continue
-            if (next.info.serviceName.orEmpty().isNotEmpty() && lostServiceKeys.contains(next.serviceKey)) continue
+            if (generationCounter(next.type).get() != next.generation ||
+                (next.info.serviceName.orEmpty().isNotEmpty() && lostServiceKeys.contains(next.serviceKey))
+            ) {
+                activeResolveToken.compareAndSet(nextToken, 0L)
+                continue
+            }
 
-            val manager = nsdManager
-            if (manager == null) {
-                resolving.set(false)
+            val ops = currentNsdOps()
+            if (ops == null) {
+                activeResolveToken.compareAndSet(nextToken, 0L)
                 return
             }
             try {
-                @Suppress("DEPRECATION")
-                manager.resolveService(next.info, object : NsdManager.ResolveListener {
+                ops.resolveService(next.info, object : NsdManager.ResolveListener {
                     override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
-                        if (generationCounter(next.type).get() != next.generation) return
-                        resolving.set(false)
-                        drainResolveQueue()
+                        finishResolve(nextToken)
                     }
 
                     override fun onServiceResolved(serviceInfo: NsdServiceInfo) {
-                        if (generationCounter(next.type).get() != next.generation) return
-                        val callbackGen = next.generation
-                        probeScope.launch {
-                            handleResolvedService(next.type, serviceInfo, expectedGeneration = callbackGen)
+                        if (generationCounter(next.type).get() == next.generation) {
+                            val callbackGen = next.generation
+                            probeScope.launch {
+                                handleResolvedService(next.type, serviceInfo, expectedGeneration = callbackGen)
+                            }
                         }
-                        resolving.set(false)
-                        drainResolveQueue()
+                        finishResolve(nextToken)
                     }
                 })
                 return
             } catch (_: Throwable) {
+                activeResolveToken.compareAndSet(nextToken, 0L)
                 // Continue draining remaining entries in queue.
             }
+        }
+    }
+
+    private fun finishResolve(token: Long) {
+        if (activeResolveToken.compareAndSet(token, 0L)) {
+            drainResolveQueue()
         }
     }
 

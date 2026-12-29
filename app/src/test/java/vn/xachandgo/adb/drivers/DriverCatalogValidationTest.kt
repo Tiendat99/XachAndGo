@@ -48,6 +48,14 @@ class DriverCatalogValidationTest {
         val drivers = manifest.getJSONArray("drivers")
         assertTrue("Expected at least 15 drivers", drivers.length() >= 15)
 
+        val userFacingNoAutoDisable = setOf(
+            "com.android.printspooler",
+            "com.google.android.apps.wellbeing",
+            "com.google.android.apps.tachyon",
+            "com.google.android.wallpaper.livepicker",
+            "com.android.dreams.basic",
+            "com.android.dreams.phototable"
+        )
         val validTiers = setOf("Recommended", "Advanced", "Expert", "Unsafe")
         for (i in 0 until drivers.length()) {
             val entry = drivers.getJSONObject(i)
@@ -100,6 +108,9 @@ class DriverCatalogValidationTest {
                 assertTrue("Invalid protected package $pkg in $fileName", SafetyGate.isValidPackageName(pkg))
                 protectedSet += pkg
             }
+            if (id == "generic_global") {
+                assertTrue("generic_global must declare launcher protectedPackages", protectedSet.isNotEmpty())
+            }
 
             val bloatArr = drv.getJSONArray("bloatware")
             assertTrue("Expected non-empty bloatware list in $fileName", bloatArr.length() > 0)
@@ -117,6 +128,18 @@ class DriverCatalogValidationTest {
                     "Bloatware $pkg overlaps protectedPackages in $fileName",
                     pkg in protectedSet
                 )
+                if (pkg in userFacingNoAutoDisable) {
+                    assertFalse(
+                        "User-facing feature $pkg must not be Recommended in $fileName",
+                        removal.equals("Recommended", ignoreCase = true)
+                    )
+                }
+                if (id == "xiaomi_cn") {
+                    assertFalse(
+                        "xiaomi_cn must not include global ad package com.miui.msa.global",
+                        pkg == "com.miui.msa.global"
+                    )
+                }
             }
         }
     }

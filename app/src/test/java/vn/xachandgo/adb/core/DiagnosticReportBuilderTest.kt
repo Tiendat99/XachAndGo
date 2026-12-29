@@ -138,4 +138,39 @@ class DiagnosticReportBuilderTest {
         assertFalse(encodedUrl.contains("654321"))
         assertFalse(encodedUrl.contains("192.168.1.9"))
     }
+
+    @Test
+    fun `sanitizeText redacts IPv6, public IPv4, and pairing-context codes while keeping versions and timestamps intact`() {
+        val raw = buildString {
+            append("App v3.0.0 at 2026-12-28 08:15:42 | ")
+            append("pub=203.0.113.42:5555 dns=8.8.8.8 | ")
+            append("v6=fe80::1ff:fe23:4567:890a%wlan0 | ")
+            append("br=[2001:db8::1]:37123 | ")
+            append("full=2001:0db8:0000:0000:0000:ff00:0042:8329 | ")
+            append("mapped=::ffff:198.51.100.7 | ")
+            append("Pairing failed: 456789 | ")
+            append("Ghép đôi lỗi 654 321 | ")
+            append("Ghép nối 112-233 | ")
+            append("pairing port 37123 | ")
+            append("MyClass::method | ")
+            append("barcode 123456")
+        }
+        val clean = DiagnosticReportBuilder.sanitizeText(raw)
+
+        assertTrue("Expected version v3.0.0 preserved: $clean", clean.contains("v3.0.0"))
+        assertTrue("Expected timestamp 08:15:42 preserved: $clean", clean.contains("08:15:42"))
+        assertTrue("Expected pairing port 37123 preserved: $clean", clean.contains("pairing port 37123"))
+        assertTrue("Expected MyClass::method preserved: $clean", clean.contains("MyClass::method"))
+        assertTrue("Expected barcode 123456 preserved: $clean", clean.contains("barcode 123456"))
+
+        assertFalse("Public IPv4 leaked: $clean", clean.contains("203.0.113.42"))
+        assertFalse("DNS IPv4 leaked: $clean", clean.contains("8.8.8.8"))
+        assertFalse("Link-local IPv6 leaked: $clean", clean.contains("fe80::1ff"))
+        assertFalse("Bracketed IPv6 leaked: $clean", clean.contains("2001:db8::1"))
+        assertFalse("Full IPv6 leaked: $clean", clean.contains("ff00:0042:8329"))
+        assertFalse("Mapped IPv6 leaked: $clean", clean.contains("198.51.100.7"))
+        assertFalse("Pairing code leaked: $clean", clean.contains("456789"))
+        assertFalse("Spaced VN pairing code leaked: $clean", clean.contains("654 321"))
+        assertFalse("Dashed VN pairing code leaked: $clean", clean.contains("112-233"))
+    }
 }

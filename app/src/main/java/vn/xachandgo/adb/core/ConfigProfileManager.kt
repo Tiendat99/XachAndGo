@@ -72,6 +72,7 @@ sealed interface ProfileParseResult {
  */
 object ConfigProfileManager {
     const val SCHEMA_VERSION = 1
+    const val MAX_PROFILE_BYTES = 256 * 1024 // 256 KB UTF-8
     private val TWEAK_ID_REGEX = Regex("^[a-z][a-z0-9_]{1,47}$")
 
     fun encodeAppGroups(groups: List<SavedAppGroup>): String =
@@ -241,6 +242,11 @@ object ConfigProfileManager {
         targetDevice: DeviceInfo? = null,
         targetDriver: OemDriver? = null
     ): ProfileParseResult {
+        if (jsonText.toByteArray(Charsets.UTF_8).size > MAX_PROFILE_BYTES) {
+            return ProfileParseResult.Invalid(
+                "Nội dung cấu hình vượt quá giới hạn an toàn (${MAX_PROFILE_BYTES / 1024} KB)."
+            )
+        }
         val trimmed = jsonText.trim()
         if (trimmed.isEmpty()) {
             return ProfileParseResult.Invalid("Nội dung cấu hình JSON đang trống.")
@@ -323,10 +329,29 @@ object ConfigProfileManager {
             .filter { TWEAK_ID_REGEX.matches(it) }
             .distinct()
 
-        val notifPkgs = readValidPackageArray(obj.optJSONArray("notificationPackages"), allowCore = true)
-        val disabledPkgs = readValidPackageArray(obj.optJSONArray("disabledPackages"), allowCore = false)
-        val frozenPkgs = readValidPackageArray(obj.optJSONArray("frozenPackages"), allowCore = false)
-        val restrictedPkgs = readValidPackageArray(obj.optJSONArray("restrictedPackages"), allowCore = false)
+        val blockedPackages = ProtectedPackages.ESSENTIAL_PROTECTED + targetDriver?.protectedPackages.orEmpty()
+        val notifPkgs = readValidPackageArray(
+            arr = obj.optJSONArray("notificationPackages"),
+            blockedPackages = emptySet()
+        )
+        val disabledPkgs = readValidPackageArray(
+            arr = obj.optJSONArray("disabledPackages"),
+            blockedPackages = blockedPackages,
+            fieldLabel = "disabledPackages",
+            warnings = warnings
+        )
+        val frozenPkgs = readValidPackageArray(
+            arr = obj.optJSONArray("frozenPackages"),
+            blockedPackages = blockedPackages,
+            fieldLabel = "frozenPackages",
+            warnings = warnings
+        )
+        val restrictedPkgs = readValidPackageArray(
+            arr = obj.optJSONArray("restrictedPackages"),
+            blockedPackages = blockedPackages,
+            fieldLabel = "restrictedPackages",
+            warnings = warnings
+        )
         val savedGroups = decodeAppGroups(obj.optJSONArray("savedAppGroups")?.toString())
 
         val profile = ExportedConfigProfile(
@@ -369,10 +394,27 @@ object ConfigProfileManager {
         }
     }
 
-    private fun readValidPackageArray(arr: JSONArray?, allowCore: Boolean): List<String> =
-        readStringArray(arr)
-            .filter { pkg ->
-                SafetyGate.isValidPackageName(pkg) && (allowCore || pkg !in ProtectedPackages.ESSENTIAL_PROTECTED)
+    private fun readValidPackageArray(
+        arr: JSONArray?,
+        blockedPackages: Set<String>,
+        fieldLabel: String? = null,
+        warnings: MutableList<String>? = null
+    ): List<String> {
+        val raw = readStringArray(arr)
+        val filteredProtected = mutableListOf<String>()
+        val result = buildList {
+            for (pkg in raw) {
+                if (!SafetyGate.isValidPackageName(pkg)) continue
+                if (pkg in blockedPackages) {
+                    filteredProtected += pkg
+                    continue
+                }
+                add(pkg)
             }
-            .distinct()
+        }.distinct()
+        if (filteredProtected.isNotEmpty() && fieldLabel != null && warnings != null) {
+            warnings += "Đã lọc bỏ gói được bảo vệ khỏi $fieldLabel: ${filteredProtected.distinct().joinToString(", ")}"
+        }
+        return result
+    }
 }

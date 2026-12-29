@@ -915,19 +915,46 @@ class OptimizationEngine(
             is SafetyDecision.Blocked -> return ShellResult(-1, "", check.reason)
             SafetyDecision.Allowed -> Unit
         }
-        val res = normalizeShellFailure(
-            adb.execBatch(
-                listOf(
-                    "settings put global development_settings_enabled 0",
-                    "settings put global adb_wifi_enabled 0",
-                    "settings put global adb_enabled 0"
-                )
-            )
+        val devRes = normalizeShellFailure(
+            adb.exec("settings put global development_settings_enabled 0")
         )
-        if (res.isSuccess) {
-            adb.disconnectSession()
+        if (!devRes.isSuccess) {
+            return devRes
         }
-        return res
+
+        val adbRes = normalizeShellFailure(
+            adb.exec("settings put global adb_enabled 0")
+        )
+        if (!adbRes.isSuccess) {
+            val detail = adbRes.error.ifBlank { adbRes.output }.ifBlank { "exit ${adbRes.exitCode}" }
+            return ShellResult(
+                adbRes.exitCode,
+                adbRes.output,
+                "Đã tắt Tùy chọn nhà phát triển nhưng tắt adb_enabled thất bại: $detail"
+            )
+        }
+
+        val wifiRes = if (adb.isSessionConnected) {
+            normalizeShellFailure(adb.exec("settings put global adb_wifi_enabled 0"))
+        } else {
+            // Turning off adb_enabled already tore down the active adbd session cleanly.
+            ShellResult(0, "")
+        }
+        if (wifiRes.isSuccess) {
+            adb.disconnectSession()
+            return wifiRes
+        }
+        // Step 2 (adb_enabled 0) may have already stopped adbd cleanly right as step 3 ran.
+        if (!adb.isSessionConnected) {
+            adb.disconnectSession()
+            return ShellResult(0, "")
+        }
+        val wifiDetail = wifiRes.error.ifBlank { wifiRes.output }.ifBlank { "exit ${wifiRes.exitCode}" }
+        return ShellResult(
+            wifiRes.exitCode,
+            wifiRes.output,
+            "Đã tắt Tùy chọn nhà phát triển & adb_enabled nhưng tắt adb_wifi_enabled thất bại: $wifiDetail"
+        )
     }
 
     suspend fun setWindowBlursDisabled(device: DeviceInfo, driver: OemDriver?, disable: Boolean): ShellResult {

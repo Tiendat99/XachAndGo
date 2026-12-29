@@ -250,6 +250,12 @@ class GitHubUpdateChecker(
                 "Lỗi bảo mật: File APK tải về không đúng mã gói ứng dụng (${appContext.packageName})."
             )
         }
+        if (signingCheck.isDowngrade) {
+            targetFile.delete()
+            return@withContext ApkDownloadResult.Error(
+                "Lỗi bảo mật: Từ chối hạ cấp phiên bản ứng dụng (versionCode ${signingCheck.archiveVersionCode} < ${signingCheck.installedVersionCode})."
+            )
+        }
         if (!verified && !signingCheck.matches) {
             targetFile.delete()
             return@withContext ApkDownloadResult.Error(
@@ -277,6 +283,7 @@ class GitHubUpdateChecker(
             "github.com",
             "api.github.com",
             "objects.githubusercontent.com",
+            "release-assets.githubusercontent.com",
             "raw.githubusercontent.com"
         )
 
@@ -489,6 +496,9 @@ class GitHubUpdateChecker(
         internal data class ApkSigningComparison(
             val matches: Boolean,
             val packageMismatch: Boolean = false,
+            val isDowngrade: Boolean = false,
+            val installedVersionCode: Long? = null,
+            val archiveVersionCode: Long? = null,
             val installedCertSha256: String? = null,
             val downloadedCertSha256: String? = null
         )
@@ -497,12 +507,29 @@ class GitHubUpdateChecker(
             installedPackage: String,
             archivePackage: String?,
             installedDigests: Set<String>,
-            archiveDigests: Set<String>
+            archiveDigests: Set<String>,
+            installedVersionCode: Long? = null,
+            archiveVersionCode: Long? = null
         ): ApkSigningComparison {
             if (!archivePackage.isNullOrBlank() && archivePackage != installedPackage) {
                 return ApkSigningComparison(
                     matches = false,
                     packageMismatch = true,
+                    installedVersionCode = installedVersionCode,
+                    archiveVersionCode = archiveVersionCode,
+                    installedCertSha256 = installedDigests.firstOrNull(),
+                    downloadedCertSha256 = archiveDigests.firstOrNull()
+                )
+            }
+            val isDowngrade = installedVersionCode != null &&
+                archiveVersionCode != null &&
+                archiveVersionCode < installedVersionCode
+            if (isDowngrade) {
+                return ApkSigningComparison(
+                    matches = false,
+                    isDowngrade = true,
+                    installedVersionCode = installedVersionCode,
+                    archiveVersionCode = archiveVersionCode,
                     installedCertSha256 = installedDigests.firstOrNull(),
                     downloadedCertSha256 = archiveDigests.firstOrNull()
                 )
@@ -511,6 +538,8 @@ class GitHubUpdateChecker(
             if (installedDigests.isEmpty() || archiveDigests.isEmpty()) {
                 return ApkSigningComparison(
                     matches = false,
+                    installedVersionCode = installedVersionCode,
+                    archiveVersionCode = archiveVersionCode,
                     installedCertSha256 = installedDigests.firstOrNull(),
                     downloadedCertSha256 = archiveDigests.firstOrNull()
                 )
@@ -518,6 +547,8 @@ class GitHubUpdateChecker(
             val matches = installedDigests.intersect(archiveDigests).isNotEmpty()
             return ApkSigningComparison(
                 matches = matches,
+                installedVersionCode = installedVersionCode,
+                archiveVersionCode = archiveVersionCode,
                 installedCertSha256 = installedDigests.firstOrNull(),
                 downloadedCertSha256 = archiveDigests.firstOrNull()
             )
@@ -534,6 +565,10 @@ class GitHubUpdateChecker(
                 @Suppress("DEPRECATION")
                 pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
             }
+            val installedVersionCode = installedInfo?.let { info ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode
+                else @Suppress("DEPRECATION") info.versionCode.toLong()
+            }
             val installedDigests = extractSigningSha256Digests(installedInfo?.signingInfo)
             val archiveInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pm.getPackageArchiveInfo(
@@ -545,23 +580,39 @@ class GitHubUpdateChecker(
                 pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
             } ?: return ApkSigningComparison(
                 matches = false,
+                installedVersionCode = installedVersionCode,
                 installedCertSha256 = installedDigests.firstOrNull()
             )
+            val archiveVersionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) archiveInfo.longVersionCode
+            else @Suppress("DEPRECATION") archiveInfo.versionCode.toLong()
             val archiveDigests = extractSigningSha256Digests(archiveInfo.signingInfo)
             return compareSigningDigests(
                 installedPackage = context.packageName,
                 archivePackage = archiveInfo.packageName,
                 installedDigests = installedDigests,
-                archiveDigests = archiveDigests
+                archiveDigests = archiveDigests,
+                installedVersionCode = installedVersionCode,
+                archiveVersionCode = archiveVersionCode
             )
         }
 
-        private fun extractSigningSha256Digests(signingInfo: SigningInfo?): Set<String> {
+        internal fun selectSigningCertificates(
+            hasMultipleSigners: Boolean,
+            apkContentsSigners: Array<android.content.pm.Signature>?,
+            signingCertificateHistory: Array<android.content.pm.Signature>?
+        ): Array<android.content.pm.Signature>? = if (hasMultipleSigners) {
+            apkContentsSigners
+        } else {
+            signingCertificateHistory?.takeIf { it.isNotEmpty() } ?: apkContentsSigners
+        }
+
+        internal fun extractSigningSha256Digests(signingInfo: SigningInfo?): Set<String> {
             if (signingInfo == null) return emptySet()
-            val signers = buildList {
-                signingInfo.apkContentsSigners?.let { addAll(it) }
-                signingInfo.signingCertificateHistory?.let { addAll(it) }
-            }
+            val signers = selectSigningCertificates(
+                hasMultipleSigners = signingInfo.hasMultipleSigners(),
+                apkContentsSigners = signingInfo.apkContentsSigners,
+                signingCertificateHistory = signingInfo.signingCertificateHistory
+            ) ?: return emptySet()
             if (signers.isEmpty()) return emptySet()
             val md = MessageDigest.getInstance("SHA-256")
             return signers.map { sig ->

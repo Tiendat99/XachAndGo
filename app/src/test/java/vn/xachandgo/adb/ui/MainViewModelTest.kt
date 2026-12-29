@@ -1332,4 +1332,76 @@ class MainViewModelTest {
         awaitCondition { vm.uiState.value.activeError?.source == "ConfigProfile" }
         assertTrue(vm.uiState.value.activeError!!.message.contains("256"))
     }
+
+    @Test
+    fun `restrictAllBatteryHogs refuses to run when ADB is disconnected`() {
+        adb.isSessionConnected = false
+        val vm = MainViewModel(
+            application = app,
+            adb = adb,
+            driverLoader = FakeDriverRepository(DriverLoadResult.Success(TestFixtures.xiaomiCnDriver())),
+            snapshotManager = snapshots,
+            initialDevice = TestFixtures.device(),
+            autoLoadDriver = true
+        )
+        awaitCondition { vm.uiState.value.driver != null }
+
+        vm.restrictAllBatteryHogs()
+        awaitCondition { vm.uiState.value.activeError?.source == "RestrictHogs" }
+        assertTrue("Expected no shell commands when offline, got ${adb.executedCommands}", adb.executedCommands.isEmpty())
+    }
+
+    @Test
+    fun `syncConnectionState auto-reconnects without calling connectLocal twice`() {
+        adb.isSessionConnected = false
+        adb.hasPairedPreviously = true
+        adb.connectShouldSucceed = true
+        adb.handler = { cmd ->
+            if (cmd == "pm list packages") ShellResult(0, "package:com.android.settings")
+            else ShellResult(0, "")
+        }
+
+        val vm = MainViewModel(
+            application = app,
+            adb = adb,
+            driverLoader = FakeDriverRepository(DriverLoadResult.Success(TestFixtures.xiaomiCnDriver())),
+            snapshotManager = snapshots,
+            initialDevice = TestFixtures.device(),
+            autoLoadDriver = true
+        )
+        awaitCondition { vm.uiState.value.driver != null }
+
+        vm.syncConnectionState()
+        awaitCondition { vm.uiState.value.isAdbConnected && "com.android.settings" in vm.uiState.value.installedPackages }
+        assertEquals(
+            "Expected connectLocal(null) to be invoked exactly once during auto-reconnect",
+            1,
+            adb.executedCommands.count { it == "CONNECT:auto" }
+        )
+    }
+
+    @Test
+    fun `setLanguage updates driverStatus source label to match new language`() {
+        val cachedDriver = TestFixtures.xiaomiCnDriver().copy(fromCache = true)
+        val vm = MainViewModel(
+            application = app,
+            adb = adb,
+            driverLoader = FakeDriverRepository(DriverLoadResult.Success(cachedDriver)),
+            snapshotManager = snapshots,
+            initialDevice = TestFixtures.device(),
+            autoLoadDriver = true
+        )
+        awaitCondition { vm.uiState.value.driver != null }
+
+        vm.setLanguage(AppLanguage.EN)
+        assertTrue(
+            "Expected EN offline cache label, got '${vm.uiState.value.driverStatus}'",
+            vm.uiState.value.driverStatus.contains("offline cache")
+        )
+        vm.setLanguage(AppLanguage.VI)
+        assertTrue(
+            "Expected VI offline cache label, got '${vm.uiState.value.driverStatus}'",
+            vm.uiState.value.driverStatus.contains("bộ nhớ đệm ngoại tuyến")
+        )
+    }
 }

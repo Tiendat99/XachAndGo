@@ -64,6 +64,30 @@ class SmartJunkCatalogTest {
     }
 
     @Test
+    fun `user-facing Android features are excluded from verified safe bloat`() {
+        val userFacingFeatures = setOf(
+            "com.android.printspooler",
+            "com.google.android.apps.wellbeing",
+            "com.google.android.apps.tachyon",
+            "com.google.android.wallpaper.livepicker",
+            "com.android.dreams.basic",
+            "com.android.dreams.phototable"
+        )
+        val overlap = SmartJunkCatalog.VERIFIED_SAFE_PACKAGES intersect userFacingFeatures
+        assertTrue("User-facing features must not be in VERIFIED_SAFE_BLOAT: $overlap", overlap.isEmpty())
+
+        val detected = SmartJunkCatalog.scanInstalledJunk(
+            installedPackages = userFacingFeatures,
+            thirdPartyPackages = emptySet(),
+            disabledPackages = emptySet(),
+            frozenPackages = emptySet(),
+            uninstalledUser0Packages = emptySet(),
+            driver = null
+        )
+        assertTrue("User-facing features must not be auto-flagged for 1-tap removal: $detected", detected.isEmpty())
+    }
+
+    @Test
     fun `scanBatteryHogs distinguishes null (not probed) from emptySet (zero unrestricted hogs)`() {
         val installed = setOf("com.shopee.vn", "com.ss.android.ugc.trill")
         val probedEmpty = SmartJunkCatalog.scanBatteryHogs(

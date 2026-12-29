@@ -676,10 +676,74 @@ class OptimizationEngineTest {
         assertEquals(ApplyPhase.NOT_APPLIED, inspected.featureStatuses[FeatureId.BANKING_HIDE_ADB]?.phase)
 
         assertTrue(engine.hideAdbForBanking(TestFixtures.device(), TestFixtures.xiaomiCnDriver()).isSuccess)
-        assertTrue(adb.executedCommands.contains("settings put global adb_wifi_enabled 0"))
-        val wifiIdx = adb.executedCommands.indexOf("settings put global adb_wifi_enabled 0")
+        val devIdx = adb.executedCommands.indexOf("settings put global development_settings_enabled 0")
         val adbIdx = adb.executedCommands.indexOf("settings put global adb_enabled 0")
-        assertTrue(wifiIdx in 0 until adbIdx)
+        val wifiIdx = adb.executedCommands.indexOf("settings put global adb_wifi_enabled 0")
+        assertTrue("Expected order dev -> adb_enabled -> adb_wifi_enabled", devIdx in 0 until adbIdx && adbIdx < wifiIdx)
+        assertFalse("Commands must not be batched with &&", adb.executedCommands.any { it.contains("&&") })
+    }
+
+    @Test
+    fun `hideAdbForBanking handles step 1 failure, step 2 disconnect, and step 2 or 3 failures honestly`() = runBlocking {
+        val dev = TestFixtures.device()
+        val drv = TestFixtures.xiaomiCnDriver()
+
+        // Step 1 fails -> abort before disabling ADB or disconnecting
+        adb.handler = { cmd ->
+            if (cmd == "settings put global development_settings_enabled 0") {
+                ShellResult(1, "", "SecurityException: denied")
+            } else {
+                ShellResult(0, "")
+            }
+        }
+        val step1Fail = engine.hideAdbForBanking(dev, drv)
+        assertFalse(step1Fail.isSuccess)
+        assertTrue(adb.isSessionConnected)
+        assertEquals(listOf("settings put global development_settings_enabled 0"), adb.executedCommands)
+
+        // Step 2 fails while connected -> do not call adb_wifi_enabled 0 or disconnect
+        adb.executedCommands.clear()
+        adb.handler = { cmd ->
+            if (cmd == "settings put global adb_enabled 0") {
+                ShellResult(1, "", "SecurityException: adb_enabled denied")
+            } else {
+                ShellResult(0, "")
+            }
+        }
+        val step2Fail = engine.hideAdbForBanking(dev, drv)
+        assertFalse(step2Fail.isSuccess)
+        assertTrue(step2Fail.error.contains("adb_enabled"))
+        assertTrue(adb.isSessionConnected)
+        assertFalse(adb.executedCommands.contains("settings put global adb_wifi_enabled 0"))
+
+        // Step 2 succeeds and tears down session -> skip step 3, disconnect cleanly, report success
+        adb.executedCommands.clear()
+        adb.handler = { cmd ->
+            if (cmd == "settings put global adb_enabled 0") {
+                adb.isSessionConnected = false
+            }
+            ShellResult(0, "")
+        }
+        val step2Drop = engine.hideAdbForBanking(dev, drv)
+        assertTrue(step2Drop.isSuccess)
+        assertFalse(adb.isSessionConnected)
+        assertFalse(adb.executedCommands.contains("settings put global adb_wifi_enabled 0"))
+        assertTrue(adb.executedCommands.contains("DISCONNECT"))
+
+        // Step 3 fails while session is still alive -> report honest partial failure
+        adb.isSessionConnected = true
+        adb.executedCommands.clear()
+        adb.handler = { cmd ->
+            if (cmd == "settings put global adb_wifi_enabled 0") {
+                ShellResult(1, "", "SecurityException: adb_wifi_enabled denied")
+            } else {
+                ShellResult(0, "")
+            }
+        }
+        val step3Fail = engine.hideAdbForBanking(dev, drv)
+        assertFalse(step3Fail.isSuccess)
+        assertTrue(step3Fail.error.contains("adb_wifi_enabled"))
+        assertTrue(adb.isSessionConnected)
     }
 
     @Test

@@ -281,7 +281,14 @@ class MainViewModel(
                     autoConnectAttemptedThisResume = true
                     val res = runCatching { adb.connectLocal(null) }.getOrNull()
                     if (res?.getOrDefault(false) == true && adb.isSessionConnected) {
-                        performConnectInternal(portText = "", startStep = 0, totalSteps = 2)
+                        _uiState.update {
+                            it.copy(
+                                hasPairedPreviously = true,
+                                bankingApplied = false,
+                                activeError = null
+                            )
+                        }
+                        refreshDeviceStatusInternal()
                     }
                 }
             } finally {
@@ -304,8 +311,25 @@ class MainViewModel(
     fun setLanguage(language: AppLanguage) {
         prefs.edit().putString(KEY_LANGUAGE, language.code).apply()
         _uiState.update { state ->
+            val nextDriverStatus = state.driver?.let { drv ->
+                val src = if (drv.fromCache) {
+                    if (language == AppLanguage.VI) "bộ nhớ đệm ngoại tuyến" else "offline cache"
+                } else "GitHub"
+                "${drv.brand} ($src)"
+            } ?: if (!state.device.isYear2020OrNewer || state.driverError) {
+                state.driverStatus
+            } else if (state.isDriverLoading) {
+                if (language == AppLanguage.VI) {
+                    "Đang tải hồ sơ máy cho ${state.device.manufacturer}..."
+                } else {
+                    "Loading device profile for ${state.device.manufacturer}..."
+                }
+            } else {
+                if (language == AppLanguage.VI) "Đang kiểm tra thiết bị..." else "Checking device..."
+            }
             state.copy(
                 language = language,
+                driverStatus = nextDriverStatus,
                 adbStatusMessage = buildAdbStatusText(state.isAdbConnected, state.installedPackages.size, language)
             )
         }
@@ -1174,6 +1198,7 @@ class MainViewModel(
             operationMutex.withLock {
                 val state = _uiState.value
                 val lang = state.language
+                if (!requireReadyForMutation(state, lang, "RestrictHogs")) return@withLock
                 val hogs = state.auditReport?.batteryHogs ?: SmartJunkCatalog.scanBatteryHogs(
                     installedPackages = state.installedPackages,
                     disabledPackages = state.disabledPackages,
@@ -2616,7 +2641,11 @@ class MainViewModel(
                         ),
                         lastSuccessBanner = if (res.isSuccess) {
                             if (featureId == FeatureId.BANKING_HIDE_ADB) {
-                                if (state.language == AppLanguage.VI) "Đã đóng ADB an toàn! Có thể dùng Ngân hàng / VNeID ngay." else "ADB closed safely! Ready for Banking / VNeID."
+                                if (state.language == AppLanguage.VI) {
+                                    "Đã tắt ADB & Tùy chọn nhà phát triển. Nếu Ngân hàng / VNeID vẫn cảnh báo, hãy kiểm tra thêm Trợ năng, VPN, vị trí giả, bootloader hoặc root."
+                                } else {
+                                    "ADB & Developer Options turned off. Banking / VNeID apps may also check Accessibility, VPN, Mock Location, bootloader, or root status."
+                                }
                             } else {
                                 if (state.language == AppLanguage.VI) "Đã áp dụng thành công: $label" else "Applied successfully: $label"
                             }

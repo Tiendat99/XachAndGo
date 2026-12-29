@@ -225,12 +225,6 @@
       "desc": "Thu thập dữ liệu và quảng cáo hệ thống"
     },
     {
-      "pkg": "com.miui.msa.global",
-      "label": "MSA Ad Service",
-      "removal": "Recommended",
-      "desc": "Dịch vụ hiển thị quảng cáo hệ thống"
-    },
-    {
       "pkg": "com.miui.daemon",
       "label": "MIUI Daemon",
       "removal": "Recommended",

@@ -61,4 +61,51 @@ class PopularAppsCatalogTest {
             Locale.setDefault(prevLocale)
         }
     }
+
+    @Test
+    fun `detects major Vietnamese banks and wallets without broad token false positives`() {
+        val installed = setOf(
+            "com.vietinbank.ipay",
+            "com.vnpay.Agribank3g",
+            "com.sacombank.ewallet",
+            "com.vib.myvib2",
+            "com.vnpay.hdbank",
+            "vn.shb.mbanking",
+            "vn.com.msb.smartBanking",
+            "com.ocb.omni",
+            "com.airpay.vn",
+            "com.bplus.vtpay",
+            "com.VCB",
+            "com.custom.vietcombank.notify",
+            // False-positive traps that must NOT match
+            "com.example.vibrator",
+            "com.example.dashboard",
+            "com.example.shbtools"
+        )
+        val detected = PopularAppsCatalog.autoDetectNotificationPackages(
+            installedPackages = installed,
+            thirdPartyPackages = installed
+        )
+        listOf(
+            "com.vietinbank.ipay",
+            "com.vnpay.Agribank3g",
+            "com.sacombank.ewallet",
+            "com.vib.myvib2",
+            "com.vnpay.hdbank",
+            "vn.shb.mbanking",
+            "vn.com.msb.smartBanking",
+            "com.ocb.omni",
+            "com.airpay.vn",
+            "com.bplus.vtpay",
+            "com.VCB",
+            "com.custom.vietcombank.notify"
+        ).forEach { pkg ->
+            assertTrue("Expected $pkg to be detected", pkg in detected)
+        }
+        assertFalse("com.example.vibrator" in detected)
+        assertFalse("com.example.dashboard" in detected)
+        assertFalse("com.example.shbtools" in detected)
+        assertEquals("VietinBank iPay", PopularAppsCatalog.displayNameFor("com.vietinbank.ipay"))
+        assertEquals("ShopeePay", PopularAppsCatalog.displayNameFor("com.airpay.vn"))
+    }
 }

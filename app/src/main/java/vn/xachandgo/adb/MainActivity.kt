@@ -198,7 +198,7 @@ private fun XachAndGoAppContent(
     var selectedTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
     var showBugDialog by remember { mutableStateOf(false) }
     var pendingSaveProfileJson by rememberSaveable { mutableStateOf<String?>(null) }
-    var importedProfileJsonDraft by rememberSaveable { mutableStateOf("") }
+    var importedProfileJsonDraft by remember { mutableStateOf("") }
     val saveableStateHolder = rememberSaveableStateHolder()
 
     DisposableEffect(lifecycleOwner) {
@@ -222,15 +222,23 @@ private fun XachAndGoAppContent(
         val json = pendingSaveProfileJson
         pendingSaveProfileJson = null
         if (uri != null && !json.isNullOrBlank()) {
-            val saved = runCatching {
-                val out = context.contentResolver.openOutputStream(uri) ?: error("Output stream unavailable")
-                out.use { it.write(json.toByteArray(Charsets.UTF_8)) }
-            }.isSuccess
-            Toast.makeText(
-                context,
-                if (saved) strings.profileSavedToast else strings.profileSaveFailedToast,
-                Toast.LENGTH_SHORT
-            ).show()
+            val appContext = context.applicationContext
+            val savedMsg = strings.profileSavedToast
+            val failedMsg = strings.profileSaveFailedToast
+            lifecycleOwner.lifecycleScope.launch {
+                val saved = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val out = appContext.contentResolver.openOutputStream(uri)
+                            ?: error("Output stream unavailable")
+                        out.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+                    }.isSuccess
+                }
+                Toast.makeText(
+                    appContext,
+                    if (saved) savedMsg else failedMsg,
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
         }
     }
 
@@ -238,13 +246,28 @@ private fun XachAndGoAppContent(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            val content = runCatching {
-                context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-            }.getOrNull()
-            if (!content.isNullOrBlank()) {
-                importedProfileJsonDraft = content
+            val appContext = context.applicationContext
+            val failedMsg = strings.profileImportFailedToast
+            val tooLargeMsg = if (state.language == AppLanguage.VI) {
+                "File cấu hình vượt quá giới hạn 256 KB."
             } else {
-                Toast.makeText(context, strings.profileImportFailedToast, Toast.LENGTH_SHORT).show()
+                "Profile file exceeds the 256 KB size limit."
+            }
+            lifecycleOwner.lifecycleScope.launch {
+                val readResult = withContext(Dispatchers.IO) {
+                    readProfileTextCapped(appContext, uri, MAX_PROFILE_IMPORT_BYTES)
+                }
+                when {
+                    readResult.tooLarge -> {
+                        Toast.makeText(appContext, tooLargeMsg, Toast.LENGTH_SHORT).show()
+                    }
+                    !readResult.content.isNullOrBlank() -> {
+                        importedProfileJsonDraft = readResult.content
+                    }
+                    else -> {
+                        Toast.makeText(appContext, failedMsg, Toast.LENGTH_SHORT).show()
+                    }
+                }
             }
         }
     }
@@ -715,11 +738,41 @@ private fun openUrlInBrowser(context: Context, url: String) {
     }
 }
 
+private const val MAX_PROFILE_IMPORT_BYTES = 256 * 1024
+
+internal data class ProfileReadResult(
+    val content: String? = null,
+    val tooLarge: Boolean = false
+)
+
+internal fun readProfileTextCapped(
+    context: Context,
+    uri: Uri,
+    maxBytes: Int = MAX_PROFILE_IMPORT_BYTES
+): ProfileReadResult = runCatching {
+    val input = context.contentResolver.openInputStream(uri) ?: return@runCatching ProfileReadResult()
+    input.use { stream ->
+        val buffer = ByteArray(8 * 1024)
+        val out = java.io.ByteArrayOutputStream()
+        var total = 0
+        while (true) {
+            val read = stream.read(buffer)
+            if (read <= 0) break
+            total += read
+            if (total > maxBytes) {
+                return@use ProfileReadResult(content = null, tooLarge = true)
+            }
+            out.write(buffer, 0, read)
+        }
+        ProfileReadResult(content = out.toString(Charsets.UTF_8.name()), tooLarge = false)
+    }
+}.getOrElse { ProfileReadResult() }
+
 private suspend fun shareProfileJson(context: Context, json: String, model: String) {
     val writeResult = withContext(Dispatchers.IO) {
         runCatching {
             val safeName = model.ifBlank { "device" }.replace(Regex("[^A-Za-z0-9_-]"), "_")
-            val dir = File(context.cacheDir, "shared_profiles").apply { mkdirs() }
+            val dir = File(context.cacheDir, "profiles").apply { mkdirs() }
             val outFile = File(dir, "xachandgo_profile_${safeName}.json")
             FileOutputStream(outFile).use { it.write(json.toByteArray(Charsets.UTF_8)) }
             FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
@@ -745,7 +798,7 @@ private suspend fun shareProfileJson(context: Context, json: String, model: Stri
 private suspend fun shareDiagnosticReport(context: Context, report: String) {
     val writeResult = withContext(Dispatchers.IO) {
         runCatching {
-            val dir = File(context.cacheDir, "shared_logs").apply { mkdirs() }
+            val dir = File(context.cacheDir, "logs").apply { mkdirs() }
             val outFile = File(dir, "xachandgo_diagnostic_report.txt")
             dir.listFiles()?.forEach { existing ->
                 if (existing.isFile && existing.name != outFile.name) {

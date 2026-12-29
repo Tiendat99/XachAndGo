@@ -7,6 +7,7 @@ import org.json.JSONObject
 import vn.xachandgo.adb.BuildConfig
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
@@ -141,10 +142,10 @@ class GitHubDriverLoader(
                 }
                 val parsed = runCatching { parseDriver(driverRaw, fromCache = false) }.getOrNull()
                     ?: return@withContext DriverLoadResult.Error("Hồ sơ $fileName không đúng định dạng JSON.")
-                val savedDriver = runCatching { cacheFile.writeText(driverRaw, Charsets.UTF_8) }.isSuccess
+                val savedDriver = writeTextAtomic(cacheFile, driverRaw)
                 if (savedDriver) {
                     // Only cache manifest.json after driver JSON downloads and passes SHA-256 verification.
-                    runCatching { File(cacheDir, "manifest.json").writeText(manifestJson, Charsets.UTF_8) }
+                    writeTextAtomic(File(cacheDir, "manifest.json"), manifestJson)
                 }
                 return@withContext DriverLoadResult.Success(parsed)
             }
@@ -157,7 +158,7 @@ class GitHubDriverLoader(
                     }
                     val parsed = runCatching { parseDriver(cachedRaw, fromCache = true) }.getOrNull()
                     if (parsed != null) {
-                        runCatching { File(cacheDir, "manifest.json").writeText(manifestJson, Charsets.UTF_8) }
+                        writeTextAtomic(File(cacheDir, "manifest.json"), manifestJson)
                         return@withContext DriverLoadResult.Success(parsed)
                     }
                 }
@@ -200,41 +201,19 @@ class GitHubDriverLoader(
 
     private fun loadAnyCachedFallback(device: DeviceInfo): DriverLoadResult? {
         val cachedManifest = File(cacheDir, "manifest.json")
-        if (cachedManifest.exists() && cachedManifest.isFile) {
-            val matched = runCatching {
-                matchManifestEntry(cachedManifest.readText(Charsets.UTF_8), device)
-            }.getOrNull()
-            val fileName = matched?.optString("file").orEmpty().trim()
-            val expectedSha = matched?.optString("sha256", "").orEmpty().trim()
-            val cachedDriver = if (fileName.isNotBlank()) resolveCacheFile(cacheDir, fileName) else null
-            if (cachedDriver != null && cachedDriver.exists() && cachedDriver.isFile && expectedSha.isNotBlank()) {
-                val raw = runCatching { cachedDriver.readText(Charsets.UTF_8) }.getOrNull()
-                if (raw != null && verifySha256(raw, expectedSha)) {
-                    val parsed = runCatching { parseDriver(raw, fromCache = true) }.getOrNull()
-                    if (parsed != null) return DriverLoadResult.Success(parsed)
-                }
-            }
-        }
-
-        val m = device.manufacturer.trim().lowercase(Locale.ROOT)
-        val region = device.romRegion.name.lowercase(Locale.ROOT)
-        val driverFiles = cacheDir.listFiles()?.filter {
-            it.isFile && isSafeFileName(it.name) && it.name != "manifest.json"
-        }.orEmpty()
-        val candidate = if (m.isNotBlank()) {
-            driverFiles.firstOrNull {
-                val lower = it.name.lowercase(Locale.ROOT)
-                lower.contains(m) && region.isNotBlank() && lower.contains(region)
-            }
-        } else {
-            null
-        } ?: driverFiles.firstOrNull { it.name.lowercase(Locale.ROOT).contains("generic") }
-
-        return candidate?.let { file ->
-            runCatching {
-                DriverLoadResult.Success(parseDriver(file.readText(Charsets.UTF_8), fromCache = true))
-            }.getOrNull()
-        }
+        if (!cachedManifest.exists() || !cachedManifest.isFile) return null
+        val matched = runCatching {
+            matchManifestEntry(cachedManifest.readText(Charsets.UTF_8), device)
+        }.getOrNull() ?: return null
+        val fileName = matched.optString("file").trim()
+        val expectedSha = matched.optString("sha256", "").trim()
+        if (fileName.isBlank() || expectedSha.isBlank()) return null
+        val cachedDriver = resolveCacheFile(cacheDir, fileName) ?: return null
+        if (!cachedDriver.exists() || !cachedDriver.isFile) return null
+        val raw = runCatching { cachedDriver.readText(Charsets.UTF_8) }.getOrNull() ?: return null
+        if (!verifySha256(raw, expectedSha)) return null
+        val parsed = runCatching { parseDriver(raw, fromCache = true) }.getOrNull() ?: return null
+        return DriverLoadResult.Success(parsed)
     }
 
     private fun parseDriver(raw: String, fromCache: Boolean): OemDriver {
@@ -377,6 +356,31 @@ class GitHubDriverLoader(
             val digest = MessageDigest.getInstance("SHA-256").digest(content.toByteArray(Charsets.UTF_8))
             val actual = digest.joinToString("") { "%02x".format(Locale.US, it) }
             return actual.equals(cleanExpected, ignoreCase = true)
+        }
+
+        internal fun writeTextAtomic(target: File, content: String): Boolean {
+            if (target.isDirectory) return false
+            val parent = target.parentFile ?: return false
+            if (!parent.exists() && !parent.mkdirs()) return false
+            val tempFile = File(parent, "${target.name}.tmp")
+            return try {
+                FileOutputStream(tempFile).use { fos ->
+                    fos.write(content.toByteArray(Charsets.UTF_8))
+                    fos.flush()
+                    runCatching { fos.fd.sync() }
+                }
+                if (tempFile.renameTo(target)) {
+                    true
+                } else {
+                    false
+                }
+            } catch (_: Throwable) {
+                false
+            } finally {
+                if (tempFile.exists()) {
+                    runCatching { tempFile.delete() }
+                }
+            }
         }
     }
 }

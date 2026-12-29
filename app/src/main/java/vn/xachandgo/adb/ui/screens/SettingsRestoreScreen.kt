@@ -34,7 +34,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import vn.xachandgo.adb.BuildConfig
 import vn.xachandgo.adb.core.ConfigProfileManager
 import vn.xachandgo.adb.core.ProfileParseResult
@@ -94,13 +96,20 @@ fun SettingsRestoreScreen(
         }
     }
 
-    val parsedProfile = remember(importedProfileJsonDraft, state.device, state.driver) {
-        if (importedProfileJsonDraft.isBlank()) null
-        else ConfigProfileManager.parseAndValidate(
-            importedProfileJsonDraft,
-            state.device,
-            state.driver
-        )
+    var parsedProfile by remember { mutableStateOf<ProfileParseResult?>(null) }
+
+    LaunchedEffect(importedProfileJsonDraft, state.device, state.driver) {
+        if (importedProfileJsonDraft.isBlank()) {
+            parsedProfile = null
+            return@LaunchedEffect
+        }
+        delay(150L)
+        val draft = importedProfileJsonDraft
+        val device = state.device
+        val driver = state.driver
+        parsedProfile = withContext(Dispatchers.Default) {
+            ConfigProfileManager.parseAndValidate(draft, device, driver)
+        }
     }
 
     LazyColumn(
@@ -249,10 +258,10 @@ fun SettingsRestoreScreen(
                         .fillMaxWidth()
                         .testTag("profile_import_input")
                 )
-                when (parsedProfile) {
+                when (val parsed = parsedProfile) {
                     is ProfileParseResult.Valid -> {
                         Text(
-                            text = strings.profilePreviewSummary(parsedProfile.profile),
+                            text = strings.profilePreviewSummary(parsed.profile),
                             style = MaterialTheme.typography.bodySmall,
                             color = ext.successContent,
                             modifier = Modifier.testTag("profile_import_preview")
@@ -260,7 +269,7 @@ fun SettingsRestoreScreen(
                     }
                     is ProfileParseResult.Invalid -> {
                         Text(
-                            text = parsedProfile.reason,
+                            text = parsed.reason,
                             style = MaterialTheme.typography.bodySmall,
                             color = ext.errorContent,
                             modifier = Modifier.testTag("profile_import_error")

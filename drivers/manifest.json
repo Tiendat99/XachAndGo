@@ -15,7 +15,7 @@
       "gmsCapable": true,
       "needsNotificationFix": true,
       "supportsLocaleForce": true,
-      "sha256": "e12ac6b6f564aa56de40bc8f8865706b970a7d2302f1f30528fe5a3a839caee3"
+      "sha256": "d81b2cb78f88d20d0bbcfeb2526c264759be330cdbe2f5dcf3d586ad73dcbcc7"
     },
     {
       "id": "xiaomi_global",
@@ -149,7 +149,7 @@
       "gmsCapable": true,
       "needsNotificationFix": false,
       "supportsLocaleForce": false,
-      "sha256": "0dddd3041543f5f37abc2fd0828d21aa63ca9efd115f9be935bc74c8b96e4195"
+      "sha256": "58b27fbee1d3e8ee97d601d49bc0cd5ccf0a5d3171c5ff3c5c8ae36d0baa5f64"
     },
     {
       "id": "honor_cn",
@@ -230,7 +230,7 @@
       "gmsCapable": true,
       "needsNotificationFix": false,
       "supportsLocaleForce": false,
-      "sha256": "7e23708b5381cbe978c8530d4159d4fb8fb4275d41d3631f869aa1a67ab13095"
+      "sha256": "da44cfe719fb73b0027c1c898785c3c553719df809f408f97471e613c2e6dbdd"
     }
   ]
 }

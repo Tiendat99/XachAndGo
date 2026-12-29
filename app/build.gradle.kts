@@ -69,16 +69,26 @@ android {
         versionName = "3.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
+        val escapedDriverBaseUrl = driverBaseUrl
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+            .replace("\r", "")
+            .replace("\n", "")
+        val escapedGithubRepo = githubRepo
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+            .replace("\r", "")
+            .replace("\n", "")
         // Configure your GitHub raw driver repository URL via -PXACHANDGO_DRIVER_BASE_URL=... or here
         buildConfigField(
             "String",
             "DRIVER_BASE_URL",
-            "\"$driverBaseUrl\""
+            "\"$escapedDriverBaseUrl\""
         )
         buildConfigField(
             "String",
             "GITHUB_REPO",
-            "\"$githubRepo\""
+            "\"$escapedGithubRepo\""
         )
     }
 

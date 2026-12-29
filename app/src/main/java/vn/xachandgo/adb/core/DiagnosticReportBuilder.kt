@@ -18,9 +18,26 @@ object DiagnosticReportBuilder {
     private val CODE_DIGIT_REGEX = Regex(
         "(?i)\\b(code|passcode|pin|otp|mã\\s*(?:ghép\\s*đôi|xác\\s*(?:thực|nhận))?|pairing)(\\s*[:=]?\\s*)(?:\\d{6}|\\d{3}[\\s-]\\d{3})\\b"
     )
+    private val PAIRING_CONTEXT_CODE_REGEX = Regex(
+        "(?i)(?<![\\p{L}\\d_])(pair(?:ing)?|ghép\\s*(?:đôi|nối))([^\\n\\r]{0,32}?)(?<![\\p{L}\\d_])(?:\\d{6}|\\d{3}[\\s-]\\d{3})(?![\\p{L}\\d_])"
+    )
     private val LOCAL_IP_PORT_REGEX = Regex(
         "\\b(?:192\\.168\\.\\d{1,3}\\.\\d{1,3}|10\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}|172\\.(?:1[6-9]|2\\d|3[01])\\.\\d{1,3}\\.\\d{1,3}|127\\.0\\.0\\.1)(?::\\d{1,5})?\\b"
     )
+    private const val IPV4_OCTET = "(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)"
+    private val PUBLIC_IPV4_PORT_REGEX = Regex(
+        "(?<![\\d.])(?:$IPV4_OCTET\\.){3}$IPV4_OCTET(?::\\d{1,5})?(?![\\d.])"
+    )
+    private const val IPV6_CORE =
+        "(?:" +
+            "(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}" +
+            "|(?:[0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4}){0,5}" +
+            "|(?:[0-9a-fA-F]{1,4}:){1,7}:" +
+            "|::[fF]{4}:(?:$IPV4_OCTET\\.){3}$IPV4_OCTET" +
+            "|::(?:[0-9a-fA-F]{1,4}:){0,6}[0-9a-fA-F]{1,4}" +
+        ")(?:%[A-Za-z0-9_.-]+)?"
+    private val BRACKETED_IPV6_REGEX = Regex("\\[$IPV6_CORE\\](?::\\d{1,5})?")
+    private val IPV6_REGEX = Regex("(?<![A-Za-z0-9_:])$IPV6_CORE(?![A-Za-z0-9_])")
     private val MDNS_SERIAL_REGEX = Regex("\\badb-[A-Za-z0-9._-]+(?:\\._adb-tls-(?:pairing|connect)\\._tcp)?")
     private const val MAX_URL_LOG_CHARS = 2600
     private const val MAX_GITHUB_URL_LENGTH = 7500
@@ -34,8 +51,16 @@ object DiagnosticReportBuilder {
             val separator = match.groupValues[2].ifEmpty { " " }
             "$label$separator***"
         }
+        cleaned = PAIRING_CONTEXT_CODE_REGEX.replace(cleaned) { match ->
+            val label = match.groupValues[1]
+            val between = match.groupValues[2]
+            "$label$between***"
+        }
         cleaned = MDNS_SERIAL_REGEX.replace(cleaned, "adb-***")
         cleaned = LOCAL_IP_PORT_REGEX.replace(cleaned, "<local-ip>")
+        cleaned = BRACKETED_IPV6_REGEX.replace(cleaned, "<ipv6>")
+        cleaned = IPV6_REGEX.replace(cleaned, "<ipv6>")
+        cleaned = PUBLIC_IPV4_PORT_REGEX.replace(cleaned, "<ip>")
         return cleaned
     }
 

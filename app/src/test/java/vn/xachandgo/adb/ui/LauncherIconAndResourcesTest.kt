@@ -112,4 +112,56 @@ class LauncherIconAndResourcesTest {
         assertTrue("Foreground must contain Android green accent", fg.contains("#1E8E3E", ignoreCase = true))
         assertTrue("Background must contain Android green gradient", bg.contains("#34A853", ignoreCase = true) && bg.contains("#137333", ignoreCase = true))
     }
+
+    @Test
+    fun `file_paths xml covers updates, logs, and profiles and FileProvider resolves them`() {
+        val xmlCandidates = listOf(
+            File("app/src/main/res/xml/file_paths.xml"),
+            File("src/main/res/xml/file_paths.xml")
+        )
+        val xmlFile = xmlCandidates.firstOrNull { it.exists() }
+            ?: error("Could not locate xml/file_paths.xml from ${File(".").absolutePath}")
+
+        val declaredPaths = mutableSetOf<String>()
+        val factory = XmlPullParserFactory.newInstance()
+        val parser = factory.newPullParser().apply {
+            setInput(xmlFile.inputStream().reader(Charsets.UTF_8))
+        }
+        var event = parser.eventType
+        while (event != XmlPullParser.END_DOCUMENT) {
+            if (event == XmlPullParser.START_TAG && parser.name == "cache-path") {
+                parser.getAttributeValue(null, "path")?.let { declaredPaths += it }
+            }
+            event = parser.next()
+        }
+
+        val requiredDirs = listOf("updates", "logs", "profiles")
+        requiredDirs.forEach { dir ->
+            assertTrue(
+                "Expected file_paths.xml to declare cache-path '$dir/', found $declaredPaths",
+                "$dir/" in declaredPaths || dir in declaredPaths
+            )
+        }
+
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        requiredDirs.forEach { dirName ->
+            val dir = File(ctx.cacheDir, dirName).apply { mkdirs() }
+            val probeFile = File(dir, "probe.txt")
+            try {
+                probeFile.writeText("ok", Charsets.UTF_8)
+                val uri = androidx.core.content.FileProvider.getUriForFile(
+                    ctx,
+                    "${ctx.packageName}.fileprovider",
+                    probeFile
+                )
+                assertNotNull("FileProvider returned null URI for $dirName/probe.txt", uri)
+                assertTrue(
+                    "Expected content URI for $dirName/probe.txt, got $uri",
+                    uri.toString().startsWith("content://${ctx.packageName}.fileprovider/")
+                )
+            } finally {
+                probeFile.delete()
+            }
+        }
+    }
 }

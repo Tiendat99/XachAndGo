@@ -187,4 +187,43 @@ class ConfigProfileManagerTest {
         assertEquals(listOf("com.shopee.vn"), importRes.profile.frozenPackages)
         assertEquals(listOf("com.ss.android.ugc.trill"), importRes.profile.restrictedPackages)
     }
+
+    @Test
+    fun `parseAndValidate enforces 256KB UTF-8 cap and filters targetDriver protectedPackages with warnings`() {
+        val padding = "a".repeat(ConfigProfileManager.MAX_PROFILE_BYTES)
+        val oversizedAscii = """{"schemaVersion": 1, "profileName": "$padding"}"""
+        val oversizedRes = ConfigProfileManager.parseAndValidate(oversizedAscii)
+        assertTrue("Expected oversized profile to be rejected", oversizedRes is ProfileParseResult.Invalid)
+
+        // Multibyte UTF-8 exceeding 256 KB even when char count is below 256K
+        val utf8Pad = "é".repeat(140_000) // 280,000 UTF-8 bytes
+        val oversizedUtf8 = """{"schemaVersion": 1, "profileName": "$utf8Pad"}"""
+        assertTrue(oversizedUtf8.length < ConfigProfileManager.MAX_PROFILE_BYTES)
+        assertTrue(oversizedUtf8.toByteArray(Charsets.UTF_8).size > ConfigProfileManager.MAX_PROFILE_BYTES)
+        assertTrue(ConfigProfileManager.parseAndValidate(oversizedUtf8) is ProfileParseResult.Invalid)
+
+        val dev = TestFixtures.device()
+        val driverWithCustomProtected = TestFixtures.xiaomiCnDriver().copy(
+            protectedPackages = setOf("com.vendor.critical.service", "com.vendor.safe.guard")
+        )
+        val json = """
+            {
+              "schemaVersion": 1,
+              "driverId": "xiaomi_cn",
+              "romRegion": "CN",
+              "disabledPackages": ["com.vendor.critical.service", "com.miui.analytics"],
+              "frozenPackages": ["com.vendor.safe.guard", "com.shopee.vn"],
+              "restrictedPackages": ["com.vendor.critical.service", "com.ss.android.ugc.trill"]
+            }
+        """.trimIndent()
+        val parsed = ConfigProfileManager.parseAndValidate(json, dev, driverWithCustomProtected)
+        assertTrue(parsed is ProfileParseResult.Valid)
+        val valid = parsed as ProfileParseResult.Valid
+        assertEquals(listOf("com.miui.analytics"), valid.profile.disabledPackages)
+        assertEquals(listOf("com.shopee.vn"), valid.profile.frozenPackages)
+        assertEquals(listOf("com.ss.android.ugc.trill"), valid.profile.restrictedPackages)
+        assertTrue(valid.warnings.any { it.contains("disabledPackages") && it.contains("com.vendor.critical.service") })
+        assertTrue(valid.warnings.any { it.contains("frozenPackages") && it.contains("com.vendor.safe.guard") })
+        assertTrue(valid.warnings.any { it.contains("restrictedPackages") && it.contains("com.vendor.critical.service") })
+    }
 }

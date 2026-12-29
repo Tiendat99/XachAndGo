@@ -846,7 +846,9 @@ class XachAndGoUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("profile_import_input"))
         composeRule.onNodeWithTag("profile_import_input").performTextReplacement(sampleJson)
-        composeRule.waitForIdle()
+        awaitCondition {
+            composeRule.onAllNodes(hasTestTag("profile_import_preview")).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("profile_import_preview"))
         composeRule.onNodeWithTag("profile_import_preview").assertIsDisplayed()
         composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("btn_apply_imported_profile"))
@@ -968,7 +970,9 @@ class XachAndGoUiTest {
 
         composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("profile_import_input"))
         composeRule.onNodeWithTag("profile_import_input").assertIsEnabled().performTextReplacement("not-valid-json")
-        composeRule.waitForIdle()
+        awaitCondition {
+            composeRule.onAllNodes(hasTestTag("profile_import_error")).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("profile_import_error"))
         composeRule.onNodeWithTag("profile_import_error").assertIsDisplayed()
         composeRule.onNodeWithTag("btn_apply_imported_profile").assertIsNotEnabled()
@@ -976,7 +980,9 @@ class XachAndGoUiTest {
         val validJson = """{"schemaVersion":1,"profileName":"Offline Draft","selectedPreset":"BATTERY"}"""
         composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("profile_import_input"))
         composeRule.onNodeWithTag("profile_import_input").performTextReplacement(validJson)
-        composeRule.waitForIdle()
+        awaitCondition {
+            composeRule.onAllNodes(hasTestTag("profile_import_preview")).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag("settings_screen").performScrollToNode(hasTestTag("profile_import_preview"))
         composeRule.onNodeWithTag("profile_import_preview").assertIsDisplayed()
         composeRule.onNodeWithTag("btn_apply_imported_profile").assertIsNotEnabled()

@@ -345,4 +345,76 @@ class AppUpdateCheckerTest {
             return true
         }
     }
+
+    @Test
+    fun `allows release-assets host, blocks versionCode downgrade, and handles multiple vs rotated signers`() {
+        assertTrue(
+            GitHubUpdateChecker.isAllowedUpdateUrl(
+                "https://release-assets.githubusercontent.com/github-production-release-asset/123/XachAndGo.apk"
+            )
+        )
+
+        val downgrade = GitHubUpdateChecker.compareSigningDigests(
+            installedPackage = "vn.xachandgo.adb",
+            archivePackage = "vn.xachandgo.adb",
+            installedDigests = setOf("certA"),
+            archiveDigests = setOf("certA"),
+            installedVersionCode = 12L,
+            archiveVersionCode = 11L
+        )
+        assertFalse(downgrade.matches)
+        assertTrue(downgrade.isDowngrade)
+        assertEquals(12L, downgrade.installedVersionCode)
+        assertEquals(11L, downgrade.archiveVersionCode)
+
+        val sameOrNewer = GitHubUpdateChecker.compareSigningDigests(
+            installedPackage = "vn.xachandgo.adb",
+            archivePackage = "vn.xachandgo.adb",
+            installedDigests = setOf("certA"),
+            archiveDigests = setOf("certA"),
+            installedVersionCode = 12L,
+            archiveVersionCode = 12L
+        )
+        assertTrue(sameOrNewer.matches)
+        assertFalse(sameOrNewer.isDowngrade)
+
+        val upgrade = GitHubUpdateChecker.compareSigningDigests(
+            installedPackage = "vn.xachandgo.adb",
+            archivePackage = "vn.xachandgo.adb",
+            installedDigests = setOf("certA"),
+            archiveDigests = setOf("certA"),
+            installedVersionCode = 12L,
+            archiveVersionCode = 13L
+        )
+        assertTrue(upgrade.matches)
+        assertFalse(upgrade.isDowngrade)
+
+        // Verify selectSigningCertificates uses apkContentsSigners when hasMultipleSigners==true
+        // and prefers signingCertificateHistory when hasMultipleSigners==false (with fallback).
+        assertTrue(GitHubUpdateChecker.extractSigningSha256Digests(null).isEmpty())
+        val sigA = android.content.pm.Signature(byteArrayOf(1, 2, 3, 4))
+        val sigB = android.content.pm.Signature(byteArrayOf(5, 6, 7, 8))
+        val sigC = android.content.pm.Signature(byteArrayOf(9, 10, 11, 12))
+
+        val multiSelected = GitHubUpdateChecker.selectSigningCertificates(
+            hasMultipleSigners = true,
+            apkContentsSigners = arrayOf(sigA, sigB),
+            signingCertificateHistory = arrayOf(sigC)
+        )
+        assertEquals(listOf(sigA, sigB), multiSelected?.toList())
+
+        val rotatedSelected = GitHubUpdateChecker.selectSigningCertificates(
+            hasMultipleSigners = false,
+            apkContentsSigners = arrayOf(sigC),
+            signingCertificateHistory = arrayOf(sigA, sigB)
+        )
+        assertEquals(listOf(sigA, sigB), rotatedSelected?.toList())
+
+        val fallbackSelected = GitHubUpdateChecker.selectSigningCertificates(
+            hasMultipleSigners = false,
+            apkContentsSigners = arrayOf(sigC),
+            signingCertificateHistory = emptyArray()
+        )
+        assertEquals(listOf(sigC), fallbackSelected?.toList())
+    }
 }

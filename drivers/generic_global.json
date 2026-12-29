@@ -8,7 +8,14 @@
     "Áp dụng các tối ưu chuẩn hệ thống: DNS riêng tư, tăng tốc hiệu ứng, tối ưu pin chờ và dọn ứng dụng đối tác."
   ],
   "autostartComponent": "",
-  "protectedPackages": [],
+  "protectedPackages": [
+    "com.android.launcher",
+    "com.google.android.apps.nexuslauncher",
+    "com.transsion.XOSLauncher",
+    "com.transsion.hilauncher",
+    "com.hihonor.android.launcher",
+    "com.zui.launcher"
+  ],
   "tweaks": [
     {
       "id": "generic_privacy_ads",
@@ -189,8 +196,8 @@
     {
       "pkg": "com.google.android.apps.tachyon",
       "label": "Google Meet (Duo cũ)",
-      "removal": "Recommended",
-      "desc": "Có thể tắt nếu không dùng"
+      "removal": "Advanced",
+      "desc": "Lưu ý: Sẽ tắt ứng dụng gọi video Google Meet (Duo). Chỉ tắt nếu bạn không dùng"
     },
     {
       "pkg": "com.google.android.videos",
@@ -201,8 +208,8 @@
     {
       "pkg": "com.google.android.apps.wellbeing",
       "label": "Digital Wellbeing",
-      "removal": "Recommended",
-      "desc": "Theo dõi thời gian sử dụng chạy nền"
+      "removal": "Advanced",
+      "desc": "Lưu ý: Sẽ làm mất tính năng sức khỏe số, chế độ Tập trung (Focus Mode), giờ đi ngủ (Bedtime) và giới hạn thời gian dùng app"
     },
     {
       "pkg": "com.google.android.feedback",
@@ -213,8 +220,8 @@
     {
       "pkg": "com.android.printspooler",
       "label": "Print Spooler",
-      "removal": "Recommended",
-      "desc": "Dịch vụ in ấn mặc định"
+      "removal": "Advanced",
+      "desc": "Lưu ý: Sẽ làm hỏng tính năng in ấn trực tiếp và xuất PDF qua hộp thoại In (Print) của hệ thống"
     },
     {
       "pkg": "com.android.bookmarkprovider",
