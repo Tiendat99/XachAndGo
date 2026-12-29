@@ -22,6 +22,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,17 +30,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import vn.xachandgo.adb.BuildConfig
 import vn.xachandgo.adb.core.ConfigProfileManager
 import vn.xachandgo.adb.core.ProfileParseResult
+import vn.xachandgo.adb.core.SecurityPreflightInspector
 import vn.xachandgo.adb.ui.AppLanguage
 import vn.xachandgo.adb.ui.AppStrings
 import vn.xachandgo.adb.ui.MainUiState
@@ -72,11 +78,24 @@ fun SettingsRestoreScreen(
     onOpenUrl: (String) -> Unit
 ) {
     val ext = LocalAppColors.current
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val isVi = strings.language == AppLanguage.VI
     var showProfileBackup by remember { mutableStateOf(false) }
     var showAdvancedDiagnostics by remember { mutableStateOf(false) }
     var showLogsCopiedHint by remember { mutableStateOf(false) }
     var showProfileCopiedHint by remember { mutableStateOf(false) }
+    var preflightReport by remember { mutableStateOf(SecurityPreflightInspector.inspect(context)) }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                preflightReport = SecurityPreflightInspector.inspect(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val canMutate = state.device.isYear2020OrNewer && state.isAdbConnected && !state.isBusy
     val expandedLabel = if (isVi) "Đang mở rộng" else "Expanded"
@@ -451,7 +470,71 @@ fun SettingsRestoreScreen(
             }
         }
 
-        // 6. Advanced Diagnostics (unified expandable card, collapsed by default)
+        // 6. Banking / VNeID Pre-flight Check (Phase 4 read-only)
+        item(key = "preflight_check_header") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SectionHeader(
+                    title = strings.sectionPreflightTitle,
+                    modifier = Modifier.weight(1f)
+                )
+                PillActionButton(
+                    text = strings.btnRefreshPreflight,
+                    enabled = true,
+                    onClick = { preflightReport = SecurityPreflightInspector.inspect(context) },
+                    modifier = Modifier.testTag("btn_refresh_preflight")
+                )
+            }
+        }
+
+        item(key = "preflight_check_card") {
+            GroupedSurface(modifier = Modifier.testTag("preflight_check_card")) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SpecRow(
+                        label = strings.preflightDevOptionsLabel,
+                        value = if (preflightReport.devOptionsEnabled) strings.preflightStatusOn else strings.preflightStatusOff
+                    )
+                    SpecRow(
+                        label = strings.preflightUsbAdbLabel,
+                        value = if (preflightReport.adbEnabled) strings.preflightStatusOn else strings.preflightStatusOff
+                    )
+                    SpecRow(
+                        label = strings.preflightWirelessAdbLabel,
+                        value = when (preflightReport.wirelessAdbEnabled) {
+                            true -> strings.preflightStatusOn
+                            false -> strings.preflightStatusOff
+                            null -> strings.preflightStatusUnknown
+                        }
+                    )
+                    SpecRow(
+                        label = strings.preflightVpnLabel,
+                        value = if (preflightReport.vpnActive) strings.preflightVpnActive else strings.preflightVpnNone
+                    )
+                    SpecRow(
+                        label = strings.preflightAccessibilityLabel,
+                        value = strings.preflightAccessibilityValue(preflightReport.enabledAccessibilityServices)
+                    )
+                    SpecRow(
+                        label = strings.preflightManualItemsLabel,
+                        value = strings.preflightManualCheckValue
+                    )
+                    HorizontalDivider(color = ext.sectionDivider)
+                    Text(
+                        text = strings.preflightDisclaimer,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        // 7. Advanced Diagnostics (unified expandable card, collapsed by default)
         item(key = "advanced_diagnostics_card") {
             ExpandableSectionCard(
                 title = strings.sectionAdvancedDiagTitle,

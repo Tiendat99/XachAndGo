@@ -37,7 +37,17 @@ class AppStringsTest {
             vi.dnsCustomToggle, vi.dnsCustomHide,
             vi.sectionPrivacyNoticeTitle, vi.privacyKeyStorageNote,
             vi.privacyNoTelemetryNote, vi.privacyDnsNote,
-            vi.privacyRiskRollbackNote, vi.dnsThirdPartyNotice
+            vi.privacyRiskRollbackNote, vi.dnsThirdPartyNotice,
+            vi.sectionPreflightTitle, vi.btnRefreshPreflight,
+            vi.preflightDevOptionsLabel, vi.preflightUsbAdbLabel,
+            vi.preflightWirelessAdbLabel, vi.preflightVpnLabel,
+            vi.preflightAccessibilityLabel, vi.preflightManualItemsLabel,
+            vi.preflightStatusOn, vi.preflightStatusOff, vi.preflightStatusUnknown,
+            vi.preflightVpnActive, vi.preflightVpnNone,
+            vi.preflightManualCheckValue, vi.preflightDisclaimer,
+            vi.preflightAccessibilityValue(emptyList()),
+            vi.preflightAccessibilityValue(listOf("com.example.a", "com.example.b", "com.example.c")),
+            vi.optimizeActionableCounts(3, 2)
         )
         val forbiddenMixedFragments = listOf(
             "ADB Online", "Whitelist Doze", "AppOps", "Port ghép", "Phone", "Tablet",
@@ -86,7 +96,17 @@ class AppStringsTest {
             en.dnsCustomToggle, en.dnsCustomHide,
             en.sectionPrivacyNoticeTitle, en.privacyKeyStorageNote,
             en.privacyNoTelemetryNote, en.privacyDnsNote,
-            en.privacyRiskRollbackNote, en.dnsThirdPartyNotice
+            en.privacyRiskRollbackNote, en.dnsThirdPartyNotice,
+            en.sectionPreflightTitle, en.btnRefreshPreflight,
+            en.preflightDevOptionsLabel, en.preflightUsbAdbLabel,
+            en.preflightWirelessAdbLabel, en.preflightVpnLabel,
+            en.preflightAccessibilityLabel, en.preflightManualItemsLabel,
+            en.preflightStatusOn, en.preflightStatusOff, en.preflightStatusUnknown,
+            en.preflightVpnActive, en.preflightVpnNone,
+            en.preflightManualCheckValue, en.preflightDisclaimer,
+            en.preflightAccessibilityValue(emptyList()),
+            en.preflightAccessibilityValue(listOf("com.example.a", "com.example.b", "com.example.c")),
+            en.optimizeActionableCounts(3, 2)
         )
         val viChars = Regex("[ăâđêôơưàáạảãằắặẳẵầấậẩẫèéẹẻẽềếệểễìíịỉĩòóọỏõồốộổỗờớợởỡùúụủũừứựửữỳýỵỷỹ]", RegexOption.IGNORE_CASE)
         uiValues.forEach { text ->

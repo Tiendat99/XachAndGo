@@ -1,7 +1,6 @@
 package vn.xachandgo.adb.ui
 
 import android.app.Application
-import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -14,17 +13,14 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
-import vn.xachandgo.adb.BuildConfig
 import vn.xachandgo.adb.adb.AdbShellGateway
 import vn.xachandgo.adb.adb.LocalAdbManager
 import vn.xachandgo.adb.adb.ShellResult
 import vn.xachandgo.adb.adb.WirelessPairingBridge
-import vn.xachandgo.adb.core.ApkDownloadResult
 import vn.xachandgo.adb.core.AppGroupContext
 import vn.xachandgo.adb.core.AppReleaseInfo
 import vn.xachandgo.adb.core.AppUpdateRepository
 import vn.xachandgo.adb.core.BloatwareEntry
-import vn.xachandgo.adb.core.ConfigProfileManager
 import vn.xachandgo.adb.core.DeviceInfo
 import vn.xachandgo.adb.core.DeviceInspector
 import vn.xachandgo.adb.core.DriverTweak
@@ -36,7 +32,6 @@ import vn.xachandgo.adb.core.SafetyGate
 import vn.xachandgo.adb.core.SavedAppGroup
 import vn.xachandgo.adb.core.SnapshotEntry
 import vn.xachandgo.adb.core.SnapshotManager
-import vn.xachandgo.adb.core.UpdateCheckResult
 import vn.xachandgo.adb.features.AuditRecommendation
 import vn.xachandgo.adb.features.OptimizationEngine
 import vn.xachandgo.adb.features.PackageInventory
@@ -67,17 +62,14 @@ class MainViewModel(
         autoCheckUpdates = true
     )
 
-    private val prefs = application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val prefsStore = AppPrefsStore(application)
     private val engine = OptimizationEngine(adb, snapshotManager)
     private val operationMutex = Mutex()
     private val driverMutex = Mutex()
-
-    private var updateJob: Job? = null
-    private var updateGeneration: Long = 0L
     private var customNotifAuditJob: Job? = null
 
     private val sessionFlags = OptimizationSessionFlags(
-        bankingAppliedThisSession = prefs.getBoolean(KEY_BANKING_SAFE_LOCK, false)
+        bankingAppliedThisSession = prefsStore.readBankingSafeLock()
     )
 
     private val _uiState = MutableStateFlow(
@@ -88,14 +80,20 @@ class MainViewModel(
             hasPairedPreviously = adb.hasPairedPreviously,
             bankingApplied = sessionFlags.bankingAppliedThisSession,
             snapshots = emptyList(),
-            language = readSavedLanguage(),
-            themeMode = readSavedThemeMode(),
-            selectedNotifPackages = readSavedNotifPackages(),
-            savedAppGroups = readSavedAppGroups(),
-            includeArtInOneTap = readSavedIncludeArt()
+            language = prefsStore.readLanguage(),
+            themeMode = prefsStore.readThemeMode(),
+            selectedNotifPackages = prefsStore.readNotifPackages(),
+            savedAppGroups = prefsStore.readSavedAppGroups(),
+            includeArtInOneTap = prefsStore.readIncludeArt()
         )
     )
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
+
+    private val updateController = UpdateController(
+        updateChecker = updateChecker,
+        uiState = _uiState,
+        appendLog = ::appendLog
+    )
 
     private val optimizationRunner = OptimizationRunner(
         adb = adb,
@@ -137,21 +135,10 @@ class MainViewModel(
         uiState = _uiState,
         optimizationRunner = optimizationRunner,
         requireReadyForMutation = ::requireReadyForMutation,
-        readExcludedNotifPackages = ::readExcludedNotifPackages,
-        persistNotifSelection = { selected, excluded ->
-            prefs.edit().apply {
-                putStringSet(KEY_NOTIF_PACKAGES, selected)
-                if (excluded != null) putStringSet(KEY_NOTIF_EXCLUDED_PACKAGES, excluded)
-            }.apply()
-        },
-        persistIncludeArtAndNotif = { includeArt, selected, excluded ->
-            prefs.edit().apply {
-                putBoolean(KEY_INCLUDE_ART, includeArt)
-                putStringSet(KEY_NOTIF_PACKAGES, selected)
-                if (excluded != null) putStringSet(KEY_NOTIF_EXCLUDED_PACKAGES, excluded)
-            }.apply()
-        },
-        persistSavedAppGroups = ::persistSavedAppGroups,
+        readExcludedNotifPackages = prefsStore::readExcludedNotifPackages,
+        persistNotifSelection = prefsStore::saveNotifSelection,
+        persistIncludeArtAndNotif = prefsStore::saveIncludeArtAndNotif,
+        persistSavedAppGroups = prefsStore::saveAppGroups,
         updateStateAndAudit = ::updateStateAndAudit,
         appendLog = ::appendLog
     )
@@ -201,9 +188,7 @@ class MainViewModel(
                 if (operationMutex.isLocked &&
                     discovered.pairingEndpoint == null &&
                     discovered.connectEndpoint == null
-                ) {
-                    return@collect
-                }
+                ) return@collect
                 _uiState.update {
                     it.copy(
                         discoveredPairingPort = discovered.pairingEndpoint?.port,
@@ -234,7 +219,7 @@ class MainViewModel(
     // --- UI Preferences & Simple Toggles ---
 
     fun setThemeMode(mode: ThemeMode) {
-        prefs.edit().putString(KEY_THEME_MODE, mode.code).apply()
+        prefsStore.saveThemeMode(mode)
         _uiState.update { it.copy(themeMode = mode) }
     }
 
@@ -243,7 +228,7 @@ class MainViewModel(
     }
 
     fun setLanguage(language: AppLanguage) {
-        prefs.edit().putString(KEY_LANGUAGE, language.code).apply()
+        prefsStore.saveLanguage(language)
         _uiState.update { state ->
             state.copy(
                 language = language,
@@ -265,7 +250,7 @@ class MainViewModel(
             return
         }
         val cur = _uiState.value
-        val excluded = readExcludedNotifPackages().toMutableSet()
+        val excluded = prefsStore.readExcludedNotifPackages().toMutableSet()
         val next = if (clean in cur.selectedNotifPackages) {
             excluded += clean
             cur.selectedNotifPackages - clean
@@ -273,10 +258,7 @@ class MainViewModel(
             excluded -= clean
             cur.selectedNotifPackages + clean
         }
-        prefs.edit()
-            .putStringSet(KEY_NOTIF_PACKAGES, next)
-            .putStringSet(KEY_NOTIF_EXCLUDED_PACKAGES, excluded)
-            .apply()
+        prefsStore.saveNotifSelection(next, excluded)
         updateStateAndAudit { it.copy(selectedNotifPackages = next) }
     }
 
@@ -294,9 +276,7 @@ class MainViewModel(
                 if (cur.customNotifInput == snapshot.customNotifInput &&
                     cur.installedPackages === snapshot.installedPackages &&
                     cur.selectedPreset == snapshot.selectedPreset
-                ) {
-                    cur.copy(auditReport = report)
-                } else cur
+                ) cur.copy(auditReport = report) else cur
             }
         }
     }
@@ -304,7 +284,7 @@ class MainViewModel(
     fun toggleIncludeArtInOneTap() {
         if (!_uiState.value.isAdbConnected) return
         val next = !_uiState.value.includeArtInOneTap
-        prefs.edit().putBoolean(KEY_INCLUDE_ART, next).apply()
+        prefsStore.saveIncludeArt(next)
         updateStateAndAudit { it.copy(includeArtInOneTap = next) }
     }
 
@@ -318,16 +298,12 @@ class MainViewModel(
             if (rec.defaultSelected) {
                 val next = if (rec.id in cur.deselectedRecommendationIds) {
                     cur.deselectedRecommendationIds - rec.id
-                } else {
-                    cur.deselectedRecommendationIds + rec.id
-                }
+                } else cur.deselectedRecommendationIds + rec.id
                 cur.copy(deselectedRecommendationIds = next)
             } else {
                 val next = if (rec.id in cur.customSelectedRecommendationIds) {
                     cur.customSelectedRecommendationIds - rec.id
-                } else {
-                    cur.customSelectedRecommendationIds + rec.id
-                }
+                } else cur.customSelectedRecommendationIds + rec.id
                 cur.copy(customSelectedRecommendationIds = next)
             }
         }
@@ -352,12 +328,7 @@ class MainViewModel(
         _uiState.update { it.copy(lastSuccessBanner = null) }
     }
 
-    fun dismissUpdateBanner() {
-        updateJob?.cancel()
-        updateJob = null
-        updateGeneration++
-        _uiState.update { it.copy(updateState = UpdateUiState.Idle) }
-    }
+    fun dismissUpdateBanner() = updateController.dismissUpdateBanner()
 
     fun updateDriverBaseUrl(newUrl: String) {
         _uiState.update { it.copy(driverBaseUrl = newUrl.trim()) }
@@ -407,7 +378,7 @@ class MainViewModel(
         viewModelScope.launch { connectionController.refreshDeviceStatus() }
     }
 
-    // --- 1-Tap Presets & Smart Audit ---
+    // --- 1-Tap Presets, Audit & Batch App Management ---
 
     fun applyPreset(
         preset: OptimizationPreset,
@@ -435,8 +406,6 @@ class MainViewModel(
         viewModelScope.launch { optimizationRunner.applyAuditRecommendations(extraNotifPackages) }
     }
 
-    // --- Batch App Management ---
-
     fun debloatAllRecommended() {
         if (_uiState.value.isBusy) return
         viewModelScope.launch { optimizationRunner.debloatAllRecommended() }
@@ -457,75 +426,62 @@ class MainViewModel(
     fun fixNotifications(extraPackages: List<String>) {
         val targets = OptimizationStateMapper.resolveNotificationTargets(_uiState.value, extraPackages)
         runFeatureAction(
-            featureId = FeatureId.NOTIFICATIONS,
-            label = "Chống trễ thông báo (${targets.size} app)",
-            successDetail = "${targets.size} ứng dụng",
+            FeatureId.NOTIFICATIONS,
+            "Chống trễ thông báo (${targets.size} app)",
+            "${targets.size} ứng dụng",
             explicitNotifTargets = targets
-        ) {
-            engine.fixGmsNotifications(_uiState.value.device, _uiState.value.driver, targets)
-        }
+        ) { engine.fixGmsNotifications(_uiState.value.device, _uiState.value.driver, targets) }
     }
 
     fun applyPrivateDns(hostname: String) {
         val clean = hostname.trim()
         runFeatureAction(
-            featureId = FeatureId.PRIVATE_DNS,
-            label = if (clean.isBlank()) "Khôi phục DNS mặc định" else "Đặt DNS riêng tư ($clean)",
-            successDetail = clean.ifBlank { "Mặc định" },
+            FeatureId.PRIVATE_DNS,
+            if (clean.isBlank()) "Khôi phục DNS mặc định" else "Đặt DNS riêng tư ($clean)",
+            clean.ifBlank { "Mặc định" },
             targetPhaseOnSuccess = if (clean.isBlank()) ApplyPhase.NOT_APPLIED else ApplyPhase.APPLIED
-        ) {
-            engine.setPrivateDns(_uiState.value.device, _uiState.value.driver, clean)
-        }
+        ) { engine.setPrivateDns(_uiState.value.device, _uiState.value.driver, clean) }
     }
 
     fun applyAnimationScale(scale: String) {
         val clean = scale.trim()
         val isDefault = (clean.toDoubleOrNull() ?: 1.0) > 0.5
         runFeatureAction(
-            featureId = FeatureId.ANIMATION_SCALE,
-            label = "Chỉnh tốc độ hiệu ứng ${clean}x",
-            successDetail = "${clean}x",
+            FeatureId.ANIMATION_SCALE,
+            "Chỉnh tốc độ hiệu ứng ${clean}x",
+            "${clean}x",
             targetPhaseOnSuccess = if (isDefault) ApplyPhase.NOT_APPLIED else ApplyPhase.APPLIED
-        ) {
-            engine.setAnimationScale(_uiState.value.device, _uiState.value.driver, clean)
-        }
+        ) { engine.setAnimationScale(_uiState.value.device, _uiState.value.driver, clean) }
     }
 
     fun applyLocaleVi() {
-        runFeatureAction(
-            featureId = FeatureId.FORCE_LOCALE_VI,
-            label = "Bật Tiếng Việt hệ thống (vi-VN)",
-            successDetail = "vi-VN"
-        ) {
+        runFeatureAction(FeatureId.FORCE_LOCALE_VI, "Bật Tiếng Việt hệ thống (vi-VN)", "vi-VN") {
             engine.forceLocaleVi(_uiState.value.device, _uiState.value.driver)
         }
     }
 
     fun runArtDexopt() {
         runFeatureAction(
-            featureId = FeatureId.ART_DEXOPT,
-            label = "Tối ưu biên dịch ứng dụng (ART)",
-            successDetail = "Đã hoàn tất",
+            FeatureId.ART_DEXOPT,
+            "Tối ưu biên dịch ứng dụng (ART)",
+            "Đã hoàn tất",
             onSuccessMark = { sessionFlags.artAppliedThisSession = true }
-        ) {
-            engine.runArtDexopt(_uiState.value.device, _uiState.value.driver)
-        }
+        ) { engine.runArtDexopt(_uiState.value.device, _uiState.value.driver) }
     }
 
     fun applyWindowBlurs(disable: Boolean) {
-        val lang = _uiState.value.language
-        runFeatureAction(
-            featureId = FeatureId.DISABLE_WINDOW_BLURS,
-            label = if (disable) {
-                if (lang == AppLanguage.VI) "Tắt làm mờ cửa sổ GPU" else "Disable GPU Window Blurs"
-            } else {
-                if (lang == AppLanguage.VI) "Khôi phục làm mờ mặc định" else "Restore Window Blurs"
-            },
-            successDetail = if (disable) "Tắt mờ" else "",
-            targetPhaseOnSuccess = if (disable) ApplyPhase.APPLIED else ApplyPhase.NOT_APPLIED
-        ) {
-            engine.setWindowBlursDisabled(_uiState.value.device, _uiState.value.driver, disable)
+        val isVi = _uiState.value.language == AppLanguage.VI
+        val label = if (disable) {
+            if (isVi) "Tắt làm mờ cửa sổ GPU" else "Disable GPU Window Blurs"
+        } else {
+            if (isVi) "Khôi phục làm mờ mặc định" else "Restore Window Blurs"
         }
+        runFeatureAction(
+            FeatureId.DISABLE_WINDOW_BLURS,
+            label,
+            if (disable) "Tắt mờ" else "",
+            targetPhaseOnSuccess = if (disable) ApplyPhase.APPLIED else ApplyPhase.NOT_APPLIED
+        ) { engine.setWindowBlursDisabled(_uiState.value.device, _uiState.value.driver, disable) }
     }
 
     fun applyRefreshRate(minHz: String, peakHz: String) {
@@ -535,118 +491,113 @@ class MainViewModel(
             minHz.trim() == "0" ||
             peakHz.trim() == "0"
         val labelHz = if (isReset) "Mặc định" else "${peakHz.substringBefore('.')}Hz"
+        val label = if (_uiState.value.language == AppLanguage.VI) {
+            "Chỉnh tần số quét ($labelHz)"
+        } else "Set Refresh Rate ($labelHz)"
         runFeatureAction(
-            featureId = FeatureId.REFRESH_RATE,
-            label = if (_uiState.value.language == AppLanguage.VI) "Chỉnh tần số quét ($labelHz)" else "Set Refresh Rate ($labelHz)",
-            successDetail = if (isReset) "" else labelHz,
+            FeatureId.REFRESH_RATE,
+            label,
+            if (isReset) "" else labelHz,
             targetPhaseOnSuccess = if (isReset) ApplyPhase.NOT_APPLIED else ApplyPhase.APPLIED
-        ) {
-            engine.setRefreshRate(_uiState.value.device, _uiState.value.driver, minHz, peakHz)
-        }
+        ) { engine.setRefreshRate(_uiState.value.device, _uiState.value.driver, minHz, peakHz) }
     }
 
     fun applyDisplayDensity(density: String) {
         val clean = density.trim().lowercase()
         val isReset = clean == "reset"
-        runFeatureAction(
-            featureId = FeatureId.DISPLAY_DENSITY,
-            label = if (_uiState.value.language == AppLanguage.VI) {
-                if (isReset) "Khôi phục DPI mặc định" else "Chỉnh tỉ lệ hiển thị ${clean}dpi"
-            } else {
-                if (isReset) "Reset Display DPI" else "Set Display DPI ${clean}dpi"
-            },
-            successDetail = if (isReset) "" else "${clean}dpi",
-            targetPhaseOnSuccess = if (isReset) ApplyPhase.NOT_APPLIED else ApplyPhase.APPLIED
-        ) {
-            engine.setDisplayDensity(_uiState.value.device, _uiState.value.driver, clean)
+        val label = if (_uiState.value.language == AppLanguage.VI) {
+            if (isReset) "Khôi phục DPI mặc định" else "Chỉnh tỉ lệ hiển thị ${clean}dpi"
+        } else {
+            if (isReset) "Reset Display DPI" else "Set Display DPI ${clean}dpi"
         }
+        runFeatureAction(
+            FeatureId.DISPLAY_DENSITY,
+            label,
+            if (isReset) "" else "${clean}dpi",
+            targetPhaseOnSuccess = if (isReset) ApplyPhase.NOT_APPLIED else ApplyPhase.APPLIED
+        ) { engine.setDisplayDensity(_uiState.value.device, _uiState.value.driver, clean) }
     }
 
     fun applyFixedPerformance(enabled: Boolean) {
-        val lang = _uiState.value.language
+        val isVi = _uiState.value.language == AppLanguage.VI
+        val label = if (enabled) {
+            if (isVi) "Bật hiệu năng cố định (Game)" else "Enable Fixed Performance Mode"
+        } else {
+            if (isVi) "Tắt hiệu năng cố định" else "Disable Fixed Performance Mode"
+        }
         runFeatureAction(
-            featureId = FeatureId.FIXED_PERFORMANCE,
-            label = if (enabled) {
-                if (lang == AppLanguage.VI) "Bật hiệu năng cố định (Game)" else "Enable Fixed Performance Mode"
-            } else {
-                if (lang == AppLanguage.VI) "Tắt hiệu năng cố định" else "Disable Fixed Performance Mode"
-            },
-            successDetail = if (enabled) "Đang bật" else "",
+            FeatureId.FIXED_PERFORMANCE,
+            label,
+            if (enabled) "Đang bật" else "",
             targetPhaseOnSuccess = if (enabled) ApplyPhase.APPLIED else ApplyPhase.NOT_APPLIED,
             onSuccessMark = { sessionFlags.fixedPerfAppliedThisSession = enabled }
-        ) {
-            engine.setFixedPerformanceMode(_uiState.value.device, _uiState.value.driver, enabled)
-        }
+        ) { engine.setFixedPerformanceMode(_uiState.value.device, _uiState.value.driver, enabled) }
     }
 
     fun trimAppCaches() {
-        val lang = _uiState.value.language
+        val isVi = _uiState.value.language == AppLanguage.VI
         runFeatureAction(
-            featureId = FeatureId.TRIM_CACHES,
-            label = if (lang == AppLanguage.VI) "Dọn bộ nhớ đệm (Cache) toàn máy" else "Trim App Caches",
-            successDetail = if (lang == AppLanguage.VI) "Đã dọn" else "Trimmed",
+            FeatureId.TRIM_CACHES,
+            if (isVi) "Dọn bộ nhớ đệm (Cache) toàn máy" else "Trim App Caches",
+            if (isVi) "Đã dọn" else "Trimmed",
             onSuccessMark = { sessionFlags.trimCachesAppliedThisSession = true }
-        ) {
-            engine.trimAllAppCaches(_uiState.value.device, _uiState.value.driver)
-        }
+        ) { engine.trimAllAppCaches(_uiState.value.device, _uiState.value.driver) }
     }
 
     fun applyAggressiveDoze(enable: Boolean) {
-        val lang = _uiState.value.language
-        runFeatureAction(
-            featureId = FeatureId.AGGRESSIVE_DOZE,
-            label = if (enable) {
-                if (lang == AppLanguage.VI) "Bật ngủ sâu Doze nhanh" else "Enable Fast Doze Sleep"
-            } else {
-                if (lang == AppLanguage.VI) "Khôi phục Doze mặc định" else "Reset Doze Tuning"
-            },
-            successDetail = if (enable) "5m Doze" else "",
-            targetPhaseOnSuccess = if (enable) ApplyPhase.APPLIED else ApplyPhase.NOT_APPLIED
-        ) {
-            engine.setAggressiveDoze(_uiState.value.device, _uiState.value.driver, enable)
+        val isVi = _uiState.value.language == AppLanguage.VI
+        val label = if (enable) {
+            if (isVi) "Bật ngủ sâu Doze nhanh" else "Enable Fast Doze Sleep"
+        } else {
+            if (isVi) "Khôi phục Doze mặc định" else "Reset Doze Tuning"
         }
+        runFeatureAction(
+            FeatureId.AGGRESSIVE_DOZE,
+            label,
+            if (enable) "5m Doze" else "",
+            targetPhaseOnSuccess = if (enable) ApplyPhase.APPLIED else ApplyPhase.NOT_APPLIED
+        ) { engine.setAggressiveDoze(_uiState.value.device, _uiState.value.driver, enable) }
     }
 
     fun applyRamExpandSize(sizeMb: String) {
-        val lang = _uiState.value.language
+        val isVi = _uiState.value.language == AppLanguage.VI
         val isOff = sizeMb.trim() == "0"
-        runFeatureAction(
-            featureId = FeatureId.RAM_PLUS_OFF,
-            label = if (isOff) {
-                if (lang == AppLanguage.VI) "Tắt RAM Ảo (0 MB)" else "Disable Virtual RAM (0 MB)"
-            } else {
-                if (lang == AppLanguage.VI) "Đặt RAM Ảo ($sizeMb MB)" else "Set Virtual RAM ($sizeMb MB)"
-            },
-            successDetail = "$sizeMb MB",
-            targetPhaseOnSuccess = if (isOff) ApplyPhase.APPLIED else ApplyPhase.NOT_APPLIED
-        ) {
-            engine.setRamExpandSize(_uiState.value.device, _uiState.value.driver, sizeMb)
+        val label = if (isOff) {
+            if (isVi) "Tắt RAM Ảo (0 MB)" else "Disable Virtual RAM (0 MB)"
+        } else {
+            if (isVi) "Đặt RAM Ảo ($sizeMb MB)" else "Set Virtual RAM ($sizeMb MB)"
         }
+        runFeatureAction(
+            FeatureId.RAM_PLUS_OFF,
+            label,
+            "$sizeMb MB",
+            targetPhaseOnSuccess = if (isOff) ApplyPhase.APPLIED else ApplyPhase.NOT_APPLIED
+        ) { engine.setRamExpandSize(_uiState.value.device, _uiState.value.driver, sizeMb) }
     }
 
     fun applyCaptivePortalMode(mode: String) {
-        val lang = _uiState.value.language
+        val isVi = _uiState.value.language == AppLanguage.VI
         val isOff = mode.trim() == "0"
-        runFeatureAction(
-            featureId = FeatureId.CAPTIVE_PORTAL_OFF,
-            label = if (isOff) {
-                if (lang == AppLanguage.VI) "Tắt kiểm tra cổng Wi-Fi" else "Disable Captive Portal Probe"
-            } else {
-                if (lang == AppLanguage.VI) "Khôi phục kiểm tra Wi-Fi" else "Restore Captive Portal Probe"
-            },
-            successDetail = mode,
-            targetPhaseOnSuccess = if (isOff) ApplyPhase.APPLIED else ApplyPhase.NOT_APPLIED
-        ) {
-            engine.setCaptivePortalMode(_uiState.value.device, _uiState.value.driver, mode)
+        val label = if (isOff) {
+            if (isVi) "Tắt kiểm tra cổng Wi-Fi" else "Disable Captive Portal Probe"
+        } else {
+            if (isVi) "Khôi phục kiểm tra Wi-Fi" else "Restore Captive Portal Probe"
         }
+        runFeatureAction(
+            FeatureId.CAPTIVE_PORTAL_OFF,
+            label,
+            mode,
+            targetPhaseOnSuccess = if (isOff) ApplyPhase.APPLIED else ApplyPhase.NOT_APPLIED
+        ) { engine.setCaptivePortalMode(_uiState.value.device, _uiState.value.driver, mode) }
     }
 
     fun hideAdbForBanking() {
-        val lang = _uiState.value.language
+        val isVi = _uiState.value.language == AppLanguage.VI
+        val detail = if (isVi) "Đã đóng ADB" else "ADB Closed"
         runFeatureAction(
-            featureId = FeatureId.BANKING_HIDE_ADB,
-            label = if (lang == AppLanguage.VI) "Tự đóng ADB & Kết thúc" else "Close ADB & Finish",
-            successDetail = if (lang == AppLanguage.VI) "Đã đóng ADB" else "ADB Closed",
+            FeatureId.BANKING_HIDE_ADB,
+            if (isVi) "Tự đóng ADB & Kết thúc" else "Close ADB & Finish",
+            detail,
             requireYear2020 = false,
             onSuccessMark = {
                 setBankingSafeLock(true)
@@ -660,7 +611,7 @@ class MainViewModel(
                         featureStatuses = mapOf(
                             FeatureId.BANKING_HIDE_ADB to FeatureStatus(
                                 phase = ApplyPhase.APPLIED,
-                                detail = if (lang == AppLanguage.VI) "Đã đóng ADB" else "ADB Closed",
+                                detail = detail,
                                 verifiedFromDevice = true,
                                 updatedAtMs = System.currentTimeMillis()
                             )
@@ -668,25 +619,18 @@ class MainViewModel(
                     )
                 }
             }
-        ) {
-            engine.hideAdbForBanking(_uiState.value.device, _uiState.value.driver)
-        }
+        ) { engine.hideAdbForBanking(_uiState.value.device, _uiState.value.driver) }
     }
 
     fun applyDriverTweak(tweak: DriverTweak) {
-        val lang = _uiState.value.language
-        val label = if (lang == AppLanguage.VI) tweak.titleVi else tweak.titleEn
+        val label = if (_uiState.value.language == AppLanguage.VI) tweak.titleVi else tweak.titleEn
         runSingleTrackedAction(
             featureId = null,
             tweakId = tweak.id,
             label = label,
             successDetail = "${tweak.settings.size}/${tweak.settings.size}",
-            targetPhaseOnSuccess = ApplyPhase.APPLIED,
-            source = "TWEAK:${tweak.id}",
-            requireYear2020 = true
-        ) {
-            engine.applyDriverTweak(_uiState.value.device, _uiState.value.driver, tweak)
-        }
+            source = "TWEAK:${tweak.id}"
+        ) { engine.applyDriverTweak(_uiState.value.device, _uiState.value.driver, tweak) }
     }
 
     fun revertDriverTweak(tweakId: String) {
@@ -696,11 +640,11 @@ class MainViewModel(
 
     fun restrictAppBackground(pkg: String, restricted: Boolean) {
         val name = PopularAppsCatalog.displayNameFor(pkg)
-        val lang = _uiState.value.language
+        val isVi = _uiState.value.language == AppLanguage.VI
         val label = if (restricted) {
-            if (lang == AppLanguage.VI) "Hạn chế chạy nền: $name" else "Restrict background: $name"
+            if (isVi) "Hạn chế chạy nền: $name" else "Restrict background: $name"
         } else {
-            if (lang == AppLanguage.VI) "Mở lại chạy nền: $name" else "Restore background: $name"
+            if (isVi) "Mở lại chạy nền: $name" else "Restore background: $name"
         }
         runPackageAction(label, refreshInventoryOnSuccess = false, requireYear2020 = false) {
             engine.setAppStandbyRestriction(_uiState.value.device, _uiState.value.driver, pkg, restricted)
@@ -709,8 +653,7 @@ class MainViewModel(
 
     fun prioritizeAppNotifications(pkg: String) {
         val name = PopularAppsCatalog.displayNameFor(pkg)
-        val lang = _uiState.value.language
-        val label = if (lang == AppLanguage.VI) "Ưu tiên thông báo: $name" else "Prioritize alerts: $name"
+        val label = if (_uiState.value.language == AppLanguage.VI) "Ưu tiên thông báo: $name" else "Prioritize alerts: $name"
         runPackageAction(label, refreshInventoryOnSuccess = false) {
             engine.fixGmsNotifications(_uiState.value.device, _uiState.value.driver, listOf(pkg))
         }
@@ -718,24 +661,23 @@ class MainViewModel(
 
     fun grantRestrictedSettings(pkg: String) {
         val name = PopularAppsCatalog.displayNameFor(pkg)
-        val lang = _uiState.value.language
-        val label = if (lang == AppLanguage.VI) "Mở quyền cài đặt hạn chế: $name" else "Allow restricted settings: $name"
+        val label = if (_uiState.value.language == AppLanguage.VI) {
+            "Mở quyền cài đặt hạn chế: $name"
+        } else "Allow restricted settings: $name"
         runPackageAction(label, refreshInventoryOnSuccess = false, requireYear2020 = false) {
             engine.grantRestrictedSettings(_uiState.value.device, _uiState.value.driver, pkg)
         }
     }
 
     fun debloatItem(entry: BloatwareEntry) {
-        val lang = _uiState.value.language
-        val label = if (lang == AppLanguage.VI) "Tắt ứng dụng ${entry.label}" else "Disable ${entry.label}"
+        val label = if (_uiState.value.language == AppLanguage.VI) "Tắt ứng dụng ${entry.label}" else "Disable ${entry.label}"
         runPackageAction(label, refreshInventoryOnSuccess = true) {
             engine.disableBloatwareSafe(_uiState.value.device, _uiState.value.driver, entry)
         }
     }
 
     fun freezeItem(entry: BloatwareEntry) {
-        val lang = _uiState.value.language
-        val label = if (lang == AppLanguage.VI) "Đóng băng ${entry.label}" else "Freeze ${entry.label}"
+        val label = if (_uiState.value.language == AppLanguage.VI) "Đóng băng ${entry.label}" else "Freeze ${entry.label}"
         runPackageAction(label, refreshInventoryOnSuccess = true) {
             engine.suspendPackageSafe(_uiState.value.device, _uiState.value.driver, entry.pkg)
         }
@@ -749,8 +691,7 @@ class MainViewModel(
             rollback(existingSnap)
         } else {
             val name = PopularAppsCatalog.displayNameFor(pkg)
-            val lang = _uiState.value.language
-            val label = if (lang == AppLanguage.VI) "Bật lại $name" else "Re-enable $name"
+            val label = if (_uiState.value.language == AppLanguage.VI) "Bật lại $name" else "Re-enable $name"
             runPackageAction(label, refreshInventoryOnSuccess = true, requireYear2020 = false) {
                 engine.rollback(SnapshotEntry("enable_$pkg", "package_disable", pkg, "enabled", 0L))
             }
@@ -763,8 +704,7 @@ class MainViewModel(
             rollback(existingSnap)
         } else {
             val name = PopularAppsCatalog.displayNameFor(pkg)
-            val lang = _uiState.value.language
-            val label = if (lang == AppLanguage.VI) "Gỡ đóng băng $name" else "Unfreeze $name"
+            val label = if (_uiState.value.language == AppLanguage.VI) "Gỡ đóng băng $name" else "Unfreeze $name"
             runPackageAction(label, refreshInventoryOnSuccess = true, requireYear2020 = false) {
                 engine.rollback(SnapshotEntry("unsuspend_$pkg", "package_suspend", pkg, "unsuspended", 0L))
             }
@@ -775,8 +715,7 @@ class MainViewModel(
         val shouldRefresh = entry.type == "package_disable" ||
             entry.type == "package_uninstall_user0" ||
             entry.type == "package_suspend"
-        val lang = _uiState.value.language
-        val label = if (lang == AppLanguage.VI) "Khôi phục ${entry.target}" else "Restore ${entry.target}"
+        val label = if (_uiState.value.language == AppLanguage.VI) "Khôi phục ${entry.target}" else "Restore ${entry.target}"
         runPackageAction(label, refreshInventoryOnSuccess = shouldRefresh, requireYear2020 = false) {
             val res = engine.rollback(entry)
             if (res.isSuccess && entry.type == "power_fixed_perf") {
@@ -793,129 +732,19 @@ class MainViewModel(
 
     // --- App Updates ---
 
-    fun checkForUpdates(userInitiated: Boolean = true) {
-        updateJob?.cancel()
-        val token = ++updateGeneration
-        updateJob = viewModelScope.launch {
-            val lang = _uiState.value.language
-            _uiState.update { it.copy(updateState = UpdateUiState.Checking) }
-            val res = updateChecker.checkForUpdate(BuildConfig.VERSION_NAME, BuildConfig.GITHUB_REPO)
-            if (token != updateGeneration) return@launch
-            when (res) {
-                is UpdateCheckResult.UpdateAvailable -> {
-                    _uiState.update { it.copy(updateState = UpdateUiState.Available(res.release)) }
-                    appendLog(
-                        LogSeverity.INFO,
-                        if (lang == AppLanguage.VI) "Phát hiện bản cập nhật mới: ${res.release.versionTag}."
-                        else "New update available: ${res.release.versionTag}."
-                    )
-                }
-                is UpdateCheckResult.UpToDate -> {
-                    _uiState.update {
-                        it.copy(updateState = if (userInitiated) UpdateUiState.UpToDate(res.latestVersion) else UpdateUiState.Idle)
-                    }
-                    if (userInitiated) {
-                        appendLog(
-                            LogSeverity.INFO,
-                            if (lang == AppLanguage.VI) "Ứng dụng đang ở phiên bản mới nhất (${res.currentVersion})."
-                            else "App is up to date (${res.currentVersion})."
-                        )
-                    }
-                }
-                is UpdateCheckResult.Error -> {
-                    _uiState.update {
-                        it.copy(updateState = if (!userInitiated) UpdateUiState.Idle else UpdateUiState.Error(res.message))
-                    }
-                    if (userInitiated) {
-                        appendLog(
-                            LogSeverity.WARNING,
-                            if (lang == AppLanguage.VI) "Kiểm tra cập nhật: ${res.message}" else "Update check: ${res.message}"
-                        )
-                    }
-                }
-            }
-        }
-    }
+    fun checkForUpdates(userInitiated: Boolean = true) =
+        updateController.checkForUpdates(viewModelScope, userInitiated)
 
-    fun downloadUpdate(release: AppReleaseInfo) {
-        updateJob?.cancel()
-        val token = ++updateGeneration
-        updateJob = viewModelScope.launch {
-            val lang = _uiState.value.language
-            _uiState.update { it.copy(updateState = UpdateUiState.Downloading(release, 0f)) }
-            val result = updateChecker.downloadAndVerifyApk(release) { progress ->
-                if (token != updateGeneration) return@downloadAndVerifyApk
-                _uiState.update { state ->
-                    if (state.updateState is UpdateUiState.Downloading) {
-                        state.copy(updateState = UpdateUiState.Downloading(release, progress))
-                    } else state
-                }
-            }
-            if (token != updateGeneration) return@launch
-            when (result) {
-                is ApkDownloadResult.Success -> {
-                    _uiState.update {
-                        it.copy(
-                            updateState = UpdateUiState.ReadyToInstall(
-                                release = release,
-                                apkFile = result.apkFile,
-                                sha256Verified = result.sha256Verified,
-                                signatureMatchesInstalled = result.signatureMatchesInstalled,
-                                installedCertSha256 = result.installedCertSha256,
-                                downloadedCertSha256 = result.downloadedCertSha256
-                            ),
-                            lastSuccessBanner = null
-                        )
-                    }
-                    if (!result.signatureMatchesInstalled) {
-                        appendLog(
-                            LogSeverity.WARNING,
-                            if (lang == AppLanguage.VI) {
-                                "Xung đột chữ ký APK ${release.versionTag}: bản đang cài (${result.installedCertSha256?.take(12) ?: "?"}) khác bản mới (${result.downloadedCertSha256?.take(12) ?: "?"})."
-                            } else {
-                                "APK signature mismatch ${release.versionTag}: installed (${result.installedCertSha256?.take(12) ?: "?"}) vs new (${result.downloadedCertSha256?.take(12) ?: "?"})."
-                            }
-                        )
-                    } else {
-                        appendLog(
-                            LogSeverity.SUCCESS,
-                            if (lang == AppLanguage.VI) {
-                                "Đã tải APK ${release.versionTag} (SHA-256 verified=${result.sha256Verified})."
-                            } else {
-                                "Downloaded APK ${release.versionTag} (SHA-256 verified=${result.sha256Verified})."
-                            }
-                        )
-                    }
-                }
-                is ApkDownloadResult.Error -> {
-                    _uiState.update {
-                        it.copy(
-                            updateState = UpdateUiState.Error(result.message),
-                            activeError = AppErrorInfo(
-                                title = if (lang == AppLanguage.VI) "Tải bản cập nhật thất bại" else "Update Download Failed",
-                                message = result.message,
-                                source = "Updater"
-                            )
-                        )
-                    }
-                    appendLog(
-                        LogSeverity.ERROR,
-                        if (lang == AppLanguage.VI) "Tải cập nhật thất bại: ${result.message}" else "Update download failed: ${result.message}"
-                    )
-                }
-            }
-        }
-    }
+    fun downloadUpdate(release: AppReleaseInfo) =
+        updateController.downloadUpdate(viewModelScope, release)
 
     // --- Contextual App Lists & JSON Profile Export/Import ---
 
-    fun saveAppGroup(name: String, context: AppGroupContext, packages: List<String>) {
+    fun saveAppGroup(name: String, context: AppGroupContext, packages: List<String>) =
         profileController.saveAppGroup(name, context, packages)
-    }
 
-    fun deleteAppGroup(groupId: String) {
+    fun deleteAppGroup(groupId: String) =
         profileController.deleteAppGroup(groupId)
-    }
 
     fun applyAppGroup(group: SavedAppGroup) {
         val curState = _uiState.value
@@ -931,9 +760,7 @@ class MainViewModel(
             }
             AppGroupContext.BATTERY_RESTRICT -> {
                 if (_uiState.value.isBusy) return
-                viewModelScope.launch {
-                    profileController.applyBatteryRestrictGroup(group, validPkgs, lang)
-                }
+                viewModelScope.launch { profileController.applyBatteryRestrictGroup(group, validPkgs, lang) }
             }
         }
     }
@@ -958,20 +785,10 @@ class MainViewModel(
         requireYear2020: Boolean = true,
         onSuccessMark: (() -> Unit)? = null,
         block: suspend () -> ShellResult
-    ) {
-        runSingleTrackedAction(
-            featureId = featureId,
-            tweakId = null,
-            label = label,
-            successDetail = successDetail,
-            targetPhaseOnSuccess = targetPhaseOnSuccess,
-            source = featureId.name,
-            explicitNotifTargets = explicitNotifTargets,
-            requireYear2020 = requireYear2020,
-            onSuccessMark = onSuccessMark,
-            block = block
-        )
-    }
+    ) = runSingleTrackedAction(
+        featureId, null, label, successDetail, targetPhaseOnSuccess,
+        featureId.name, explicitNotifTargets, requireYear2020, onSuccessMark, block
+    )
 
     private fun runSingleTrackedAction(
         featureId: FeatureId?,
@@ -988,16 +805,8 @@ class MainViewModel(
         if (_uiState.value.isBusy) return
         viewModelScope.launch {
             optimizationRunner.runSingleTrackedAction(
-                featureId = featureId,
-                tweakId = tweakId,
-                label = label,
-                successDetail = successDetail,
-                targetPhaseOnSuccess = targetPhaseOnSuccess,
-                source = source,
-                explicitNotifTargets = explicitNotifTargets,
-                requireYear2020 = requireYear2020,
-                onSuccessMark = onSuccessMark,
-                block = block
+                featureId, tweakId, label, successDetail, targetPhaseOnSuccess,
+                source, explicitNotifTargets, requireYear2020, onSuccessMark, block
             )
         }
     }
@@ -1010,12 +819,7 @@ class MainViewModel(
     ) {
         if (_uiState.value.isBusy) return
         viewModelScope.launch {
-            optimizationRunner.runPackageAction(
-                label = label,
-                refreshInventoryOnSuccess = refreshInventoryOnSuccess,
-                requireYear2020 = requireYear2020,
-                block = block
-            )
+            optimizationRunner.runPackageAction(label, refreshInventoryOnSuccess, requireYear2020, block)
         }
     }
 
@@ -1061,30 +865,24 @@ class MainViewModel(
             }
             return false
         }
-        if (requireYear2020 && !checkYear2020SafetyGate(state.device, lang)) {
-            return false
-        }
-        return true
+        return !requireYear2020 || checkYear2020SafetyGate(state.device, lang)
     }
 
     private fun setBankingSafeLock(locked: Boolean) {
         sessionFlags.bankingAppliedThisSession = locked
-        prefs.edit().putBoolean(KEY_BANKING_SAFE_LOCK, locked).apply()
+        prefsStore.saveBankingSafeLock(locked)
     }
 
     private fun clearBankingSafeLock() {
-        if (sessionFlags.bankingAppliedThisSession || prefs.getBoolean(KEY_BANKING_SAFE_LOCK, false)) {
+        if (sessionFlags.bankingAppliedThisSession || prefsStore.readBankingSafeLock()) {
             setBankingSafeLock(false)
         }
     }
 
     private fun appendLog(severity: LogSeverity, msg: String) {
         val ts = LOG_TIME_FORMAT.get()?.format(Date()).orEmpty()
-        val cleanMsg = UiErrorFormatter.truncateLogLine(msg)
-        val entry = LogEntry(timestamp = ts, severity = severity, message = cleanMsg)
-        _uiState.update { state ->
-            state.copy(logEntries = (listOf(entry) + state.logEntries).take(60))
-        }
+        val entry = LogEntry(timestamp = ts, severity = severity, message = UiErrorFormatter.truncateLogLine(msg))
+        _uiState.update { state -> state.copy(logEntries = (listOf(entry) + state.logEntries).take(60)) }
     }
 
     private fun syncAutoDetectedNotifPackages(
@@ -1093,7 +891,7 @@ class MainViewModel(
         uninstalledU0: Set<String>
     ): Set<String> {
         if (inventory.allPackages.isEmpty()) return curState.selectedNotifPackages
-        val excluded = readExcludedNotifPackages()
+        val excluded = prefsStore.readExcludedNotifPackages()
         val disabledOrUninstalled = inventory.disabledPackages + uninstalledU0
         val detected = PopularAppsCatalog.autoDetectNotificationPackages(
             installedPackages = inventory.allPackages,
@@ -1104,9 +902,7 @@ class MainViewModel(
             it in inventory.allPackages && it !in disabledOrUninstalled
         }.toSet()
         val merged = activeExisting + (detected - excluded)
-        if (merged != curState.selectedNotifPackages) {
-            prefs.edit().putStringSet(KEY_NOTIF_PACKAGES, merged).apply()
-        }
+        if (merged != curState.selectedNotifPackages) prefsStore.saveNotifPackages(merged)
         return merged
     }
 
@@ -1114,41 +910,10 @@ class MainViewModel(
         _uiState.update(transform)
         val snapshot = _uiState.value
         val report = OptimizationStateMapper.computeAuditReport(snapshot)
-        _uiState.update { cur ->
-            if (cur === snapshot) cur.copy(auditReport = report) else cur
-        }
-    }
-
-    private fun readSavedLanguage(): AppLanguage =
-        if (prefs.getString(KEY_LANGUAGE, AppLanguage.VI.code) == AppLanguage.EN.code) AppLanguage.EN else AppLanguage.VI
-
-    private fun readSavedThemeMode(): ThemeMode =
-        ThemeMode.fromCode(prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.code))
-
-    private fun readSavedNotifPackages(): Set<String> =
-        prefs.getStringSet(KEY_NOTIF_PACKAGES, null)?.toSet() ?: PresetStepBuilder.DEFAULT_NOTIF_PACKAGES
-
-    private fun readExcludedNotifPackages(): Set<String> =
-        prefs.getStringSet(KEY_NOTIF_EXCLUDED_PACKAGES, null)?.toSet() ?: emptySet()
-
-    private fun readSavedIncludeArt(): Boolean = prefs.getBoolean(KEY_INCLUDE_ART, false)
-
-    private fun readSavedAppGroups(): List<SavedAppGroup> =
-        ConfigProfileManager.decodeAppGroups(prefs.getString(KEY_SAVED_APP_GROUPS, null))
-
-    private fun persistSavedAppGroups(groups: List<SavedAppGroup>) {
-        prefs.edit().putString(KEY_SAVED_APP_GROUPS, ConfigProfileManager.encodeAppGroups(groups)).apply()
+        _uiState.update { cur -> if (cur === snapshot) cur.copy(auditReport = report) else cur }
     }
 
     companion object {
-        private const val PREFS_NAME = "xach_and_go_prefs"
-        private const val KEY_LANGUAGE = "app_language"
-        private const val KEY_THEME_MODE = "theme_mode"
-        private const val KEY_NOTIF_PACKAGES = "selected_notif_packages"
-        private const val KEY_NOTIF_EXCLUDED_PACKAGES = "excluded_notif_packages"
-        private const val KEY_SAVED_APP_GROUPS = "saved_app_groups"
-        private const val KEY_INCLUDE_ART = "include_art_in_one_tap"
-        private const val KEY_BANKING_SAFE_LOCK = "banking_safe_lock"
         private const val CUSTOM_NOTIF_AUDIT_DEBOUNCE_MS = 250L
         private val LOG_TIME_FORMAT = object : ThreadLocal<SimpleDateFormat>() {
             override fun initialValue(): SimpleDateFormat = SimpleDateFormat("HH:mm:ss", Locale.US)

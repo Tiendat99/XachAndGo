@@ -261,6 +261,55 @@ data class AppStrings(
         } else {
             "Note: routes DNS queries to third-party AdGuard servers (may affect corporate Wi-Fi/apps). Optional & reversible."
         }
+    val sectionPreflightTitle: String
+        get() = if (language == AppLanguage.VI) "Kiểm tra trước Ngân hàng / VNeID" else "Banking / VNeID Pre-flight Check"
+    val btnRefreshPreflight: String
+        get() = if (language == AppLanguage.VI) "Quét lại" else "Refresh"
+    val preflightDevOptionsLabel: String
+        get() = if (language == AppLanguage.VI) "Tùy chọn nhà phát triển" else "Developer Options"
+    val preflightUsbAdbLabel: String
+        get() = if (language == AppLanguage.VI) "Gỡ lỗi USB" else "USB Debugging"
+    val preflightWirelessAdbLabel: String
+        get() = if (language == AppLanguage.VI) "Gỡ lỗi không dây" else "Wireless Debugging"
+    val preflightVpnLabel: String
+        get() = if (language == AppLanguage.VI) "VPN đang bật" else "Active VPN"
+    val preflightAccessibilityLabel: String
+        get() = if (language == AppLanguage.VI) "Dịch vụ trợ năng" else "Accessibility Services"
+    val preflightManualItemsLabel: String
+        get() = if (language == AppLanguage.VI) "Vị trí giả / Bootloader / Root" else "Mock Location / Bootloader / Root"
+    val preflightStatusOn: String
+        get() = if (language == AppLanguage.VI) "Đang bật" else "On"
+    val preflightStatusOff: String
+        get() = if (language == AppLanguage.VI) "Đã tắt" else "Off"
+    val preflightStatusUnknown: String
+        get() = if (language == AppLanguage.VI) "Không rõ" else "Unknown"
+    val preflightVpnActive: String
+        get() = if (language == AppLanguage.VI) "Đang hoạt động" else "Active"
+    val preflightVpnNone: String
+        get() = if (language == AppLanguage.VI) "Không có" else "None"
+    val preflightManualCheckValue: String
+        get() = if (language == AppLanguage.VI) "Cần kiểm tra thủ công" else "Manual check"
+    val preflightDisclaimer: String
+        get() = if (language == AppLanguage.VI) {
+            "Chỉ đọc trạng thái cục bộ để bạn tự kiểm tra; chính sách phát hiện khác nhau tùy từng app Ngân hàng / VNeID."
+        } else {
+            "Read-only local status check; detection policies vary by Banking / VNeID app."
+        }
+    fun preflightAccessibilityValue(services: List<String>): String =
+        if (services.isEmpty()) {
+            if (language == AppLanguage.VI) "0 dịch vụ" else "0 services"
+        } else {
+            val preview = services.take(2).joinToString(", ")
+            val suffix = if (services.size > 2) ", +${services.size - 2}" else ""
+            if (language == AppLanguage.VI) "${services.size} đang bật ($preview$suffix)"
+            else "${services.size} enabled ($preview$suffix)"
+        }
+    fun optimizeActionableCounts(pending: Int, snapshots: Int): String =
+        if (language == AppLanguage.VI) {
+            "Chờ xử lý: $pending mục • Bản lưu hoàn tác: $snapshots"
+        } else {
+            "Pending: $pending items • Saved snapshots: $snapshots"
+        }
     val btnOpenAboutPhone: String
         get() = if (language == AppLanguage.VI) "Mở Giới thiệu điện thoại" else "Open About Phone"
     val connectUnlockDevTitle: String
