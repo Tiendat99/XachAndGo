@@ -218,11 +218,11 @@ data class MainUiState(
     /**
      * Core optimizations applicable to this exact device & ROM (omits UNAVAILABLE items such as
      * CN notification fixes on Global phones or vi-VN locale forcing on Global ROMs).
+     * Third-party Private DNS (AdGuard) stays explicitly opt-in via Smart Audit or Tweaks.
      */
     val coreOptimizeFeatures: List<FeatureId>
         get() = listOf(
             FeatureId.NOTIFICATIONS,
-            FeatureId.PRIVATE_DNS,
             FeatureId.ANIMATION_SCALE,
             FeatureId.FORCE_LOCALE_VI
         ).filter { (featureStatuses[it]?.phase ?: ApplyPhase.NOT_APPLIED) != ApplyPhase.UNAVAILABLE }

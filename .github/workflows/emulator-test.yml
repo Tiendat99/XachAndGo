@@ -7,10 +7,22 @@ on:
         description: 'Android API level for emulator smoke test'
         required: false
         default: '34'
+  pull_request:
+    paths:
+      - 'app/src/main/java/vn/xachandgo/adb/adb/**'
+      - 'app/src/main/java/vn/xachandgo/adb/core/**'
+      - 'app/src/main/java/vn/xachandgo/adb/features/**'
+      - 'app/src/androidTest/**'
+      - '.github/workflows/emulator-test.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   emulator-test:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -24,6 +36,28 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Enable KVM group perms
+        run: |
+          if [ ! -e /dev/kvm ]; then
+            echo "::error::/dev/kvm is unavailable on this runner; hardware acceleration is required for emulator 37+."
+            ls -la /dev/kvm || true
+            egrep -c '(vmx|svm)' /proc/cpuinfo || true
+            exit 1
+          fi
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; then
+            sudo chmod 666 /dev/kvm
+          fi
+          if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; then
+            echo "::error::/dev/kvm is not readable/writable after applying udev rule."
+            ls -la /dev/kvm || true
+            egrep -c '(vmx|svm)' /proc/cpuinfo || true
+            exit 1
+          fi
+
       - name: Run instrumented tests on Android Emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -31,6 +65,10 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
+          disable-animations: true
+          disable-linux-hw-accel: false
+          emulator-boot-timeout: 420
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-metrics
           script: |
             chmod +x gradlew
-            ./gradlew connectedDebugAndroidTest --no-daemon -PXACHANDGO_DRIVER_BASE_URL="https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/drivers/"
+            ./gradlew connectedGithubDebugAndroidTest --no-daemon -PXACHANDGO_DRIVER_BASE_URL="https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/drivers/"

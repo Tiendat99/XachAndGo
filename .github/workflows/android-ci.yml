@@ -37,21 +37,68 @@ jobs:
         with:
           gradle-home-cache-cleanup: true
 
+      - name: Cache Robolectric SDK artifacts
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-sdk-15-robolectric-12650502-i7-v1
+          restore-keys: |
+            robolectric-sdk-
+
+      - name: Pre-fetch Robolectric SDK (cached/retried)
+        run: |
+          BASE_DIR="$HOME/.m2/repository/org/robolectric/android-all-instrumented/15-robolectric-12650502-i7"
+          REL_PATH="org/robolectric/android-all-instrumented/15-robolectric-12650502-i7"
+          mkdir -p "$BASE_DIR"
+          MIRRORS=(
+            "https://repo.maven.apache.org/maven2"
+            "https://maven-central.storage-download.googleapis.com/maven2"
+            "https://repo1.maven.org/maven2"
+          )
+          for EXT in pom jar; do
+            FILE="android-all-instrumented-15-robolectric-12650502-i7.${EXT}"
+            DEST="${BASE_DIR}/${FILE}"
+            if [ -s "$DEST" ]; then
+              echo "Cached: $FILE"
+              continue
+            fi
+            FETCHED=false
+            for MIRROR in "${MIRRORS[@]}"; do
+              URL="${MIRROR}/${REL_PATH}/${FILE}"
+              TMP="${DEST}.tmp"
+              echo "Fetching ${URL}"
+              if curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors "$URL" -o "$TMP" && [ -s "$TMP" ]; then
+                mv "$TMP" "$DEST"
+                FETCHED=true
+                break
+              fi
+              rm -f "$TMP"
+            done
+            if [ "$FETCHED" = false ]; then
+              echo "::warning::Could not pre-fetch ${FILE} from any mirror; falling back to Robolectric resolver."
+            fi
+          done
+
       - name: Run unit, Robolectric & Compose tests + Lint
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest lintDebug --no-daemon -PXACHANDGO_DRIVER_BASE_URL="$XACHANDGO_DRIVER_BASE_URL"
+          ./gradlew testGithubDebugUnitTest lintGithubDebug --no-daemon -PXACHANDGO_DRIVER_BASE_URL="$XACHANDGO_DRIVER_BASE_URL"
 
-      - name: Build Debug, Release & AndroidTest APKs
+      - name: Build Debug, Release, AndroidTest & F-Droid APKs
         run: |
-          ./gradlew assembleDebug assembleRelease assembleDebugAndroidTest --no-daemon -PXACHANDGO_DRIVER_BASE_URL="$XACHANDGO_DRIVER_BASE_URL"
+          ./gradlew assembleGithubDebug assembleGithubRelease assembleGithubDebugAndroidTest assembleFdroidRelease --no-daemon -PXACHANDGO_DRIVER_BASE_URL="$XACHANDGO_DRIVER_BASE_URL"
 
-      - name: Verify APK size (< 50 MB) and signature
+      - name: Verify APK size (< 50 MB), signature, and fdroid permissions
         run: |
-          RELEASE_APK=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          DEBUG_APK=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
-          echo "Release APK: $RELEASE_APK"
-          echo "Debug APK: $DEBUG_APK"
+          RELEASE_APK=$(find app/build/outputs/apk/github/release -maxdepth 1 -name "*.apk" | head -n 1)
+          DEBUG_APK=$(find app/build/outputs/apk/github/debug -maxdepth 1 -name "*.apk" | head -n 1)
+          FDROID_APK=$(find app/build/outputs/apk/fdroid/release -maxdepth 1 -name "*.apk" | head -n 1)
+          echo "Release APK (github): $RELEASE_APK"
+          echo "Debug APK (github): $DEBUG_APK"
+          echo "Release APK (fdroid): $FDROID_APK"
+          test -f "$RELEASE_APK"
+          test -f "$DEBUG_APK"
+          test -f "$FDROID_APK"
           SIZE_BYTES=$(stat -c%s "$RELEASE_APK")
           SIZE_MB=$(awk "BEGIN {printf \"%.2f\", $SIZE_BYTES / (1024*1024)}")
           echo "Release APK size: ${SIZE_MB} MB (${SIZE_BYTES} bytes)"
@@ -59,8 +106,27 @@ jobs:
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
           AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -n 1)
           "$AAPT2" dump badging "$RELEASE_APK" | grep -q "package: name='vn.xachandgo.adb'"
+          "$AAPT2" dump badging "$FDROID_APK" | grep -q "package: name='vn.xachandgo.adb'"
+          RELEASE_PERMS=$("$AAPT2" dump permissions "$RELEASE_APK")
+          FDROID_PERMS=$("$AAPT2" dump permissions "$FDROID_APK")
+          echo "$FDROID_PERMS"
+          if echo "$FDROID_PERMS" | grep -q "android.permission.REQUEST_INSTALL_PACKAGES"; then
+            echo "::error::fdroid release APK must NOT contain android.permission.REQUEST_INSTALL_PACKAGES!"
+            exit 1
+          fi
+          for LEGACY_PERM in WRITE_EXTERNAL_STORAGE READ_PHONE_STATE READ_EXTERNAL_STORAGE; do
+            if echo "$RELEASE_PERMS" | grep -q "android.permission.${LEGACY_PERM}"; then
+              echo "::error::github release APK must NOT contain legacy android.permission.${LEGACY_PERM}!"
+              exit 1
+            fi
+            if echo "$FDROID_PERMS" | grep -q "android.permission.${LEGACY_PERM}"; then
+              echo "::error::fdroid release APK must NOT contain legacy android.permission.${LEGACY_PERM}!"
+              exit 1
+            fi
+          done
           "$APKSIGNER" verify --print-certs "$RELEASE_APK"
           "$APKSIGNER" verify --print-certs "$DEBUG_APK"
+          "$APKSIGNER" verify --print-certs "$FDROID_APK"
 
       - name: Upload test reports and APKs
         if: always()
@@ -68,8 +134,9 @@ jobs:
         with:
           name: xach-and-go-apks-and-reports
           path: |
-            app/build/outputs/apk/debug/*.apk
-            app/build/outputs/apk/release/*.apk
-            app/build/outputs/apk/androidTest/debug/*.apk
+            app/build/outputs/apk/github/debug/*.apk
+            app/build/outputs/apk/github/release/*.apk
+            app/build/outputs/apk/fdroid/release/*.apk
+            app/build/outputs/apk/androidTest/github/debug/*.apk
             app/build/reports/tests/
-            app/build/reports/lint-results-debug.html
+            app/build/reports/lint-results-githubDebug.html

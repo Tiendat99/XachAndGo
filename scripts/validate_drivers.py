@@ -9,6 +9,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
 import json
 import re
@@ -18,6 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DRIVERS_DIR = ROOT / "drivers"
 MANIFEST_PATH = DRIVERS_DIR / "manifest.json"
+COMMON_PATH = DRIVERS_DIR / "_common.json"
 
 PACKAGE_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+$")
 CORE_SYSTEM_PACKAGES = {
@@ -78,6 +80,99 @@ def sha256_lf(path: Path, normalize_lf: bool = False) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
+def validate_tweak(fname: str, tw: dict, seen_tweak_ids: set[str], errors: list[str]) -> None:
+    tid = tw.get("id", "")
+    cat = tw.get("category", "")
+    min_sdk = tw.get("minSdk", 29)
+    if not TWEAK_ID_RE.match(tid):
+        errors.append(f"{fname} invalid tweak id '{tid}'")
+    elif tid in seen_tweak_ids:
+        errors.append(f"{fname} duplicate tweak id '{tid}'")
+    seen_tweak_ids.add(tid)
+    if cat not in VALID_TWEAK_CATEGORIES:
+        errors.append(f"{fname} invalid tweak category '{cat}' for {tid}")
+    if not tw.get("titleVi") or not tw.get("titleEn"):
+        errors.append(f"{fname} tweak '{tid}' missing titleVi/titleEn")
+    if not isinstance(min_sdk, int) or min_sdk < 29 or min_sdk > 40:
+        errors.append(f"{fname} tweak '{tid}' invalid minSdk={min_sdk}")
+    settings = tw.get("settings", [])
+    if not isinstance(settings, list) or len(settings) == 0:
+        errors.append(f"{fname} tweak '{tid}' missing settings list")
+        return
+    for s in settings:
+        ns = s.get("namespace", "")
+        key = s.get("key", "")
+        val = str(s.get("value", ""))
+        rule = ALLOWED_TWEAK_SETTINGS.get((ns, key))
+        if rule is None:
+            errors.append(f"{fname} tweak '{tid}' uses non-allowlisted setting {ns}/{key}")
+        elif isinstance(rule, tuple):
+            lo, hi = rule
+            if isinstance(lo, float) or isinstance(hi, float):
+                try:
+                    fval = float(val)
+                except ValueError:
+                    errors.append(f"{fname} tweak '{tid}' invalid float value '{val}' for {ns}/{key}")
+                else:
+                    if not (lo <= fval <= hi):
+                        errors.append(f"{fname} tweak '{tid}' out-of-range float '{val}' for {ns}/{key}")
+            elif not val.isdigit() or not (lo <= int(val) <= hi):
+                errors.append(f"{fname} tweak '{tid}' invalid int value '{val}' for {ns}/{key}")
+        elif val not in rule:
+            errors.append(f"{fname} tweak '{tid}' invalid value '{val}' for {ns}/{key}")
+
+
+def load_common_tweaks(sync: bool, errors: list[str]) -> dict[str, dict]:
+    if not COMMON_PATH.exists():
+        errors.append(f"Missing {COMMON_PATH}")
+        return {}
+    raw_common = COMMON_PATH.read_bytes()
+    if sync:
+        if b"\r\n" in raw_common:
+            raw_common = raw_common.replace(b"\r\n", b"\n")
+            COMMON_PATH.write_bytes(raw_common)
+    elif b"\r\n" in raw_common:
+        errors.append("_common.json contains CRLF line endings (expected LF)")
+
+    common = json.loads(raw_common.decode("utf-8"))
+    if common.get("schemaVersion") != 1:
+        errors.append(f"_common.json expected schemaVersion=1, got {common.get('schemaVersion')}")
+    tweaks = common.get("tweaks", [])
+    if not isinstance(tweaks, list) or len(tweaks) == 0:
+        errors.append("_common.json tweaks must be a non-empty list")
+        return {}
+
+    common_by_id: dict[str, dict] = {}
+    seen_ids: set[str] = set()
+    for tw in tweaks:
+        validate_tweak("_common.json", tw, seen_ids, errors)
+        tid = tw.get("id", "")
+        if tid and tid not in common_by_id:
+            common_by_id[tid] = tw
+    return common_by_id
+
+
+def sync_common_tweaks(drv: dict, common_by_id: dict[str, dict]) -> bool:
+    tweaks = drv.get("tweaks")
+    if not isinstance(tweaks, list):
+        return False
+    changed = False
+    present_ids: set[str] = set()
+    for idx, tw in enumerate(tweaks):
+        tid = tw.get("id", "")
+        if tid in common_by_id:
+            present_ids.add(tid)
+            canonical = common_by_id[tid]
+            if tw != canonical:
+                tweaks[idx] = copy.deepcopy(canonical)
+                changed = True
+    for tid, canonical in common_by_id.items():
+        if tid not in present_ids:
+            tweaks.append(copy.deepcopy(canonical))
+            changed = True
+    return changed
+
+
 def validate(sync: bool) -> int:
     if not MANIFEST_PATH.exists():
         print(f"ERROR: Missing {MANIFEST_PATH}", file=sys.stderr)
@@ -89,6 +184,7 @@ def validate(sync: bool) -> int:
 
     manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
     errors: list[str] = []
+    common_by_id = load_common_tweaks(sync=sync, errors=errors)
 
     if manifest.get("schemaVersion") != 1:
         errors.append(f"Expected schemaVersion=1, got {manifest.get('schemaVersion')}")
@@ -100,6 +196,7 @@ def validate(sync: bool) -> int:
         errors.append(f"Expected at least 15 drivers in manifest, got {len(drivers)}")
 
     seen_ids: set[str] = set()
+    synced_drivers = 0
     for entry in drivers:
         did = entry.get("id", "")
         fname = entry.get("file", "")
@@ -119,6 +216,12 @@ def validate(sync: bool) -> int:
         if not sync and b"\r\n" in raw_bytes:
             errors.append(f"{fname} contains CRLF line endings (expected LF for GitHub Raw SHA-256 parity)")
 
+        drv = json.loads(raw_bytes.replace(b"\r\n", b"\n").decode("utf-8"))
+        if sync and common_by_id and sync_common_tweaks(drv, common_by_id):
+            out_drv = json.dumps(drv, indent=2, ensure_ascii=False) + "\n"
+            fpath.write_bytes(out_drv.encode("utf-8"))
+            synced_drivers += 1
+
         actual_sha = sha256_lf(fpath, normalize_lf=sync)
         if sync:
             entry["sha256"] = actual_sha
@@ -129,7 +232,6 @@ def validate(sync: bool) -> int:
             elif expected_sha.lower() != actual_sha.lower():
                 errors.append(f"{fname} sha256 mismatch: manifest={expected_sha} actual={actual_sha}")
 
-        drv = json.loads(fpath.read_text(encoding="utf-8"))
         if drv.get("id") != did:
             errors.append(f"{fname} id={drv.get('id')} != manifest id={did}")
         if bool(drv.get("gmsCapable")) != bool(entry.get("gmsCapable")):
@@ -146,46 +248,22 @@ def validate(sync: bool) -> int:
             errors.append(f"{fname} tweaks must be a non-empty list")
         else:
             seen_tweak_ids: set[str] = set()
+            seen_common_ids: set[str] = set()
             for tw in tweaks:
+                validate_tweak(fname, tw, seen_tweak_ids, errors)
                 tid = tw.get("id", "")
-                cat = tw.get("category", "")
-                min_sdk = tw.get("minSdk", 29)
-                if not TWEAK_ID_RE.match(tid):
-                    errors.append(f"{fname} invalid tweak id '{tid}'")
-                elif tid in seen_tweak_ids:
-                    errors.append(f"{fname} duplicate tweak id '{tid}'")
-                seen_tweak_ids.add(tid)
-                if cat not in VALID_TWEAK_CATEGORIES:
-                    errors.append(f"{fname} invalid tweak category '{cat}' for {tid}")
-                if not tw.get("titleVi") or not tw.get("titleEn"):
-                    errors.append(f"{fname} tweak '{tid}' missing titleVi/titleEn")
-                if not isinstance(min_sdk, int) or min_sdk < 29 or min_sdk > 40:
-                    errors.append(f"{fname} tweak '{tid}' invalid minSdk={min_sdk}")
-                settings = tw.get("settings", [])
-                if not isinstance(settings, list) or len(settings) == 0:
-                    errors.append(f"{fname} tweak '{tid}' missing settings list")
-                    continue
-                for s in settings:
-                    ns = s.get("namespace", "")
-                    key = s.get("key", "")
-                    val = str(s.get("value", ""))
-                    rule = ALLOWED_TWEAK_SETTINGS.get((ns, key))
-                    if rule is None:
-                        errors.append(f"{fname} tweak '{tid}' uses non-allowlisted setting {ns}/{key}")
-                    elif isinstance(rule, tuple):
-                        lo, hi = rule
-                        if isinstance(lo, float) or isinstance(hi, float):
-                            try:
-                                fval = float(val)
-                            except ValueError:
-                                errors.append(f"{fname} tweak '{tid}' invalid float value '{val}' for {ns}/{key}")
-                            else:
-                                if not (lo <= fval <= hi):
-                                    errors.append(f"{fname} tweak '{tid}' out-of-range float '{val}' for {ns}/{key}")
-                        elif not val.isdigit() or not (lo <= int(val) <= hi):
-                            errors.append(f"{fname} tweak '{tid}' invalid int value '{val}' for {ns}/{key}")
-                    elif val not in rule:
-                        errors.append(f"{fname} tweak '{tid}' invalid value '{val}' for {ns}/{key}")
+                if tid in common_by_id:
+                    seen_common_ids.add(tid)
+                    if not sync and tw != common_by_id[tid]:
+                        errors.append(
+                            f"{fname} tweak '{tid}' drifted from _common.json (run python3 scripts/validate_drivers.py --sync)"
+                        )
+            if not sync:
+                for tid in common_by_id:
+                    if tid not in seen_common_ids:
+                        errors.append(
+                            f"{fname} missing common tweak '{tid}' from _common.json (run python3 scripts/validate_drivers.py --sync)"
+                        )
 
         protected = set(drv.get("protectedPackages", []))
         for p in protected:
@@ -210,14 +288,18 @@ def validate(sync: bool) -> int:
     if sync:
         out = json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"
         MANIFEST_PATH.write_bytes(out.encode("utf-8"))
-        print(f"Synced LF line endings and SHA-256 checksums for {len(drivers)} drivers.")
+        print(
+            f"Synced _common.json ({synced_drivers} driver(s) updated), LF endings, and SHA-256 checksums for {len(drivers)} drivers."
+        )
 
     if errors:
         for e in errors:
             print(f"ERROR: {e}", file=sys.stderr)
         return 1
 
-    print(f"OK: Validated {len(drivers)} OEM drivers and SHA-256 checksums in {MANIFEST_PATH}")
+    print(
+        f"OK: Validated {len(drivers)} OEM drivers, {len(common_by_id)} common tweaks, and SHA-256 checksums in {MANIFEST_PATH}"
+    )
     return 0
 
 

@@ -49,6 +49,20 @@ object PopularAppsCatalog {
         PopularAppEntry("com.tpb.mb.gprsandroid", "TPBank", PopularAppCategory.MESSAGING_NOTIFY),
         PopularAppEntry("com.vnpay.vpbankonline", "VPBank NEO", PopularAppCategory.MESSAGING_NOTIFY),
         PopularAppEntry("xyz.be.cake", "Cake", PopularAppCategory.MESSAGING_NOTIFY),
+        PopularAppEntry("com.vietinbank.ipay", "VietinBank iPay", PopularAppCategory.MESSAGING_NOTIFY),
+        PopularAppEntry("com.vnpay.Agribank3g", "Agribank Plus", PopularAppCategory.MESSAGING_NOTIFY),
+        PopularAppEntry("com.sacombank.ewallet", "Sacombank Pay", PopularAppCategory.MESSAGING_NOTIFY),
+        PopularAppEntry("com.vib.myvib2", "MyVIB", PopularAppCategory.MESSAGING_NOTIFY),
+        PopularAppEntry("com.vnpay.hdbank", "HDBank", PopularAppCategory.MESSAGING_NOTIFY),
+        PopularAppEntry("vn.shb.mbanking", "SHB Mobile", PopularAppCategory.MESSAGING_NOTIFY),
+        PopularAppEntry("vn.com.msb.smartBanking", "MSB mBank", PopularAppCategory.MESSAGING_NOTIFY),
+        PopularAppEntry("com.ocb.omni", "OCB OMNI", PopularAppCategory.MESSAGING_NOTIFY),
+        PopularAppEntry("vn.com.seabank.mb1", "SeAMobile", PopularAppCategory.MESSAGING_NOTIFY),
+        PopularAppEntry("com.vnpay.EximBankOmni", "Eximbank EDigi", PopularAppCategory.MESSAGING_NOTIFY),
+        PopularAppEntry("vn.com.lpb.lienviet24h", "LPBank", PopularAppCategory.MESSAGING_NOTIFY),
+        PopularAppEntry("com.airpay.vn", "ShopeePay", PopularAppCategory.MESSAGING_NOTIFY),
+        PopularAppEntry("com.bplus.vtpay", "Viettel Money", PopularAppCategory.MESSAGING_NOTIFY),
+        PopularAppEntry("vnptpay.vnptmedia.vnpt.com.vnptpay", "VNPT Money", PopularAppCategory.MESSAGING_NOTIFY),
         PopularAppEntry("com.shopee.vn", "Shopee", PopularAppCategory.BACKGROUND_BATTERY_HOG),
         PopularAppEntry("com.lazada.android", "Lazada", PopularAppCategory.BACKGROUND_BATTERY_HOG),
         PopularAppEntry("vn.tiki.app.tikiandroid", "Tiki", PopularAppCategory.BACKGROUND_BATTERY_HOG),
@@ -119,7 +133,10 @@ object PopularAppsCatalog {
         "outlook", "slack", "wechat", "tencent.mm", "kakao",
         "securesms", "line.android", "zalopay", "vnid",
         "vneid", "skype", "gmail", "techcombank", "mbmobile",
-        "bidv", "vpbank", "tpb.mb", "acb.com"
+        "bidv", "vpbank", "tpb.mb", "acb.com",
+        "vietcombank", "vietinbank", "agribank", "sacombank",
+        "hdbank", "myvib", "viettelmoney", "seabank", "eximbank",
+        "vnptpay"
     )
 
     // Tighter package-qualified patterns to avoid false positives like camera.zoom, signalmeter, cake recipes, etc.
@@ -130,7 +147,14 @@ object PopularAppsCatalog {
         ".momotransfer",
         "be.cake",
         "signal.app",
-        "org.thoughtcrime.securesms"
+        "org.thoughtcrime.securesms",
+        "com.vcb",
+        "shb.mbanking",
+        "msb.smartbanking",
+        "ocb.omni",
+        "lpb.lienviet24h",
+        "airpay.vn",
+        "bplus.vtpay"
     )
 
     private val DEFAULT_MESSAGING_FALLBACK = setOf(

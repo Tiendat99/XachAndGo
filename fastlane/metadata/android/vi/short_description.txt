@@ -1,0 +1,1 @@
+Tối ưu Android qua Wireless ADB độc lập, driver SHA-256 & hoàn tác 1 chạm.

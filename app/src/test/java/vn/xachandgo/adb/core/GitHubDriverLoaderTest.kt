@@ -326,4 +326,125 @@ class GitHubDriverLoaderTest {
             Locale.setDefault(prevLocale)
         }
     }
+
+    @Test
+    fun `offline fallback rejects unlisted and tampered cached drivers fail-closed without manifest match`() = runBlocking {
+        // Case 1: Cached driver file exists matching manufacturer/region name, but NO manifest.json
+        File(cacheDir, "xiaomi_cn.json").writeText(sampleDriverJson("xiaomi_cn", "Unverified"))
+        File(cacheDir, "generic_global.json").writeText(sampleDriverJson("generic_global", "Unverified Generic"))
+        val loader = GitHubDriverLoader(context, httpFetcher = { null })
+
+        val noManifestRes = loader.loadForDevice(
+            TestFixtures.device(manufacturer = "Xiaomi", romRegion = RomRegion.CN),
+            "https://example.test/drivers/"
+        )
+        assertTrue("Unlisted cached file must be rejected without manifest.json", noManifestRes is DriverLoadResult.Error)
+
+        // Case 2: manifest.json exists, but cached driver file is tampered (SHA-256 mismatch)
+        val goodDriver = sampleDriverJson("xiaomi_cn", "Xiaomi CN")
+        val manifest = """
+            {
+              "schemaVersion": 1,
+              "drivers": [
+                {"id": "xiaomi_cn", "region": "CN", "file": "xiaomi_cn.json", "manufacturers": ["xiaomi"], "sha256": "${sha256(goodDriver)}"}
+              ]
+            }
+        """.trimIndent()
+        File(cacheDir, "manifest.json").writeText(manifest)
+        File(cacheDir, "xiaomi_cn.json").writeText(sampleDriverJson("xiaomi_cn", "Tampered Offline"))
+
+        val tamperedOfflineRes = loader.loadForDevice(
+            TestFixtures.device(manufacturer = "Xiaomi", romRegion = RomRegion.CN),
+            "https://example.test/drivers/"
+        )
+        assertTrue("Tampered cached file must be rejected even offline", tamperedOfflineRes is DriverLoadResult.Error)
+
+        // Case 3: manifest.json exists with empty sha256 -> still rejected fail-closed
+        val emptyShaManifest = """
+            {
+              "schemaVersion": 1,
+              "drivers": [
+                {"id": "xiaomi_cn", "region": "CN", "file": "xiaomi_cn.json", "manufacturers": ["xiaomi"], "sha256": ""}
+              ]
+            }
+        """.trimIndent()
+        File(cacheDir, "manifest.json").writeText(emptyShaManifest)
+        val emptyShaOfflineRes = loader.loadForDevice(
+            TestFixtures.device(manufacturer = "Xiaomi", romRegion = RomRegion.CN),
+            "https://example.test/drivers/"
+        )
+        assertTrue("Manifest entry without SHA-256 must be rejected offline", emptyShaOfflineRes is DriverLoadResult.Error)
+
+        // Case 4: writeTextAtomic writes cleanly without leaving any .tmp files
+        val target = File(cacheDir, "atomic_test.json")
+        assertTrue(GitHubDriverLoader.writeTextAtomic(target, goodDriver))
+        assertEquals(goodDriver, target.readText(Charsets.UTF_8))
+        assertTrue(cacheDir.listFiles().orEmpty().none { it.name.endsWith(".tmp") })
+    }
+
+    @Test
+    fun `isDefaultPinnedRepoUrl matches only default HTTPS repo URL and subpaths`() {
+        val defaultBase = "https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/"
+        assertTrue(GitHubDriverLoader.isDefaultPinnedRepoUrl(defaultBase, defaultBase))
+        assertTrue(
+            GitHubDriverLoader.isDefaultPinnedRepoUrl(
+                "https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers",
+                defaultBase
+            )
+        )
+        assertTrue(
+            GitHubDriverLoader.isDefaultPinnedRepoUrl(
+                "https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/manifest.json",
+                defaultBase
+            )
+        )
+        assertFalse(
+            GitHubDriverLoader.isDefaultPinnedRepoUrl(
+                "https://raw.githubusercontent.com/evil/XachAndGo/main/drivers/",
+                defaultBase
+            )
+        )
+        assertFalse(
+            GitHubDriverLoader.isDefaultPinnedRepoUrl(
+                "https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers-evil/manifest.json",
+                defaultBase
+            )
+        )
+        assertFalse(
+            GitHubDriverLoader.isDefaultPinnedRepoUrl(
+                "https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/../../other/repo/main/drivers/",
+                defaultBase
+            )
+        )
+        assertFalse(
+            GitHubDriverLoader.isDefaultPinnedRepoUrl(
+                "http://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/",
+                defaultBase
+            )
+        )
+        assertFalse(
+            GitHubDriverLoader.isDefaultPinnedRepoUrl(
+                "https://raw.githubusercontent.com:8443/Tiendat99/XachAndGo/main/drivers/",
+                defaultBase
+            )
+        )
+        assertFalse(
+            GitHubDriverLoader.isDefaultPinnedRepoUrl(
+                "https://user@raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/",
+                defaultBase
+            )
+        )
+        // Percent-encoded, double-encoded, backslash, and double-slash traversal bypasses
+        listOf(
+            "https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/%2e%2e/other",
+            "https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/%2E%2E/other",
+            "https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/%252e%252e/other",
+            "https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/a%2fb",
+            "https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/a%5cb",
+            "https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers//manifest.json"
+        ).forEach { evilUrl ->
+            assertFalse("Expected pinned check to reject $evilUrl", GitHubDriverLoader.isDefaultPinnedRepoUrl(evilUrl, defaultBase))
+            assertFalse("Expected allowlist check to reject $evilUrl", GitHubDriverLoader.isAllowedDriverUrl(evilUrl))
+        }
+    }
 }

@@ -55,16 +55,10 @@ object SmartJunkCatalog {
         // Generic AOSP / Google Non-Essential Preloads
         BloatwareEntry("com.android.bookmarkprovider", "Bookmark Provider", "Recommended", "Đồng bộ dấu trang trình duyệt cũ"),
         BloatwareEntry("com.android.egg", "Android Easter Egg", "Recommended", "Trò chơi ẩn theo phiên bản Android"),
-        BloatwareEntry("com.android.dreams.basic", "Basic Daydreams", "Recommended", "Trình bảo vệ màn hình cũ"),
-        BloatwareEntry("com.android.dreams.phototable", "Photo Screensavers", "Recommended", "Trình chiếu ảnh màn hình chờ"),
-        BloatwareEntry("com.android.printspooler", "Print Spooler", "Recommended", "Dịch vụ in ấn ít dùng"),
         BloatwareEntry("com.google.android.feedback", "Market Feedback Agent", "Recommended", "Dịch vụ gửi phản hồi lỗi hệ thống"),
         BloatwareEntry("com.google.android.videos", "Google TV", "Recommended", "Ứng dụng thuê phim ít dùng tại Việt Nam"),
         BloatwareEntry("com.google.android.apps.podcasts", "Google Podcasts", "Recommended", "Ứng dụng Podcast cũ đã ngừng"),
-        BloatwareEntry("com.google.android.apps.wellbeing", "Digital Wellbeing", "Recommended", "Theo dõi thời lượng sử dụng chạy nền"),
         BloatwareEntry("com.google.android.apps.tips", "Pixel Tips", "Recommended", "Mẹo sử dụng máy cài sẵn"),
-        BloatwareEntry("com.google.android.apps.tachyon", "Google Meet (Duo)", "Recommended", "Ứng dụng gọi video mặc định"),
-        BloatwareEntry("com.google.android.wallpaper.livepicker", "Live Wallpaper Picker", "Recommended", "Bộ chọn hình nền động mặc định"),
 
         // Xiaomi / Redmi / POCO (HyperOS / MIUI)
         BloatwareEntry("com.miui.analytics", "MIUI Analytics", "Recommended", "Thu thập dữ liệu và quảng cáo hệ thống"),

@@ -41,11 +41,11 @@ Không cần Shizuku • Không cần PC sau khi ghép đôi • Bảo vệ Fail
 
 ## 1. Điểm nổi bật
 
-- **Wireless ADB độc lập**: `LocalAdbManager` tự sinh khóa **RSA-2048** + chứng chỉ **X.509 v3** trong `filesDir`, giữ phiên shell bền bỉ (`PersistentAdbShellSession`), dò cổng mDNS kèm tự làm mới khi port đổi (`WirelessAdbDiscovery`), đọc sẵn trạng thái Developer Options để hướng dẫn đúng theo hãng (`AdbSetupInspector`) và ghép đôi 6 số qua thanh thông báo (`WirelessPairingNotificationService`).
-- **Tối giản tuyệt đối khi chưa kết nối ADB (`AdbRequiredGate`)**: Khi offline, `Trang chủ` chỉ hiện duy nhất thẻ kết nối (ẩn thẻ `0%` chưa quét & nút mờ), `Tinh chỉnh` và `Ứng dụng` chỉ hiện 1 thẻ khóa gọn gàng dẫn về kết nối, còn `Cài đặt` vẫn cho đổi Giao diện/Ngôn ngữ, kiểm tra cập nhật, xem chẩn đoán và xuất JSON nhưng khóa mọi thao tác ghi lên máy cả ở UI lẫn `MainViewModel`.
-- **Tự nhận diện rác, kiểm toán cấu hình & UI Minimalist**: Biểu tượng tối giản thân thiện hình điện thoại + dấu tích xanh ngọc (`#34A853` -> `#1E8E3E` -> `#137333`) cùng giao diện Material 3 đạt chuẩn tương phản WCAG AA (`XachAndGoTheme`, `MinimalSegmentedControl`, `MinimalScoreRing`, `GroupedSurface`, `ExpandableSectionCard`), tích hợp `SmartJunkCatalog` (tự nhận diện rác đa hãng, app telemetry/quảng cáo và app ngốn pin nền) và `DeviceAuditScanner` (đề xuất 1 chạm đo ni đóng giày theo màn hình Hz, blur, RAM ảo, bộ nhớ trống của máy).
+- **Wireless ADB độc lập**: `LocalAdbManager` tự sinh khóa **RSA-2048** (mã hóa bằng Android Keystore AES-256-GCM trong `adb_private.pk8.enc`, loại trừ khỏi backup thiết bị qua `data_extraction_rules.xml`) + chứng chỉ **X.509 v3** trong `filesDir`, giữ phiên shell bền bỉ (`PersistentAdbShellSession`), dò cổng mDNS kèm tự làm mới khi port đổi (`WirelessAdbDiscovery`), đọc sẵn trạng thái Developer Options để hướng dẫn đúng theo hãng (`AdbSetupInspector`) và ghép đôi 6 số qua thanh thông báo (`WirelessPairingNotificationService`).
+- **Tối giản tuyệt đối khi chưa kết nối ADB (`AdbRequiredGate`)**: Khi offline, `Trang chủ` chỉ hiện duy nhất thẻ kết nối (ẩn thẻ `0%` chưa quét & nút mờ), `Tinh chỉnh` và `Ứng dụng` chỉ hiện 1 thẻ khóa gọn gàng dẫn về kết nối, còn `Cài đặt` vẫn cho đổi Giao diện/Ngôn ngữ, kiểm tra cập nhật, xem chẩn đoán, kiểm tra nhanh trước khi mở Ngân hàng/VNeID và xuất JSON nhưng khóa mọi thao tác ghi lên máy cả ở UI lẫn `MainViewModel`.
+- **Tự nhận diện rác, kiểm toán cấu hình & UI Minimalist**: Biểu tượng tối giản thân thiện hình điện thoại + dấu tích xanh ngọc (`#34A853` -> `#1E8E3E` -> `#137333`) cùng giao diện Material 3 đạt chuẩn tương phản WCAG AA (`XachAndGoTheme`, `MinimalSegmentedControl`, `MinimalScoreRing`, `GroupedSurface`, `ExpandableSectionCard`), tích hợp `SmartJunkCatalog` (tự nhận diện rác đa hãng, app telemetry/quảng cáo và app ngốn pin nền; không tự tắt tính năng người dùng như In ấn, Digital Wellbeing, Google Meet, hình nền động) và `DeviceAuditScanner` (đề xuất 1 chạm đo ni đóng giày theo màn hình Hz, blur, RAM ảo, bộ nhớ trống của máy; Private DNS bên thứ 3 mặc định opt-in).
 - **APK siêu nhẹ (< 50 MB)**: Dùng R8 Full Mode cùng `HttpURLConnection` & `org.json` chuẩn Android (APK release ~12.2 MB).
-- **Tải đúng 1 Driver OEM**: Nhận diện hãng, vùng ROM, loại máy (`Phone` / `Tablet >= 600dp`) và GMS trước, rồi tải `manifest.json` + **1 file driver JSON xác thực SHA-256** kèm cache ngoại tuyến.
+- **Tải đúng 1 Driver OEM**: Nhận diện hãng, vùng ROM, loại máy (`Phone` / `Tablet >= 600dp`) và GMS trước, rồi tải `manifest.json` + **1 file driver JSON xác thực SHA-256** kèm cache ngoại tuyến fail-closed. 6 tinh chỉnh nền dùng chung được quản lý tập trung tại `drivers/_common.json` và đồng bộ qua `scripts/validate_drivers.py --sync`.
 - **Snapshot hoàn tác 1 chạm**: Ghi lại trạng thái trước khi sửa cho 11 loại thao tác (`SnapshotManager`), tự xóa snapshot nếu lệnh lỗi và khôi phục sạch sẽ chỉ với 1 chạm.
 
 ---
@@ -55,7 +55,7 @@ Không cần Shizuku • Không cần PC sau khi ghép đôi • Bảo vệ Fail
 ```mermaid
 flowchart LR
     A["1. DeviceInspector\nHãng, Vùng ROM, first_api_level >= 29, GMS"] --> B["2. GitHubDriverLoader\nTải manifest.json + 1 Driver JSON\nKiểm tra SHA-256 & Cache"]
-    B --> C["3. LocalAdbManager\nRSA-2048 / X.509 v3\nGhép đôi 1 lần -> Tự kết nối mDNS"]
+    B --> C["3. LocalAdbManager\nRSA-2048 (Keystore) / X.509 v3\nGhép đôi 1 lần -> Tự kết nối mDNS"]
     C --> D{"4. Fail-Closed SafetyGate\nADB Online & API >= 29?\nKhông thuộc CORE_SYSTEM / Protected?\nĐúng mức Recommended?"}
     D -- Chặn --> E["Từ chối thao tác\nKhông gọi Shell"]
     D -- Cho phép --> F["5. SnapshotManager\nLưu trạng thái hoàn tác"]
@@ -69,7 +69,7 @@ flowchart LR
 
 ## 3. Ma trận thiết bị hỗ trợ
 
-Toàn bộ 15 hồ sơ OEM nằm trong [`drivers/manifest.json`](drivers/manifest.json) và được CI kiểm tra tự động (`scripts/validate_drivers.py` + `DriverCatalogValidationTest`).
+Toàn bộ 15 hồ sơ OEM nằm trong [`drivers/manifest.json`](drivers/manifest.json) (dùng chung 6 tinh chỉnh nền từ [`drivers/_common.json`](drivers/_common.json)) và được CI kiểm tra tự động (`scripts/validate_drivers.py` + `DriverCatalogValidationTest`).
 
 | Hãng / Dòng máy | Vùng ROM | Driver ID | Loại máy | GMS | Ép `vi-VN` | Lưu ý đặc thù |
 |---|---|---|---|---|---|---|
@@ -95,19 +95,20 @@ Toàn bộ 15 hồ sơ OEM nằm trong [`drivers/manifest.json`](drivers/manifes
 
 1. **Tổng quan, Tự nhận diện thông minh & Tối ưu 1 chạm (`HomeScreen`)**:
    - **Kiểm tra sẵn sàng không cần ADB**: Tự đọc trạng thái Tùy chọn nhà phát triển / Gỡ lỗi không dây và gợi ý 1 dòng đúng hãng máy (`AdbSetupInspector`) kèm nút mở nhanh Cài đặt / Giới thiệu điện thoại.
-   - **Kiểm toán thiết bị (`DeviceAuditScanner`)**: Tự quét rác đa hãng + app nghi vấn ngốn pin (`SmartJunkCatalog`), app nhắn tin/ngân hàng Việt Nam và phần cứng thực tế (Hz màn hình, blur, RAM ảo, bộ nhớ) để hiển thị danh sách đề xuất tick chọn 1 chạm cùng vòng điểm `MinimalScoreRing`.
-   - **Tự đóng ADB & Kết thúc**: tắt `development_settings_enabled=0` rồi `adb_enabled=0` và ngắt phiên ADB để dùng app Ngân hàng / VNeID.
+   - **Kiểm toán thiết bị (`DeviceAuditScanner`)**: Tự quét rác đa hãng + app nghi vấn ngốn pin (`SmartJunkCatalog`), app nhắn tin/ngân hàng Việt Nam và phần cứng thực tế (Hz màn hình, blur, RAM ảo, bộ nhớ) để hiển thị danh sách đề xuất tick chọn 1 chạm cùng vòng tiến độ `MinimalScoreRing`.
+   - **Tự đóng ADB & Kết thúc**: tắt tuần tự `development_settings_enabled=0` -> `adb_enabled=0` -> `adb_wifi_enabled=0` (khi còn phiên) và ngắt kết nối ADB. Lưu ý: thao tác này chỉ tắt ADB & Tùy chọn nhà phát triển; app Ngân hàng / VNeID vẫn có thể kiểm tra thêm VPN, Trợ năng (Accessibility), Vị trí giả (Mock Location), bootloader hoặc trạng thái root.
 2. **Tinh chỉnh hệ thống & OEM (`TweaksScreen`)**:
-   - Private DNS (AdGuard / Cloudflare / Quad9 / tùy chỉnh), Hoạt ảnh `0.5x` / `0.0x`, **Tần số quét theo phần cứng (`60 / 90 / 120 / 144Hz`)**, Tắt làm mờ GPU, DPI màn hình (`120..640`), Dọn Cache, Ngủ sâu Doze nhanh, Hiệu năng cố định (Android 11+), RAM Ảo (`ram_expand_size`), Captive Portal, ART Dexopt, Ép `vi-VN` (ROM CN) và các `tweaks[]` theo hãng kèm nút khôi phục nhanh.
+   - Private DNS (AdGuard / Cloudflare / Quad9 / tùy chỉnh — mặc định không tự ép sang DNS bên thứ 3), Hoạt ảnh `0.5x` / `0.0x`, **Tần số quét theo phần cứng (`60 / 90 / 120 / 144Hz`)**, Tắt làm mờ GPU, DPI màn hình (`120..640`), Dọn Cache, Ngủ sâu Doze nhanh, Hiệu năng cố định (Android 11+), RAM Ảo (`ram_expand_size`), Captive Portal, ART Dexopt, Ép `vi-VN` (ROM CN) và các `tweaks[]` theo hãng kèm nút khôi phục nhanh.
    - Cho phép lưu ngay danh sách app thông báo hiện tại thành nhóm dùng lại.
 3. **Quản lý Ứng dụng, App ngốn pin & Khôi phục nhanh (`AppsScreen`)**:
    - Dọn rác 3 tầng an toàn (`pm disable-user` -> `pm uninstall -k --user 0` -> `pm suspend --user 0`) khóa cứng ở mức `Recommended`, bao gồm cả rác OEM và rác đa hãng từ `SmartJunkCatalog`.
    - Khối **App chạy nền ngốn pin** riêng với nút **Hạn chế tất cả (`restrictAllBatteryHogs`)**, cùng quản lý `Tất cả app máy` (Đóng băng, Hạn chế chạy nền, Ưu tiên thông báo, cấp `ACCESS_RESTRICTED_SETTINGS` Android 13+).
    - Tab gộp `Đã tắt / Đóng băng` có nút **Khôi phục nhanh tất cả**, cùng mục **Danh sách app theo ngữ cảnh** để lưu và áp dụng 1 chạm bộ app giữ thông báo, ngân hàng hoặc bộ app hao pin.
-4. **Hoàn tác, Xuất/Nhập JSON & Cài đặt (`SettingsRestoreScreen`)**:
+4. **Hoàn tác, Pre-flight Check, Xuất/Nhập JSON & Cài đặt (`SettingsRestoreScreen`)**:
    - Khôi phục từng mục hoặc **Khôi phục tất cả** cho 11 loại snapshot.
-   - **Xuất / Nhập cấu hình (JSON)**: Sao chép, lưu file `.json`, chia sẻ hoặc nhập cấu hình sang máy cùng dòng ROM (`ConfigProfileManager`).
-   - Giao diện 3 chế độ (`Hệ thống`/`Sáng`/`Tối`), chuyển VI/EN, kiểm tra cập nhật GitHub kèm xác thực SHA-256 & chữ ký APK, xuất log chẩn đoán / báo lỗi GitHub.
+   - **Kiểm tra trước khi mở Ngân hàng / VNeID (`SecurityPreflightInspector`)**: thẻ chỉ đọc không cần thêm quyền, hiển thị trạng thái Tùy chọn nhà phát triển, USB ADB, Wireless ADB, VPN đang bật, số dịch vụ Trợ năng (Accessibility), và nhắc kiểm tra thủ công Mock Location / bootloader / root.
+   - **Xuất / Nhập cấu hình (JSON)**: Sao chép, lưu file `.json`, chia sẻ (`FileProvider`: `profiles/`, `logs/`, `updates/`) hoặc nhập cấu hình sang máy cùng dòng ROM (`ConfigProfileManager`, giới hạn `256 KB`, lọc lại theo `protectedPackages`).
+   - Giao diện 3 chế độ (`Hệ thống`/`Sáng`/`Tối`), chuyển VI/EN, kiểm tra cập nhật ưu tiên tệp tĩnh `latest.json` (`raw.githubusercontent.com`) kèm fallback `api.github.com`, xác thực SHA-256 & chữ ký APK, xuất log chẩn đoán đã ẩn danh / báo lỗi GitHub.
 
 ---
 
@@ -116,7 +117,7 @@ Toàn bộ 15 hồ sơ OEM nằm trong [`drivers/manifest.json`](drivers/manifes
 1. Tải APK tại **[Tải APK mới nhất](https://github.com/Tiendat99/XachAndGo/releases/latest/download/XachAndGo.apk)** hoặc [GitHub Releases](https://github.com/Tiendat99/XachAndGo/releases/latest), cài trên Android 10+ (`first_api_level >= 29`).
 2. Ở tab **Tổng quan** -> bấm **Mở Tùy chọn nhà phát triển** -> bật **Gỡ lỗi không dây**.
 3. Dùng **Ghép đôi qua thông báo** (hoặc nhập Cổng + Mã 6 số thủ công) -> **Ghép đôi & Kết nối**. Những lần sau chỉ cần bấm **Kết nối ADB ngay**.
-4. Chọn chế độ 1 chạm (**Khuyên dùng**, **Tiết kiệm pin**, **Mượt & Game**) -> bấm **Tối ưu**, sau đó bấm **Tự đóng ADB & Kết thúc** trước khi mở app Ngân hàng / VNeID.
+4. Chọn chế độ 1 chạm (**Khuyên dùng**, **Tiết kiệm pin**, **Mượt & Game**) -> bấm **Tối ưu**, sau đó bấm **Tự đóng ADB & Kết thúc** và kiểm tra mục **Pre-flight Check** trong Cài đặt trước khi mở app Ngân hàng / VNeID.
 
 > [!NOTE]
 > **Khi nâng cấp từ v1.x (`vn.droidtune.adb`):** Từ bản **v2.0.0**, ứng dụng chuyển sang mã gói riêng `vn.xachandgo.adb`. Nếu máy đang cài `v1.x`, hãy hoàn tác các thay đổi nếu cần, cài bản mới nhất rồi gỡ bản cũ `vn.droidtune.adb` một lần. Từ `v2.0.0` trở đi mọi bản phát hành đều dùng chung `vn.xachandgo.adb` và khóa ký cố định để cập nhật trực tiếp trong app.
@@ -131,7 +132,7 @@ Toàn bộ 15 hồ sơ OEM nằm trong [`drivers/manifest.json`](drivers/manifes
 > - **Giới hạn quyền trên ROM nội địa (`SecurityException`)**: Xiaomi/HyperOS cần bật *Gỡ lỗi USB (Cài đặt bảo mật)*; OPPO/realme cần *Tắt giám sát quyền*; vivo/OriginOS và HONOR/Huawei có thể chặn `pm disable-user` với một số app hãng (app sẽ tự fallback sang `pm uninstall -k --user 0` hoặc `pm suspend --user 0` có thể khôi phục).
 > - **DPI & Tần số quét**: Đặt DPI quá nhỏ/lớn hoặc khóa tần số quét cao liên tục có thể làm lệch bố cục chữ hoặc hao pin hơn; hãy khôi phục trong tab **Cài đặt** nếu thấy bất tiện.
 > - **Hiệu năng cố định & Doze nhanh**: Khóa xung nhịp game làm máy nóng và tốn pin nhanh hơn; siết nền / Doze mạnh có thể làm trễ thông báo nếu app chưa nằm trong danh sách giữ thông báo.
-> - **App Ngân hàng / VNeID**: Luôn bấm **Tự đóng ADB & Kết thúc** sau khi tối ưu xong để tắt hẳn Tùy chọn nhà phát triển & ADB.
+> - **App Ngân hàng / VNeID**: **Tự đóng ADB & Kết thúc** chỉ tắt Tùy chọn nhà phát triển và ADB — ứng dụng ngân hàng / VNeID vẫn có thể kiểm tra thêm VPN, Trợ năng (Accessibility), Vị trí giả (Mock Location), bootloader hoặc trạng thái root. Hãy xem thẻ **Kiểm tra trước khi mở Ngân hàng / VNeID** trong **Cài đặt**.
 > - **Sao lưu trước khi đổi**: Mọi thao tác đều lưu Snapshot trước khi chạy, nhưng bạn nên xuất sẵn file JSON cấu hình và tránh tắt/đóng băng các app lạ ngoài danh sách `Recommended`.
 
 ---
@@ -158,27 +159,36 @@ Yêu cầu: **JDK 17**, **Android SDK (`platforms;android-35`, `build-tools;35.0
 ```bash
 python3 scripts/validate_drivers.py
 chmod +x gradlew
-./gradlew testDebugUnitTest lintDebug --no-daemon
-./gradlew assembleDebug assembleRelease assembleDebugAndroidTest --no-daemon
+./gradlew testGithubDebugUnitTest lintGithubDebug --no-daemon
+./gradlew assembleGithubDebug assembleGithubRelease assembleGithubDebugAndroidTest assembleFdroidRelease --no-daemon
 ```
 
 > [!NOTE]
-> Bộ test tự động hiện có **21 bộ kiểm thử JVM/Robolectric/Compose** (`LocalAdbCertificateTest`, `LocalAdbProtocolAndStreamTest`, `WirelessAdbDiscoveryTest`, `AdbSetupInspectorTest`, `FloatingPairingTest`, `DeviceInspectorTest`, `GitHubDriverLoaderTest`, `SafetyGateTest`, `SmartJunkCatalogTest`, `SnapshotManagerTest`, `ConfigProfileManagerTest`, `DriverCatalogValidationTest`, `PopularAppsCatalogTest`, `AppUpdateCheckerTest`, `DiagnosticReportBuilderTest`, `OptimizationEngineTest`, `DeviceAuditScannerTest`, `AppStringsTest`, `MainViewModelTest`, `XachAndGoUiTest`, `LauncherIconAndResourcesTest`) cùng kiểm thử thiết bị/emulator `DeviceAndAppSmokeTest`.
+> Bộ test tự động hiện có **22 bộ kiểm thử JVM/Robolectric/Compose** (`LocalAdbCertificateTest`, `LocalAdbProtocolAndStreamTest`, `WirelessAdbDiscoveryTest`, `AdbSetupInspectorTest`, `FloatingPairingTest`, `DeviceInspectorTest`, `SecurityPreflightInspectorTest`, `GitHubDriverLoaderTest`, `SafetyGateTest`, `SmartJunkCatalogTest`, `SnapshotManagerTest`, `ConfigProfileManagerTest`, `DriverCatalogValidationTest`, `PopularAppsCatalogTest`, `AppUpdateCheckerTest`, `DiagnosticReportBuilderTest`, `OptimizationEngineTest`, `DeviceAuditScannerTest`, `AppStringsTest`, `MainViewModelTest`, `XachAndGoUiTest`, `LauncherIconAndResourcesTest`) cùng kiểm thử thiết bị/emulator `DeviceAndAppSmokeTest`.
 
 ---
 
-## 8. Cấu hình CI/CD & Driver URL
+## 8. Phân phối Sideload, Flavor & CI/CD
 
-- **URL Driver mặc định**: `https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/`. Có thể đổi qua `-PXACHANDGO_DRIVER_BASE_URL=...` hoặc GitHub Actions Variable `DRIVER_BASE_URL` (chỉ chấp nhận HTTPS và host GitHub hợp lệ).
-- **Đồng bộ SHA-256 driver**: Chạy `python3 scripts/validate_drivers.py --sync` trước khi commit các file trong `drivers/`.
-- **Ký Release APK**: Sao chép [`keystore.properties.example`](keystore.properties.example) thành `keystore.properties` khi build local, và khai báo đủ 4 GitHub Secrets (`XACHANDGO_KEYSTORE_BASE64`, `XACHANDGO_KEYSTORE_PASSWORD`, `XACHANDGO_KEY_ALIAS`, `XACHANDGO_KEY_PASSWORD`) khi phát hành tag `v*`.
+- **Chiến lược ưu tiên Sideload**: Xach & Go phát hành theo lộ trình **GitHub Releases / Obtainium → IzzyOnDroid → F-Droid** (không lên Google Play). Đã tắt `dependenciesInfo` (`includeInApk = false`, `includeInBundle = false`).
+- **Hai biến thể (Flavor)**:
+  - `github` (mặc định): giữ `REQUEST_INSTALL_PACKAGES` và `BuildConfig.SELF_UPDATE_ENABLED = true` (cập nhật qua tệp tĩnh `latest.json`).
+  - `fdroid`: gỡ `REQUEST_INSTALL_PACKAGES` (`app/src/fdroid/AndroidManifest.xml`) và tắt tự cập nhật (`SELF_UPDATE_ENABLED = false`).
+- **DNS riêng tư hoàn toàn tùy chọn**: Cả Kiểm toán thông minh lẫn `applyPreset` 1 chạm đều **không** tự bật DNS bên thứ ba (`dns.adguard-dns.com`); người dùng tự bật trong Kiểm toán hoặc Tinh chỉnh.
+- **Obtainium & Metadata**: Nhập [`docs/obtainium-config.json`](docs/obtainium-config.json) vào Obtainium. Metadata và icon PNG 512×512 nằm tại `fastlane/metadata/android/{en-US,vi}/` (ảnh chụp màn hình thật đang chờ S-08).
+- **URL Driver & Giới hạn giấy phép**: Mặc định `https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/` (đổi qua `-PXACHANDGO_DRIVER_BASE_URL=...` hoặc `DRIVER_BASE_URL`). Chỉnh tinh chỉnh nền tại [`drivers/_common.json`](drivers/_common.json) rồi chạy `python3 scripts/validate_drivers.py --sync`. **Không** sao chép dữ liệu/mã UAD-NG (`GPL-3.0`) vào repo giấy phép `MIT` này.
+- **Cập nhật tĩnh `latest.json`**: Workflow phát hành gọi `scripts/generate_latest_json.py` và đính kèm `latest.json` vào release; xem hướng dẫn đồng bộ `main/latest.json` trong [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md).
+- **Ký Release APK & Tái lập build**: Sao chép [`keystore.properties.example`](keystore.properties.example) thành `keystore.properties` khi build local và khai báo đủ 4 secret `XACHANDGO_KEYSTORE_*` cho tag `v*`. Build `fdroid` / unsigned không cần secret (lưu ý: `libadb-android:3.1.1` và `spake2-android:2.2.1` hiện tải từ `jitpack.io` có giới hạn `includeGroup`).
 
 ---
 
 ## 9. Đóng góp, Tài liệu & Bảo mật
 
+- [`PRIVACY.md`](PRIVACY.md) — Chính sách quyền riêng tư (không theo dõi, danh sách host mạng, mã hóa Keystore, ẩn danh log)
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — Quy trình tạo PR và tiêu chuẩn mã nguồn
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — Kiến trúc chi tiết các module
 - [`docs/DRIVER_GUIDE.md`](docs/DRIVER_GUIDE.md) — Hướng dẫn viết Driver OEM + ví dụ thực tế
+- [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md) — Playbook sideload, Obtainium/IzzyOnDroid/F-Droid, QA 5 hãng & kịch bản B2B
+- [`PLAN.md`](PLAN.md) — Đánh giá kỹ thuật và lộ trình cải tiến
 - [`CHANGELOG.md`](CHANGELOG.md) — Nhật ký phiên bản
 - [`SECURITY.md`](SECURITY.md) • [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) • [`LICENSE`](LICENSE)

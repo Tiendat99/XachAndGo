@@ -28,7 +28,7 @@ object DeviceInspector {
     private val CARRIER_CODES = setOf(
         "KR", "US", "JP",
         "KOO", "SKC", "KTC", "LUC",
-        "VZW", "ATT", "TMO", "SPR", "USC", "XAA",
+        "VZW", "ATT", "TMO", "SPR", "USC",
         "DCM", "SBM", "KDI"
     )
 
@@ -159,8 +159,31 @@ object DeviceInspector {
             return RomRegion.GLOBAL
         }
 
-        if (id.contains("huawei") || id.contains("meizu")) {
-            return RomRegion.CN
+        if (id.contains("huawei")) {
+            val mscCountry = propReader("msc.config.country").uppercase(Locale.ROOT)
+            val hwOptb = propReader("ro.config.hw_optb")
+            val hwCountry = propReader("ro.config.hw_country").uppercase(Locale.ROOT)
+            val hwVendorCountry = propReader("ro.hw.country").uppercase(Locale.ROOT)
+            val hwCotaRegion = propReader("ro.product.COTA_REGION").uppercase(Locale.ROOT)
+            if (mscCountry == "CN" || hwOptb == "156" || localeRegion == "CN" ||
+                hwCountry == "CN" || hwVendorCountry == "CN" || hwCotaRegion == "CN"
+            ) {
+                return RomRegion.CN
+            }
+            return RomRegion.GLOBAL
+        }
+
+        if (id.contains("meizu")) {
+            val meizuRegion = propReader("ro.meizu.region").uppercase(Locale.ROOT)
+            val flymeRegion = propReader("ro.flyme.region").uppercase(Locale.ROOT)
+            val mscCountry = propReader("msc.config.country").uppercase(Locale.ROOT)
+            val hwOptb = propReader("ro.config.hw_optb")
+            if (meizuRegion == "CN" || flymeRegion == "CN" ||
+                mscCountry == "CN" || hwOptb == "156" || localeRegion == "CN"
+            ) {
+                return RomRegion.CN
+            }
+            return RomRegion.GLOBAL
         }
 
         return RomRegion.GLOBAL

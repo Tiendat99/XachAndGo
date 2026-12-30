@@ -2,6 +2,26 @@
 
 All notable changes to **Xach & Go** (`vn.xachandgo.adb`) are documented in this file.
 
+## [3.0.1] - 2026-12-30
+
+### Security, Reliability & Bug Fixes (P0 / P1)
+- **Fixed `FileProvider` Sharing (`T-01`)**: Aligned `MainActivity` share paths to `profiles/` and `logs/` matching `res/xml/file_paths.xml`.
+- **Fixed mDNS Resolve Deadlock (`T-02`)**: Replaced `AtomicBoolean` with generation-safe resolve tokens (`resolveTokenSeq` / `activeResolveToken`) in `WirelessAdbDiscovery`.
+- **Fixed Sequential `hideAdbForBanking` (`T-03`)**: Disabled `development_settings_enabled`, `adb_enabled`, and `adb_wifi_enabled` sequentially instead of one failing batch; softened Banking/VNeID copy and added read-only `SecurityPreflightInspector` (0 new permissions).
+- **Enforced Driver Integrity & Keystore Encryption (`T-04`, `T-13`)**: Removed unverified cache filename fallback in `GitHubDriverLoader`, added atomic `.tmp` + `fsync` writes and multi-encoded path-traversal checks, scoped JitPack to `MuntashirAkon` groups, and migrated `adb_private.pk8` to Keystore AES-256-GCM (`adb_private.pk8.enc`) excluded from cloud backup.
+- **Off-Thread SAF I/O & Safe Defaults (`T-05`, `T-06`, `T-11`, `T-12`, `T-14`)**: Moved SAF import/export to `Dispatchers.IO` with a 256 KB cap and debounced JSON validation; downgraded Print Spooler, Digital Wellbeing, Google Meet, Live Wallpaper, and Dreams from `Recommended` to `Advanced`; fixed Huawei/Meizu/`XAA` detection and expanded VN bank/wallet/keyboard protection (14 banks/wallets + Laban Key + SwiftKey); made Private DNS opt-in in both Smart Audit and `applyPreset`; expanded `DiagnosticReportBuilder` redaction (IPv6, public IPv4, pairing codes, and 27 sensitive app IDs).
+- **Updater & Drivers (`T-09`, `T-10`)**: Prioritized static `raw.githubusercontent.com/.../main/latest.json` with `api.github.com` fallback, added `release-assets.githubusercontent.com` host support, `longVersionCode` downgrade protection, `hasMultipleSigners()` check, `drivers/_common.json` + `scripts/validate_drivers.py`, and `scripts/generate_latest_json.py`.
+
+### FOSS & Sideload Readiness (`Obtainium → IzzyOnDroid → F-Droid`)
+- **Product Flavors (`github` vs `fdroid`)**: Added `fdroid` flavor stripping `REQUEST_INSTALL_PACKAGES` and disabling in-app self-update while keeping `github` default for GitHub Releases / Obtainium / IzzyOnDroid.
+- **Minimal Permissions**: Stripped 3 legacy implied permissions (`WRITE_EXTERNAL_STORAGE`, `READ_PHONE_STATE`, `READ_EXTERNAL_STORAGE`) from `libadb-android:3.1.1` across both flavors, enforced by `aapt2` in CI.
+- **Disabled Google `DEPENDENCY_INFO_BLOCK`**: Set `dependenciesInfo { includeInApk = false; includeInBundle = false }` in `app/build.gradle.kts`.
+- **Store Metadata & Privacy**: Added bilingual `fastlane/metadata/android/{en-US,vi}/` (with 512×512 launcher icons), `PRIVACY.md` (linked inside Settings), `docs/obtainium-config.json`, `docs/DISTRIBUTION.md`, and Android 13+ `locales_config.xml` with `notification_pairing_*` XML strings.
+
+### Architecture & CI/CD
+- Decomposed `MainViewModel.kt` (`3,204 → 922` lines), `OptimizationEngine.kt` (`1,671 → 215` lines), `OptimizationRunner.kt` (`1,376 → 370` lines), and `AppComponents.kt` (`1,481 → 299` lines) with 100% public API and `testTag` parity.
+- Fixed KVM hardware acceleration race (`udevadm settle`) in `emulator-test.yml` (`7/7` instrumented tests passing on Android 14 API 34), added Robolectric SDK caching in `android-ci.yml` and `release-apk.yml`, replaced deprecated `applicationVariants.all` with `base { archivesName.set("XachAndGo") }`, and kept legacy `DROIDTUNE_KEYSTORE_*` fallback until `XACHANDGO_KEYSTORE_*` secrets are configured.
+
 ## [3.0.0] - 2026-12-22
 
 ### Security & Reliability

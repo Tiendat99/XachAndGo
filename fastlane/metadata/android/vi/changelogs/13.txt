@@ -1,0 +1,6 @@
+v3.0.1 (versionCode 13)
+- Sửa lỗi FileProvider chia sẻ hồ sơ/log, kẹt mDNS và đóng ADB tuần tự.
+- Bắt buộc kiểm tra SHA-256 driver, mã hóa khóa ADB bằng Keystore AES-256-GCM, che 27 app nhạy cảm trong log.
+- Chuyển Private DNS sang tự chọn (opt-in) ở cả Smart Audit và preset cũ.
+- Thêm bản fdroid (gỡ REQUEST_INSTALL_PACKAGES), gỡ 3 quyền cũ từ libadb, tắt dependenciesInfo, thêm PRIVACY.md & metadata F-Droid.
+- Tách gọn ViewModel, engine và thành phần UI.

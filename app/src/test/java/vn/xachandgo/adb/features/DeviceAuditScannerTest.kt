@@ -87,7 +87,9 @@ class DeviceAuditScannerTest {
         // Universal bloat and battery hog detected
         assertEquals(1, report.safeJunkCount)
         assertEquals(1, report.batteryHogCount)
-        // CAPTIVE_PORTAL_OFF is surfaced in Smart Audit (opt-in) instead of silently dropped
+        // PRIVATE_DNS (AdGuard) and CAPTIVE_PORTAL_OFF are opt-in in Smart Audit
+        val dnsRec = report.recommendations.firstOrNull { it.featureId == FeatureId.PRIVATE_DNS }
+        assertTrue(dnsRec != null && !dnsRec.defaultSelected)
         val captiveRec = report.recommendations.firstOrNull { it.featureId == FeatureId.CAPTIVE_PORTAL_OFF }
         assertTrue(captiveRec != null && !captiveRec.defaultSelected)
         // EN descriptions match VI parity for 5m Doze and free GB

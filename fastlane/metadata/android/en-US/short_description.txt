@@ -1,0 +1,1 @@
+Lean standalone Wireless ADB optimizer with SHA-256 drivers & 1-tap rollback.

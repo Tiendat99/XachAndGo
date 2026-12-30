@@ -75,6 +75,7 @@
       "descVi": "Đưa ứng dụng tạm nghỉ vào trạng thái 0% CPU để kéo dài pin chờ.",
       "descEn": "Freezes cached background apps in Linux cgroup v2 to cut idle CPU drain.",
       "minSdk": 30,
+      "recommendedDefault": true,
       "settings": [
         {
           "namespace": "global",
@@ -91,6 +92,7 @@
       "descVi": "Đảm bảo cơ chế quản lý pin thông minh của Android hoạt động tối ưu.",
       "descEn": "Ensures Android Adaptive Battery and App Standby buckets are active.",
       "minSdk": 29,
+      "recommendedDefault": true,
       "settings": [
         {
           "namespace": "global",

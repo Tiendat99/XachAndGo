@@ -63,6 +63,7 @@
       "descVi": "Đưa ứng dụng tạm nghỉ vào trạng thái 0% CPU để kéo dài pin chờ.",
       "descEn": "Freezes cached background apps in Linux cgroup v2 to cut idle CPU drain.",
       "minSdk": 30,
+      "recommendedDefault": true,
       "settings": [
         {
           "namespace": "global",
@@ -79,6 +80,7 @@
       "descVi": "Đảm bảo cơ chế quản lý pin thông minh của Android hoạt động tối ưu.",
       "descEn": "Ensures Android Adaptive Battery and App Standby buckets are active.",
       "minSdk": 29,
+      "recommendedDefault": true,
       "settings": [
         {
           "namespace": "global",
@@ -180,14 +182,14 @@
     {
       "pkg": "com.google.android.apps.wellbeing",
       "label": "Digital Wellbeing",
-      "removal": "Recommended",
-      "desc": "Theo dõi thời gian sử dụng chạy nền"
+      "removal": "Advanced",
+      "desc": "Lưu ý: Sẽ làm mất tính năng sức khỏe số, chế độ Tập trung (Focus Mode), giờ đi ngủ (Bedtime) và giới hạn thời gian dùng app"
     },
     {
       "pkg": "com.google.android.wallpaper.livepicker",
       "label": "Pixel Live Wallpapers",
-      "removal": "Recommended",
-      "desc": "Bộ chọn hình nền động mặc định"
+      "removal": "Advanced",
+      "desc": "Lưu ý: Sẽ làm mất bộ chọn hình nền động (Live Wallpapers) mặc định của máy"
     },
     {
       "pkg": "com.google.android.feedback",
@@ -198,8 +200,8 @@
     {
       "pkg": "com.android.printspooler",
       "label": "Print Spooler",
-      "removal": "Recommended",
-      "desc": "Dịch vụ in ấn mặc định"
+      "removal": "Advanced",
+      "desc": "Lưu ý: Sẽ làm hỏng tính năng in ấn trực tiếp và xuất PDF qua hộp thoại In (Print) của hệ thống"
     },
     {
       "pkg": "com.google.android.apps.podcasts",

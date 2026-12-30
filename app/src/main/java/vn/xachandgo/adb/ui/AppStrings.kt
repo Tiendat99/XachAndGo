@@ -229,6 +229,99 @@ data class AppStrings(
     val dnsCustomToggle: String,
     val dnsCustomHide: String
 ) {
+    val sectionPrivacyNoticeTitle: String
+        get() = if (language == AppLanguage.VI) "Quyền riêng tư & Lưu ý an toàn" else "Privacy & Safety Notice"
+    val privacyKeyStorageNote: String
+        get() = if (language == AppLanguage.VI) {
+            "Khóa ADB RSA-2048 được lưu cục bộ trên thiết bị (được mã hóa bởi Android Keystore khi máy hỗ trợ)."
+        } else {
+            "The RSA-2048 ADB key is stored locally on this device (encrypted with Android Keystore when supported)."
+        }
+    val privacyNoTelemetryNote: String
+        get() = if (language == AppLanguage.VI) {
+            "Ứng dụng không có máy chủ thu thập dữ liệu hay theo dõi hành vi. Chỉ kết nối GitHub khi tải hồ sơ hãng hoặc kiểm tra cập nhật."
+        } else {
+            "No telemetry or tracking servers. Network requests only go to GitHub for OEM profiles or update checks."
+        }
+    val privacyDnsNote: String
+        get() = if (language == AppLanguage.VI) {
+            "Tùy chọn DNS riêng tư (dns.adguard-dns.com) gửi truy vấn DNS tới máy chủ bên thứ ba của AdGuard, có thể ảnh hưởng Wi-Fi công ty hoặc một số app; bạn có thể đổi hoặc tắt bất cứ lúc nào."
+        } else {
+            "Optional Private DNS (dns.adguard-dns.com) routes DNS queries to third-party AdGuard servers, which may affect corporate Wi-Fi or some apps; you can change or disable it anytime."
+        }
+    val privacyRiskRollbackNote: String
+        get() = if (language == AppLanguage.VI) {
+            "Các tinh chỉnh ADB có thể hoạt động khác nhau tùy hãng/phiên bản ROM. Hãy luôn giữ bản lưu hoàn tác và dùng nút Khôi phục nếu cần."
+        } else {
+            "ADB tweaks may behave differently across OEMs and ROM versions. Always keep snapshots and use Rollback to revert if needed."
+        }
+    val updateManagedExternallyNote: String
+        get() = if (language == AppLanguage.VI) {
+            "Cập nhật được quản lý qua F-Droid hoặc Obtainium."
+        } else {
+            "Updates are managed by F-Droid or Obtainium."
+        }
+    val btnOpenPrivacyPolicy: String
+        get() = if (language == AppLanguage.VI) {
+            "Xem Chính sách quyền riêng tư"
+        } else {
+            "View Privacy Policy"
+        }
+    val dnsThirdPartyNotice: String
+        get() = if (language == AppLanguage.VI) {
+            "Lưu ý: định tuyến truy vấn qua AdGuard bên thứ ba (có thể ảnh hưởng Wi-Fi công ty/app). Tùy chọn & tắt lại được."
+        } else {
+            "Note: routes DNS queries to third-party AdGuard servers (may affect corporate Wi-Fi/apps). Optional & reversible."
+        }
+    val sectionPreflightTitle: String
+        get() = if (language == AppLanguage.VI) "Kiểm tra trước Ngân hàng / VNeID" else "Banking / VNeID Pre-flight Check"
+    val btnRefreshPreflight: String
+        get() = if (language == AppLanguage.VI) "Quét lại" else "Refresh"
+    val preflightDevOptionsLabel: String
+        get() = if (language == AppLanguage.VI) "Tùy chọn nhà phát triển" else "Developer Options"
+    val preflightUsbAdbLabel: String
+        get() = if (language == AppLanguage.VI) "Gỡ lỗi USB" else "USB Debugging"
+    val preflightWirelessAdbLabel: String
+        get() = if (language == AppLanguage.VI) "Gỡ lỗi không dây" else "Wireless Debugging"
+    val preflightVpnLabel: String
+        get() = if (language == AppLanguage.VI) "VPN đang bật" else "Active VPN"
+    val preflightAccessibilityLabel: String
+        get() = if (language == AppLanguage.VI) "Dịch vụ trợ năng" else "Accessibility Services"
+    val preflightManualItemsLabel: String
+        get() = if (language == AppLanguage.VI) "Vị trí giả / Bootloader / Root" else "Mock Location / Bootloader / Root"
+    val preflightStatusOn: String
+        get() = if (language == AppLanguage.VI) "Đang bật" else "On"
+    val preflightStatusOff: String
+        get() = if (language == AppLanguage.VI) "Đã tắt" else "Off"
+    val preflightStatusUnknown: String
+        get() = if (language == AppLanguage.VI) "Không rõ" else "Unknown"
+    val preflightVpnActive: String
+        get() = if (language == AppLanguage.VI) "Đang hoạt động" else "Active"
+    val preflightVpnNone: String
+        get() = if (language == AppLanguage.VI) "Không có" else "None"
+    val preflightManualCheckValue: String
+        get() = if (language == AppLanguage.VI) "Cần kiểm tra thủ công" else "Manual check"
+    val preflightDisclaimer: String
+        get() = if (language == AppLanguage.VI) {
+            "Chỉ đọc trạng thái cục bộ để bạn tự kiểm tra; chính sách phát hiện khác nhau tùy từng app Ngân hàng / VNeID."
+        } else {
+            "Read-only local status check; detection policies vary by Banking / VNeID app."
+        }
+    fun preflightAccessibilityValue(services: List<String>): String =
+        if (services.isEmpty()) {
+            if (language == AppLanguage.VI) "0 dịch vụ" else "0 services"
+        } else {
+            val preview = services.take(2).joinToString(", ")
+            val suffix = if (services.size > 2) ", +${services.size - 2}" else ""
+            if (language == AppLanguage.VI) "${services.size} đang bật ($preview$suffix)"
+            else "${services.size} enabled ($preview$suffix)"
+        }
+    fun optimizeActionableCounts(pending: Int, snapshots: Int): String =
+        if (language == AppLanguage.VI) {
+            "Chờ xử lý: $pending mục • Bản lưu hoàn tác: $snapshots"
+        } else {
+            "Pending: $pending items • Saved snapshots: $snapshots"
+        }
     val btnOpenAboutPhone: String
         get() = if (language == AppLanguage.VI) "Mở Giới thiệu điện thoại" else "Open About Phone"
     val connectUnlockDevTitle: String
@@ -689,12 +782,12 @@ data class AppStrings(
             optimizeSummaryTitle = "Mức độ tối ưu",
             optimizePercentSummary = { pct, applied, total -> "Đã áp dụng $pct% ($applied/$total mục khả dụng)" },
             optimizeNeedAdbHint = "Kết nối ADB ở bước 1 để tự động đồng bộ và áp dụng tối ưu.",
-            stepFinishTitle = "Tự đóng ADB để dùng Ngân hàng",
+            stepFinishTitle = "Tự đóng ADB & Tùy chọn nhà phát triển",
             btnApplyAllOneTap = "Tối ưu ngay (1 chạm)",
             btnApplyAllDone = "Đã tối ưu 100%",
             btnAutoCloseAdb = "Tự đóng ADB & Kết thúc",
             finishDoneTitle = "Đã đóng ADB an toàn",
-            finishDoneDesc = "Tùy chọn nhà phát triển đã tắt. Bạn có thể dùng app Ngân hàng / VNeID ngay.",
+            finishDoneDesc = "Đã tắt Gỡ lỗi & Tùy chọn nhà phát triển. Lưu ý: app Ngân hàng / VNeID có thể vẫn kiểm tra Trợ năng, VPN, vị trí giả, bootloader hoặc root.",
             includeArtToggleLabel = "Kèm tối ưu biên dịch nền (chạy lâu hơn ~15 giây)",
             sectionDriverTweaks = "Tinh chỉnh theo hãng máy",
             badgeApplied = "Đã bật",
@@ -708,7 +801,7 @@ data class AppStrings(
             btnApplyNotif = "Áp dụng ưu tiên chạy nền",
             btnOpenAutostart = "Mở Tự khởi chạy hãng",
             featDnsTitle = "Chặn quảng cáo DNS riêng tư",
-            featDnsDesc = "Lọc quảng cáo cấp hệ thống qua AdGuard DNS không hao pin.",
+            featDnsDesc = "Lọc quảng cáo cấp hệ thống qua máy chủ AdGuard DNS bên thứ ba (không hao pin). Có thể ảnh hưởng Wi-Fi công ty; tắt/đổi lại bất cứ lúc nào.",
             btnDnsAdguard = "AdGuard DNS",
             btnDnsCloudflare = "Cloudflare",
             btnDnsReset = "Mặc định",
@@ -723,7 +816,7 @@ data class AppStrings(
             featArtDesc = "Chạy trình biên dịch nền giúp mở ứng dụng mượt hơn.",
             btnRunArt = "Chạy ngay",
             featBankingTitle = "Ẩn gỡ lỗi cho Ngân hàng & VNeID",
-            featBankingDesc = "Tắt gỡ lỗi và Tùy chọn nhà phát triển rồi ngắt phiên kết nối an toàn.",
+            featBankingDesc = "Tắt Gỡ lỗi & Tùy chọn nhà phát triển rồi ngắt phiên an toàn. Không thay đổi Trợ năng, VPN, vị trí giả, bootloader hoặc root.",
             btnHideAdb = "Đóng ADB ngay",
             debloatNoDriver = "Chưa có hồ sơ máy hợp lệ.",
             debloatSearchHint = "Tìm tên ứng dụng hoặc mã gói...",
@@ -925,12 +1018,12 @@ data class AppStrings(
             optimizeSummaryTitle = "Optimization Progress",
             optimizePercentSummary = { pct, applied, total -> "$pct% Applied ($applied/$total available items)" },
             optimizeNeedAdbHint = "Connect Wireless ADB in Step 1 to verify and apply optimizations.",
-            stepFinishTitle = "Close ADB for Banking",
+            stepFinishTitle = "Close ADB & Developer Options",
             btnApplyAllOneTap = "Optimize Now (1-Tap)",
             btnApplyAllDone = "100% Optimized",
             btnAutoCloseAdb = "Close ADB & Finish",
             finishDoneTitle = "ADB Closed Safely",
-            finishDoneDesc = "Developer Options disabled. Safe to use Banking / VNeID apps now.",
+            finishDoneDesc = "ADB & Developer Options are off. Note: Banking / VNeID apps may still check Accessibility, VPN, Mock Location, bootloader, or root status.",
             includeArtToggleLabel = "Include ART background compilation (~15s slower)",
             sectionDriverTweaks = "OEM Driver Tweaks",
             badgeApplied = "Applied",
@@ -944,7 +1037,7 @@ data class AppStrings(
             btnApplyNotif = "Apply Background Whitelist",
             btnOpenAutostart = "Open OEM Autostart",
             featDnsTitle = "Ad-Blocking Private DNS",
-            featDnsDesc = "Blocks ads system-wide over AdGuard DNS with zero VPN drain.",
+            featDnsDesc = "Blocks ads system-wide via third-party AdGuard DNS servers (zero VPN drain). May affect corporate Wi-Fi; optional and reversible anytime.",
             btnDnsAdguard = "AdGuard DNS",
             btnDnsCloudflare = "Cloudflare",
             btnDnsReset = "Default",
@@ -959,7 +1052,7 @@ data class AppStrings(
             featArtDesc = "Runs background optimization for smoother app launches.",
             btnRunArt = "Run Now",
             featBankingTitle = "Hide ADB for Banking / VNeID",
-            featBankingDesc = "Disables ADB & Developer Options, then safely closes the session.",
+            featBankingDesc = "Disables ADB & Developer Options and closes the session. Does not change Accessibility, VPN, Mock Location, bootloader, or root status.",
             btnHideAdb = "Close ADB Now",
             debloatNoDriver = "No valid OEM profile loaded.",
             debloatSearchHint = "Filter by app name or package...",

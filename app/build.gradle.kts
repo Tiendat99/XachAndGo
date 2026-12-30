@@ -1,4 +1,3 @@
-import com.android.build.gradle.internal.api.BaseVariantOutputImpl
 import java.util.Properties
 
 plugins {
@@ -56,6 +55,10 @@ if (resolvedStoreFile != null && !isUsingLocalTestKeystore &&
             "Provide storePassword, keyAlias, and keyPassword via keystore.properties or XACHANDGO_KEYSTORE_* env vars."
     )
 }
+val strictSigning = (
+    (project.findProperty("XACHANDGO_STRICT_SIGNING") as String?)
+        ?: System.getenv("XACHANDGO_STRICT_SIGNING")
+    )?.equals("true", ignoreCase = true) == true
 
 android {
     namespace = "vn.xachandgo.adb"
@@ -65,21 +68,51 @@ android {
         applicationId = "vn.xachandgo.adb"
         minSdk = 29
         targetSdk = 35
-        versionCode = 12
-        versionName = "3.0.0"
+        versionCode = 13
+        versionName = "3.0.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // AGP 8.7.2 uses resourceConfigurations (androidResources.localeFilters requires AGP 8.8+).
+        resourceConfigurations += listOf("en", "vi")
 
+        val escapedDriverBaseUrl = driverBaseUrl
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+            .replace("\r", "")
+            .replace("\n", "")
+        val escapedGithubRepo = githubRepo
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+            .replace("\r", "")
+            .replace("\n", "")
         // Configure your GitHub raw driver repository URL via -PXACHANDGO_DRIVER_BASE_URL=... or here
         buildConfigField(
             "String",
             "DRIVER_BASE_URL",
-            "\"$driverBaseUrl\""
+            "\"$escapedDriverBaseUrl\""
         )
         buildConfigField(
             "String",
             "GITHUB_REPO",
-            "\"$githubRepo\""
+            "\"$escapedGithubRepo\""
         )
+    }
+
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("github") {
+            dimension = "distribution"
+            isDefault = true
+            buildConfigField("boolean", "SELF_UPDATE_ENABLED", "true")
+        }
+        create("fdroid") {
+            dimension = "distribution"
+            buildConfigField("boolean", "SELF_UPDATE_ENABLED", "false")
+        }
     }
 
     signingConfigs {
@@ -102,7 +135,17 @@ android {
                 "proguard-rules.pro"
             )
             signingConfig = if (resolvedStoreFile != null && resolvedStoreFile.exists()) {
+                if (strictSigning && isUsingLocalTestKeystore) {
+                    throw GradleException(
+                        "XACHANDGO_STRICT_SIGNING=true forbids signing with local-release-test.jks."
+                    )
+                }
                 signingConfigs.getByName("release")
+            } else if (strictSigning) {
+                throw GradleException(
+                    "XACHANDGO_STRICT_SIGNING=true requires a release keystore " +
+                        "(configure keystore.properties or XACHANDGO_KEYSTORE_* env vars)."
+                )
             } else {
                 logger.warn("XachAndGo: No release keystore configured; signing release APK with debug key for testing.")
                 signingConfigs.getByName("debug")
@@ -148,18 +191,6 @@ android {
         warningsAsErrors = false
     }
 
-    applicationVariants.all {
-        val variantName = name
-        outputs.all {
-            val out = this as BaseVariantOutputImpl
-            out.outputFileName = if (variantName == "release") {
-                "XachAndGo.apk"
-            } else {
-                "XachAndGo-$variantName.apk"
-            }
-        }
-    }
-
     packaging {
         resources {
             excludes += setOf(
@@ -170,6 +201,10 @@ android {
             )
         }
     }
+}
+
+base {
+    archivesName.set("XachAndGo")
 }
 
 dependencies {

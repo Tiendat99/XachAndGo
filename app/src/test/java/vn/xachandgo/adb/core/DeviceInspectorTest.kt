@@ -100,11 +100,31 @@ class DeviceInspectorTest {
             DeviceInspector.detectRegion("nubia", "REDMAGIC") { "" }
         )
         assertEquals(
+            RomRegion.GLOBAL,
+            DeviceInspector.detectRegion("samsung", "samsung") { if (it == "ro.csc.sales_code") "XAA" else "" }
+        )
+        assertEquals(
             RomRegion.CN,
+            DeviceInspector.detectRegion("HUAWEI", "HUAWEI") { if (it == "ro.config.hw_optb") "156" else "" }
+        )
+        assertEquals(
+            RomRegion.CN,
+            DeviceInspector.detectRegion("HUAWEI", "HUAWEI") { if (it == "ro.hw.country") "cn" else "" }
+        )
+        assertEquals(
+            RomRegion.GLOBAL,
             DeviceInspector.detectRegion("HUAWEI", "HUAWEI") { "" }
         )
         assertEquals(
             RomRegion.CN,
+            DeviceInspector.detectRegion("Meizu", "meizu") { if (it == "ro.meizu.region") "CN" else "" }
+        )
+        assertEquals(
+            RomRegion.CN,
+            DeviceInspector.detectRegion("Meizu", "meizu") { if (it == "ro.product.locale.region") "CN" else "" }
+        )
+        assertEquals(
+            RomRegion.GLOBAL,
             DeviceInspector.detectRegion("Meizu", "meizu") { "" }
         )
     }

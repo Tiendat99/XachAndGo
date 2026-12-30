@@ -204,7 +204,7 @@ object DeviceAuditScanner {
                     impactVi = "Chặn quảng cáo trong app, trình duyệt và theo dõi mạng",
                     impactEn = "Blocks in-app ads and trackers via encrypted Private DNS",
                     isApplied = dnsApplied,
-                    defaultSelected = true,
+                    defaultSelected = false,
                     featureId = FeatureId.PRIVATE_DNS
                 )
             )

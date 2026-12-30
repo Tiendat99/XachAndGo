@@ -10,10 +10,14 @@ import java.io.OutputStream
 import java.net.SocketTimeoutException
 import java.nio.charset.StandardCharsets
 import java.util.UUID
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Minimal stream abstraction over an ADB stream (e.g. libadb-android AdbStream)
@@ -372,16 +376,15 @@ class PersistentAdbShellSession(
         val delayMs = maxOf(1L, remainingMs)
         return timeoutScheduler.schedule({
             timedOut.set(true)
-            // Run blocking stream/socket teardown on a separate daemon thread so the shared timer never stalls.
-            Thread({
-                resetIfSame(target)
-                runCatching { target.close() }
-                if (onTimeout != null) {
-                    runCatching { onTimeout() }
+            // Run blocking stream/socket teardown on a shared daemon executor so the shared timer never stalls.
+            runCatching {
+                abortExecutor.execute {
+                    resetIfSame(target)
+                    runCatching { target.close() }
+                    if (onTimeout != null) {
+                        runCatching { onTimeout() }
+                    }
                 }
-            }, "xg-adb-abort").apply {
-                isDaemon = true
-                start()
             }
         }, delayMs, TimeUnit.MILLISECONDS)
     }
@@ -439,6 +442,25 @@ class PersistentAdbShellSession(
         private const val MAX_SINGLE_LINE_BYTES = 1024 * 1024
         private const val MAX_INIT_LINE_BYTES = 8 * 1024
         private const val TRUNCATED_SUFFIX = "[...truncated]"
+
+        private val abortThreadId = AtomicInteger(0)
+
+        private val abortExecutor: ExecutorService by lazy {
+            ThreadPoolExecutor(
+                4,
+                4,
+                60L,
+                TimeUnit.SECONDS,
+                LinkedBlockingQueue(),
+                { runnable ->
+                    Thread(runnable, "xg-adb-abort-${abortThreadId.incrementAndGet()}").apply {
+                        isDaemon = true
+                    }
+                }
+            ).apply {
+                allowCoreThreadTimeOut(true)
+            }
+        }
 
         private val timeoutScheduler: ScheduledThreadPoolExecutor by lazy {
             ScheduledThreadPoolExecutor(1) { runnable ->

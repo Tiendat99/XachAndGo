@@ -7,6 +7,7 @@ import org.json.JSONObject
 import vn.xachandgo.adb.BuildConfig
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
@@ -141,10 +142,10 @@ class GitHubDriverLoader(
                 }
                 val parsed = runCatching { parseDriver(driverRaw, fromCache = false) }.getOrNull()
                     ?: return@withContext DriverLoadResult.Error("Hồ sơ $fileName không đúng định dạng JSON.")
-                val savedDriver = runCatching { cacheFile.writeText(driverRaw, Charsets.UTF_8) }.isSuccess
+                val savedDriver = writeTextAtomic(cacheFile, driverRaw)
                 if (savedDriver) {
                     // Only cache manifest.json after driver JSON downloads and passes SHA-256 verification.
-                    runCatching { File(cacheDir, "manifest.json").writeText(manifestJson, Charsets.UTF_8) }
+                    writeTextAtomic(File(cacheDir, "manifest.json"), manifestJson)
                 }
                 return@withContext DriverLoadResult.Success(parsed)
             }
@@ -157,7 +158,7 @@ class GitHubDriverLoader(
                     }
                     val parsed = runCatching { parseDriver(cachedRaw, fromCache = true) }.getOrNull()
                     if (parsed != null) {
-                        runCatching { File(cacheDir, "manifest.json").writeText(manifestJson, Charsets.UTF_8) }
+                        writeTextAtomic(File(cacheDir, "manifest.json"), manifestJson)
                         return@withContext DriverLoadResult.Success(parsed)
                     }
                 }
@@ -200,41 +201,19 @@ class GitHubDriverLoader(
 
     private fun loadAnyCachedFallback(device: DeviceInfo): DriverLoadResult? {
         val cachedManifest = File(cacheDir, "manifest.json")
-        if (cachedManifest.exists() && cachedManifest.isFile) {
-            val matched = runCatching {
-                matchManifestEntry(cachedManifest.readText(Charsets.UTF_8), device)
-            }.getOrNull()
-            val fileName = matched?.optString("file").orEmpty().trim()
-            val expectedSha = matched?.optString("sha256", "").orEmpty().trim()
-            val cachedDriver = if (fileName.isNotBlank()) resolveCacheFile(cacheDir, fileName) else null
-            if (cachedDriver != null && cachedDriver.exists() && cachedDriver.isFile && expectedSha.isNotBlank()) {
-                val raw = runCatching { cachedDriver.readText(Charsets.UTF_8) }.getOrNull()
-                if (raw != null && verifySha256(raw, expectedSha)) {
-                    val parsed = runCatching { parseDriver(raw, fromCache = true) }.getOrNull()
-                    if (parsed != null) return DriverLoadResult.Success(parsed)
-                }
-            }
-        }
-
-        val m = device.manufacturer.trim().lowercase(Locale.ROOT)
-        val region = device.romRegion.name.lowercase(Locale.ROOT)
-        val driverFiles = cacheDir.listFiles()?.filter {
-            it.isFile && isSafeFileName(it.name) && it.name != "manifest.json"
-        }.orEmpty()
-        val candidate = if (m.isNotBlank()) {
-            driverFiles.firstOrNull {
-                val lower = it.name.lowercase(Locale.ROOT)
-                lower.contains(m) && region.isNotBlank() && lower.contains(region)
-            }
-        } else {
-            null
-        } ?: driverFiles.firstOrNull { it.name.lowercase(Locale.ROOT).contains("generic") }
-
-        return candidate?.let { file ->
-            runCatching {
-                DriverLoadResult.Success(parseDriver(file.readText(Charsets.UTF_8), fromCache = true))
-            }.getOrNull()
-        }
+        if (!cachedManifest.exists() || !cachedManifest.isFile) return null
+        val matched = runCatching {
+            matchManifestEntry(cachedManifest.readText(Charsets.UTF_8), device)
+        }.getOrNull() ?: return null
+        val fileName = matched.optString("file").trim()
+        val expectedSha = matched.optString("sha256", "").trim()
+        if (fileName.isBlank() || expectedSha.isBlank()) return null
+        val cachedDriver = resolveCacheFile(cacheDir, fileName) ?: return null
+        if (!cachedDriver.exists() || !cachedDriver.isFile) return null
+        val raw = runCatching { cachedDriver.readText(Charsets.UTF_8) }.getOrNull() ?: return null
+        if (!verifySha256(raw, expectedSha)) return null
+        val parsed = runCatching { parseDriver(raw, fromCache = true) }.getOrNull() ?: return null
+        return DriverLoadResult.Success(parsed)
     }
 
     private fun parseDriver(raw: String, fromCache: Boolean): OemDriver {
@@ -368,8 +347,62 @@ class GitHubDriverLoader(
             val host = uri.host?.lowercase(Locale.ROOT) ?: return@runCatching false
             uri.scheme.equals("https", ignoreCase = true) &&
                 uri.userInfo == null &&
-                host in allowedHosts
+                host in allowedHosts &&
+                !hasPathTraversal(uri)
         }.getOrDefault(false)
+
+        internal fun isDefaultPinnedRepoUrl(
+            urlString: String,
+            defaultBaseUrl: String = BuildConfig.DRIVER_BASE_URL
+        ): Boolean {
+            val candidate = runCatching { URI(urlString.trim()) }.getOrNull() ?: return false
+            val defaultUri = runCatching { URI(defaultBaseUrl.trim()) }.getOrNull() ?: return false
+            if (!candidate.scheme.equals("https", ignoreCase = true) ||
+                !defaultUri.scheme.equals("https", ignoreCase = true)
+            ) return false
+            if (candidate.userInfo != null || defaultUri.userInfo != null) return false
+            if (hasPathTraversal(candidate) || hasPathTraversal(defaultUri)) return false
+            val candidateHost = candidate.host?.lowercase(Locale.ROOT) ?: return false
+            val defaultHost = defaultUri.host?.lowercase(Locale.ROOT) ?: return false
+            if (candidateHost != defaultHost) return false
+            val candidatePort = if (candidate.port == -1) 443 else candidate.port
+            val defaultPort = if (defaultUri.port == -1) 443 else defaultUri.port
+            if (candidatePort != defaultPort) return false
+            val candidatePath = candidate.normalize().path.orEmpty().trimEnd('/')
+            val defaultPath = defaultUri.normalize().path.orEmpty().trimEnd('/')
+            if (defaultPath.isEmpty()) return false
+            return candidatePath == defaultPath || candidatePath.startsWith("$defaultPath/")
+        }
+
+        private fun hasPathTraversal(uri: URI): Boolean {
+            val rawPath = uri.rawPath.orEmpty()
+            val lowerRaw = rawPath.lowercase(Locale.ROOT)
+            if (lowerRaw.contains("%2e") || lowerRaw.contains("%2f") || lowerRaw.contains("%5c") ||
+                rawPath.contains('\\') || rawPath.contains("//") || rawPath.contains('\u0000')
+            ) {
+                return true
+            }
+            if (lowerRaw.contains("%25")) {
+                var current = rawPath
+                repeat(3) {
+                    val next = runCatching {
+                        java.net.URLDecoder.decode(current.replace("+", "%2B"), Charsets.UTF_8.name())
+                    }.getOrNull() ?: return true
+                    val lowerNext = next.lowercase(Locale.ROOT)
+                    if (lowerNext.contains("%2e") || lowerNext.contains("%2f") || lowerNext.contains("%5c") ||
+                        next.contains('\\') || next.contains("//") || next.contains('\u0000') ||
+                        next.split('/').any { it == ".." || it == "." }
+                    ) {
+                        return true
+                    }
+                    if (next == current) return@repeat
+                    current = next
+                }
+            }
+            val decoded = uri.path.orEmpty()
+            if (decoded.contains('\\') || decoded.contains("//") || decoded.contains('\u0000')) return true
+            return decoded.split('/').any { it == ".." || it == "." }
+        }
 
         internal fun verifySha256(content: String, expectedHex: String): Boolean {
             val cleanExpected = expectedHex.trim()
@@ -377,6 +410,31 @@ class GitHubDriverLoader(
             val digest = MessageDigest.getInstance("SHA-256").digest(content.toByteArray(Charsets.UTF_8))
             val actual = digest.joinToString("") { "%02x".format(Locale.US, it) }
             return actual.equals(cleanExpected, ignoreCase = true)
+        }
+
+        internal fun writeTextAtomic(target: File, content: String): Boolean {
+            if (target.isDirectory) return false
+            val parent = target.parentFile ?: return false
+            if (!parent.exists() && !parent.mkdirs()) return false
+            val tempFile = File(parent, "${target.name}.${System.nanoTime()}.tmp")
+            return try {
+                FileOutputStream(tempFile).use { fos ->
+                    fos.write(content.toByteArray(Charsets.UTF_8))
+                    fos.flush()
+                    runCatching { fos.fd.sync() }
+                }
+                if (tempFile.renameTo(target)) {
+                    true
+                } else {
+                    false
+                }
+            } catch (_: Throwable) {
+                false
+            } finally {
+                if (tempFile.exists()) {
+                    runCatching { tempFile.delete() }
+                }
+            }
         }
     }
 }

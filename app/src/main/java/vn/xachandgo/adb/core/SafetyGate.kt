@@ -51,6 +51,8 @@ object ProtectedPackages {
         "com.sohu.inputmethod.sogou.xiaomi",
         "com.baidu.input_mi",
         "com.iflytek.inputmethod.miui",
+        "com.vng.inputmethod.labankey",
+        "com.touchtype.swiftkey",
         // Launchers
         "com.sec.android.app.launcher",
         "com.miui.home",
@@ -95,8 +97,22 @@ object ProtectedPackages {
         "com.tpb.mb.gprsandroid",
         "com.vnpay.vpbankonline",
         "xyz.be.cake",
+        "com.vietinbank.ipay",
+        "com.vnpay.Agribank3g",
+        "com.sacombank.ewallet",
+        "com.vib.myvib2",
+        "com.vnpay.hdbank",
+        "vn.shb.mbanking",
+        "vn.com.msb.smartBanking",
+        "com.ocb.omni",
+        "vn.com.seabank.mb1",
+        "com.vnpay.EximBankOmni",
+        "vn.com.lpb.lienviet24h",
         "com.mservice.momotransfer",
-        "vn.com.vng.zalopay"
+        "vn.com.vng.zalopay",
+        "com.airpay.vn",
+        "com.bplus.vtpay",
+        "vnptpay.vnptmedia.vnpt.com.vnptpay"
     )
 }
 

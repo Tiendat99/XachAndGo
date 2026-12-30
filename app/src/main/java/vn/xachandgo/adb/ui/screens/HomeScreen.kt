@@ -56,6 +56,7 @@ import vn.xachandgo.adb.features.AuditBucket
 import vn.xachandgo.adb.ui.AdbConnectionPhase
 import vn.xachandgo.adb.ui.AppLanguage
 import vn.xachandgo.adb.ui.AppStrings
+import vn.xachandgo.adb.ui.FeatureId
 import vn.xachandgo.adb.ui.MainUiState
 import vn.xachandgo.adb.ui.MainViewModel
 import vn.xachandgo.adb.ui.OptimizationPreset
@@ -481,6 +482,25 @@ private fun OptimizationSummaryCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    val summaryLine = audit?.summaryLine(state.language)
+                    if (!summaryLine.isNullOrBlank()) {
+                        Text(
+                            text = summaryLine,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.testTag("optimize_audit_summary_line")
+                        )
+                    }
+                    Text(
+                        text = strings.optimizeActionableCounts(
+                            pending = effectivePending,
+                            snapshots = state.snapshots.size
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("optimize_actionable_counts")
+                    )
                 }
                 // Minimum 48x48dp touch target wrapping crisp 36dp visual button.
                 Box(
@@ -699,6 +719,16 @@ private fun OptimizationSummaryCard(
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
                                         )
+                                        if (rec.featureId == FeatureId.PRIVATE_DNS) {
+                                            Text(
+                                                text = strings.dnsThirdPartyNotice,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier
+                                                    .padding(top = 2.dp)
+                                                    .testTag("dns_third_party_notice")
+                                            )
+                                        }
                                     }
                                 }
                             }

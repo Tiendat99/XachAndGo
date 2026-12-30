@@ -67,6 +67,7 @@ internal object PresetStepBuilder {
     ): List<StepSpec> = buildList {
         val coreFeatures = state.coreOptimizeFeatures
         coreFeatures.forEach { fid ->
+            if (fid == FeatureId.PRIVATE_DNS) return@forEach
             val applied = state.featureStatuses[fid]?.phase == ApplyPhase.APPLIED
             if (!applied || (fid == FeatureId.NOTIFICATIONS && includeNotifWhenUnwhitelisted)) {
                 add(StepSpec.Feature(fid))

@@ -41,11 +41,11 @@ No Shizuku • No PC after pairing • Fail-Closed Safety Gate • 1-Tap Snapsho
 
 ## 1. Why Xach & Go?
 
-- **Standalone Wireless ADB**: Uses `LocalAdbManager` (RSA-2048 + X.509 v3 in app-private `filesDir`), persistent shell streaming (`PersistentAdbShellSession`), mDNS discovery with stale-port refresh (`WirelessAdbDiscovery`), pre-ADB readiness detection (`AdbSetupInspector` with 1-line OEM hints), and inline 6-digit notification pairing (`WirelessPairingNotificationService`).
-- **Strict Offline Minimalism (`AdbRequiredGate`)**: While ADB is disconnected, `Home` shows only the connection card (no un-scanned `0%` summary or disabled cards), `Tweaks` and `Apps` show a single clean gate leading back to Connect, and `Settings` keeps Theme, Language, Updates, Diagnostics, and JSON Export available while locking device mutations with defense-in-depth `MainViewModel` guards.
-- **Auto-Detected Junk, Hardware Audit & Minimalist UI**: Features a friendly minimalist smartphone + checkmark adaptive icon (`#34A853` -> `#1E8E3E` -> `#137333`) and a WCAG AA calm green Material 3 UI (`XachAndGoTheme`, `MinimalSegmentedControl`, `MinimalScoreRing`, `GroupedSurface`, `ExpandableSectionCard`) paired with `SmartJunkCatalog` (cross-OEM bloatware, ad/telemetry heuristics, and background battery hogs) and `DeviceAuditScanner` (personalized 1-tap recommendations tailored to detected Hz/blur/RAM/storage).
+- **Standalone Wireless ADB**: Uses `LocalAdbManager` (RSA-2048 encrypted at rest via Android Keystore AES-256-GCM in `adb_private.pk8.enc` and excluded from transfer backups in `data_extraction_rules.xml`, plus X.509 v3 cert in `filesDir`), persistent shell streaming (`PersistentAdbShellSession`), mDNS discovery with stale-port refresh (`WirelessAdbDiscovery`), pre-ADB readiness detection (`AdbSetupInspector` with 1-line OEM hints), and inline 6-digit notification pairing (`WirelessPairingNotificationService`).
+- **Strict Offline Minimalism (`AdbRequiredGate`)**: While ADB is disconnected, `Home` shows only the connection card (no un-scanned `0%` summary or disabled cards), `Tweaks` and `Apps` show a single clean gate leading back to Connect, and `Settings` keeps Theme, Language, Updates, Diagnostics, Banking/VNeID Pre-flight Check, and JSON Export available while locking device mutations with defense-in-depth `MainViewModel` guards.
+- **Auto-Detected Junk, Hardware Audit & Minimalist UI**: Features a friendly minimalist smartphone + checkmark adaptive icon (`#34A853` -> `#1E8E3E` -> `#137333`) and a WCAG AA calm green Material 3 UI (`XachAndGoTheme`, `MinimalSegmentedControl`, `MinimalScoreRing`, `GroupedSurface`, `ExpandableSectionCard`) paired with `SmartJunkCatalog` (cross-OEM bloatware, ad/telemetry heuristics, and background battery hogs; user-facing features such as Print Spooler, Digital Wellbeing, Google Meet, Live Wallpaper Picker, and Daydreams are never auto-disabled) and `DeviceAuditScanner` (personalized 1-tap recommendations tailored to detected Hz/blur/RAM/storage; third-party Private DNS defaults to opt-in).
 - **Lean APK Footprint (< 50 MB)**: Built with R8 Full Mode and standard Android `HttpURLConnection` + `org.json` (~12.2 MB release APK).
-- **On-Demand Single-Driver Fetch**: Detects brand, ROM region, form factor (`Phone` vs. `Tablet >= 600dp`), and GMS status first, then downloads `manifest.json` + **1 SHA-256-verified OEM driver** with offline cache fallback.
+- **On-Demand Single-Driver Fetch**: Detects brand, ROM region, form factor (`Phone` vs. `Tablet >= 600dp`), and GMS status first, then downloads `manifest.json` + **1 SHA-256-verified OEM driver** with fail-closed offline cache fallback. Shared base tweaks live in `drivers/_common.json` and propagate via `scripts/validate_drivers.py --sync`.
 - **1-Tap Snapshot Rollback**: Saves prior state before mutating across 11 reversible snapshot types (`SnapshotManager`), removes snapshots on shell failure, and restores changes in one tap.
 
 ---
@@ -55,7 +55,7 @@ No Shizuku • No PC after pairing • Fail-Closed Safety Gate • 1-Tap Snapsho
 ```mermaid
 flowchart LR
     A["1. DeviceInspector\nBrand, ROM Region, first_api_level >= 29, GMS"] --> B["2. GitHubDriverLoader\nFetch manifest.json + 1 Driver JSON\nVerify SHA-256 & Cache"]
-    B --> C["3. LocalAdbManager\nRSA-2048 / X.509 v3\nPair Once -> mDNS Reconnect"]
+    B --> C["3. LocalAdbManager\nRSA-2048 (Keystore) / X.509 v3\nPair Once -> mDNS Reconnect"]
     C --> D{"4. Fail-Closed SafetyGate\nADB Online & API >= 29?\nNot CORE_SYSTEM / Protected?\nRecommended Tier?"}
     D -- Blocked --> E["Action Denied\nNo Shell Execution"]
     D -- Allowed --> F["5. SnapshotManager\nPersist Rollback State"]
@@ -69,7 +69,7 @@ flowchart LR
 
 ## 3. Supported Device Matrix
 
-All 15 OEM driver profiles live in [`drivers/manifest.json`](drivers/manifest.json) and are verified in CI (`scripts/validate_drivers.py` + `DriverCatalogValidationTest`).
+All 15 OEM driver profiles live in [`drivers/manifest.json`](drivers/manifest.json) (sharing 6 canonical base tweaks from [`drivers/_common.json`](drivers/_common.json)) and are verified in CI (`scripts/validate_drivers.py` + `DriverCatalogValidationTest`).
 
 | Brand / Series | Region | Driver ID | Form Factor | GMS | `vi-VN` Force | Key Notes |
 |---|---|---|---|---|---|---|
@@ -95,19 +95,20 @@ All 15 OEM driver profiles live in [`drivers/manifest.json`](drivers/manifest.js
 
 1. **Home Dashboard, Smart Audit & 1-Tap Apply (`HomeScreen`)**:
    - **Pre-ADB Setup Readiness**: Automatically inspects Developer Options / Wireless Debugging state without ADB and displays OEM-accurate 1-line guidance (`AdbSetupInspector`) + direct Settings / About Phone shortcuts.
-   - **Personalized Device Audit (`DeviceAuditScanner`)**: Scans installed universal bloatware + telemetry suspects (`SmartJunkCatalog`), background battery hogs, messaging/VN banking apps, and real display refresh rates / blur / RAM Plus support to present 1-tap toggleable recommendations and live optimization score (`MinimalScoreRing`).
-   - **Close ADB & Finish**: sets `development_settings_enabled=0` then `adb_enabled=0` and disconnects cleanly for Banking / VNeID apps.
+   - **Personalized Device Audit (`DeviceAuditScanner`)**: Scans installed universal bloatware + telemetry suspects (`SmartJunkCatalog`), background battery hogs, messaging/VN banking apps, and real display refresh rates / blur / RAM Plus support to present 1-tap toggleable recommendations and progress summary (`MinimalScoreRing`).
+   - **Close ADB & Finish**: sequentially disables `development_settings_enabled=0` -> `adb_enabled=0` -> `adb_wifi_enabled=0` (when connected) and disconnects the session. Note: this only turns off ADB and Developer Options — Banking / VNeID apps may also check VPN, Accessibility, Mock Location, bootloader, or root status.
 2. **System, Display & OEM Tweaks (`TweaksScreen`)**:
-   - Private DNS (AdGuard / Cloudflare / Quad9 / Custom), Animation Scale (`0.5x` / `0.0x`), hardware-filtered Refresh Rate (`60 / 90 / 120 / 144Hz`), Disable GPU Blurs, Display DPI (`120..640`), Trim Caches, Fast Doze, Fixed Performance (Android 11+), Virtual RAM (`ram_expand_size`), Captive Portal, ART Dexopt, `vi-VN` locale force (CN ROMs), and deduplicated OEM driver `tweaks[]` with inline Revert.
+   - Private DNS (AdGuard / Cloudflare / Quad9 / Custom — opt-in rather than forced), Animation Scale (`0.5x` / `0.0x`), hardware-filtered Refresh Rate (`60 / 90 / 120 / 144Hz`), Disable GPU Blurs, Display DPI (`120..640`), Trim Caches, Fast Doze, Fixed Performance (Android 11+), Virtual RAM (`ram_expand_size`), Captive Portal, ART Dexopt, `vi-VN` locale force (CN ROMs), and deduplicated OEM driver `tweaks[]` with inline Revert.
    - Save & reuse notification keep-alive lists right inside the Notification Fix card.
 3. **Apps Manager, Battery Hogs & Quick Restore (`AppsScreen`)**:
    - 3-stage reversible bloatware cleanup (`pm disable-user` -> `pm uninstall -k --user 0` -> `pm suspend --user 0`) locked to `Recommended` tier, covering both OEM driver bloat and cross-OEM `SmartJunkCatalog` junk.
    - Dedicated **Battery Hogs** audit strip with **1-tap Restrict All** (`restrictAllBatteryHogs`), plus `All Installed` apps (`Freeze`, `Restrict Background`, `Prioritize Notifications`, Android 13+ `ACCESS_RESTRICTED_SETTINGS`).
    - Unified `Disabled / Frozen` tab with **1-tap Quick Restore All**, plus **Contextual App Lists** (save named messaging, VN banking, or battery-heavy package lists and apply in 1 tap).
-4. **1-Tap Rollback, JSON Profile Export/Import & Settings (`SettingsRestoreScreen`)**:
+4. **1-Tap Rollback, Pre-flight Check, JSON Profile Export/Import & Settings (`SettingsRestoreScreen`)**:
    - Individual & **Restore All** rollback across 11 snapshot types.
-   - **Export / Import Configuration Profiles (JSON)**: Copy, save `.json`, share, or import validated configuration profiles across devices on the same ROM (`ConfigProfileManager`).
-   - 3-way Theme (`System`/`Light`/`Dark`), VI/EN language toggle, SHA-256 + signing-cert update checker (`GitHubUpdateChecker`), and sanitized diagnostic log / GitHub bug reporter.
+   - **Banking / VNeID Pre-flight Check (`SecurityPreflightInspector`)**: zero-extra-permission read-only card showing Developer Options, USB ADB, Wireless ADB, active VPN, enabled Accessibility service count, plus a reminder to manually check Mock Location, bootloader, and root status.
+   - **Export / Import Configuration Profiles (JSON)**: Copy, save `.json`, share (`FileProvider`: `profiles/`, `logs/`, `updates/`), or import validated configuration profiles across devices on the same ROM (`ConfigProfileManager`, `256 KB` cap, filtered against `protectedPackages`).
+   - 3-way Theme (`System`/`Light`/`Dark`), VI/EN language toggle, static `latest.json` update checker (`raw.githubusercontent.com` with `api.github.com` fallback, SHA-256 + signing-cert checks), and sanitized diagnostic log / GitHub bug reporter.
 
 ---
 
@@ -116,7 +117,7 @@ All 15 OEM driver profiles live in [`drivers/manifest.json`](drivers/manifest.js
 1. Download the APK from **[Download Latest APK](https://github.com/Tiendat99/XachAndGo/releases/latest/download/XachAndGo.apk)** or [GitHub Releases](https://github.com/Tiendat99/XachAndGo/releases/latest) and install on Android 10+ (`first_api_level >= 29`).
 2. Open **Home** -> tap **Open Developer Options** -> enable **Wireless Debugging**.
 3. Tap **Pair via Notification** (or enter Port + 6-digit code manually) -> **Pair & Connect**. Next time, simply tap **Connect ADB Now**.
-4. Pick a preset (**Balanced**, **Max Battery**, or **Smooth & Gaming**) -> tap **Optimize**, then tap **Close ADB & Finish** before opening Banking / VNeID apps.
+4. Pick a preset (**Balanced**, **Max Battery**, or **Smooth & Gaming**) -> tap **Optimize**, then tap **Close ADB & Finish** and review the **Pre-flight Check** card in Settings before opening Banking / VNeID apps.
 
 > [!NOTE]
 > **Upgrading from v1.x (`vn.droidtune.adb`):** Starting with **v2.0.0**, Xach & Go uses the dedicated package ID `vn.xachandgo.adb`. Restore any tweaks you want to revert on `v1.x`, install the latest release, and uninstall the legacy `vn.droidtune.adb` build once. All `v2.0.0+` releases share both `vn.xachandgo.adb` and the permanent signing certificate for seamless in-app updates.
@@ -131,7 +132,7 @@ All 15 OEM driver profiles live in [`drivers/manifest.json`](drivers/manifest.js
 > - **CN OEM Permission Locks (`SecurityException`)**: Xiaomi/HyperOS requires *USB debugging (Security settings)*; OPPO/realme requires *Disable permission monitoring*; vivo/OriginOS and HONOR/Huawei restrict `pm disable-user` on certain vendor apps without root (Xach & Go automatically falls back to reversible `pm uninstall -k --user 0` or `pm suspend --user 0`).
 > - **Display DPI & Refresh Rate**: Extreme DPI or locked refresh rates can cause layout clipping or higher battery drain; always test changes gradually and use **Restore** in Settings if needed.
 > - **Fixed Performance Mode & Fast Doze**: Locking CPU/GPU clocks increases heat and battery draw; aggressive Doze/background restriction can delay alerts for apps not in your Notification Keep-Alive list.
-> - **Banking & VNeID Apps**: Always tap **Close ADB & Finish** after optimizing so Developer Options and ADB are disabled cleanly.
+> - **Banking & VNeID Apps**: **Close ADB & Finish** only turns off Developer Options and ADB — banking and VNeID apps may also inspect VPN, Accessibility, Mock Location, bootloader, or root status. Check the read-only **Pre-flight Check** card in **Settings** before opening them.
 > - **Backup First**: Every change records a snapshot before running, but keeping a JSON profile backup and avoiding third-party/unknown package modifications outside `Recommended` is strongly advised.
 
 ---
@@ -158,27 +159,36 @@ Requirements: **JDK 17**, **Android SDK (`platforms;android-35`, `build-tools;35
 ```bash
 python3 scripts/validate_drivers.py
 chmod +x gradlew
-./gradlew testDebugUnitTest lintDebug --no-daemon
-./gradlew assembleDebug assembleRelease assembleDebugAndroidTest --no-daemon
+./gradlew testGithubDebugUnitTest lintGithubDebug --no-daemon
+./gradlew assembleGithubDebug assembleGithubRelease assembleGithubDebugAndroidTest assembleFdroidRelease --no-daemon
 ```
 
 > [!NOTE]
-> The automated suite includes **21 JVM/Robolectric/Compose test suites** (`LocalAdbCertificateTest`, `LocalAdbProtocolAndStreamTest`, `WirelessAdbDiscoveryTest`, `AdbSetupInspectorTest`, `FloatingPairingTest`, `DeviceInspectorTest`, `GitHubDriverLoaderTest`, `SafetyGateTest`, `SmartJunkCatalogTest`, `SnapshotManagerTest`, `ConfigProfileManagerTest`, `DriverCatalogValidationTest`, `PopularAppsCatalogTest`, `AppUpdateCheckerTest`, `DiagnosticReportBuilderTest`, `OptimizationEngineTest`, `DeviceAuditScannerTest`, `AppStringsTest`, `MainViewModelTest`, `XachAndGoUiTest`, `LauncherIconAndResourcesTest`) plus instrumented `DeviceAndAppSmokeTest`.
+> The automated suite includes **22 JVM/Robolectric/Compose test suites** (`LocalAdbCertificateTest`, `LocalAdbProtocolAndStreamTest`, `WirelessAdbDiscoveryTest`, `AdbSetupInspectorTest`, `FloatingPairingTest`, `DeviceInspectorTest`, `SecurityPreflightInspectorTest`, `GitHubDriverLoaderTest`, `SafetyGateTest`, `SmartJunkCatalogTest`, `SnapshotManagerTest`, `ConfigProfileManagerTest`, `DriverCatalogValidationTest`, `PopularAppsCatalogTest`, `AppUpdateCheckerTest`, `DiagnosticReportBuilderTest`, `OptimizationEngineTest`, `DeviceAuditScannerTest`, `AppStringsTest`, `MainViewModelTest`, `XachAndGoUiTest`, `LauncherIconAndResourcesTest`) plus instrumented `DeviceAndAppSmokeTest`.
 
 ---
 
-## 8. CI/CD & Custom Driver Hosting
+## 8. Sideload Distribution, Flavors & CI/CD
 
-- **Driver URL**: Defaults to `https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/`. Override via `-PXACHANDGO_DRIVER_BASE_URL=...` or GitHub Actions variable `DRIVER_BASE_URL` (HTTPS + allowlisted GitHub hosts enforced).
-- **Sync Driver Digests**: Run `python3 scripts/validate_drivers.py --sync` before committing changes under `drivers/`.
-- **Release Signing**: Copy [`keystore.properties.example`](keystore.properties.example) to `keystore.properties` locally, and set `XACHANDGO_KEYSTORE_BASE64`, `XACHANDGO_KEYSTORE_PASSWORD`, `XACHANDGO_KEY_ALIAS`, `XACHANDGO_KEY_PASSWORD` in GitHub Secrets for `v*` tag releases.
+- **Sideload-First Strategy**: Xach & Go targets **GitHub Releases / Obtainium → IzzyOnDroid → F-Droid** (no Google Play listing). `dependenciesInfo` is disabled (`includeInApk = false`, `includeInBundle = false`).
+- **Distribution Flavors**:
+  - `github` (default): retains `REQUEST_INSTALL_PACKAGES` and `BuildConfig.SELF_UPDATE_ENABLED = true` (static `latest.json` updater).
+  - `fdroid`: removes `REQUEST_INSTALL_PACKAGES` (`app/src/fdroid/AndroidManifest.xml`) and disables self-updating (`SELF_UPDATE_ENABLED = false`).
+- **Opt-In Private DNS**: Neither Smart Audit nor 1-tap `applyPreset` auto-enables third-party Private DNS (`dns.adguard-dns.com`); users opt in explicitly from Smart Audit or Tweaks.
+- **Obtainium & Metadata**: Import [`docs/obtainium-config.json`](docs/obtainium-config.json) in Obtainium. Store metadata and 512×512 PNG icons live in `fastlane/metadata/android/{en-US,vi}/` (real-device `phoneScreenshots/` pending S-08).
+- **Driver URL & License Boundary**: Defaults to `https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/` (override via `-PXACHANDGO_DRIVER_BASE_URL=...` or `DRIVER_BASE_URL`). Edit canonical base tweaks in [`drivers/_common.json`](drivers/_common.json) and run `python3 scripts/validate_drivers.py --sync`. Do **not** copy UAD-NG (`GPL-3.0`) data/code into this `MIT`-licensed repo.
+- **Static Update Manifest (`latest.json`)**: Release CI generates `latest.json` via `scripts/generate_latest_json.py` and attaches it to the release; see [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md) for syncing `main/latest.json`.
+- **Release Signing & Reproducibility**: Copy [`keystore.properties.example`](keystore.properties.example) to `keystore.properties` locally, and set the 4 `XACHANDGO_KEYSTORE_*` secrets for `v*` tag releases. Unsigned/`fdroid` builds need no secrets (note: `libadb-android:3.1.1` and `spake2-android:2.2.1` currently resolve from `jitpack.io` with `content { includeGroup(...) }` scoping).
 
 ---
 
 ## 9. Contributing, Documentation & Security
 
+- [`PRIVACY.md`](PRIVACY.md) — Privacy policy (zero telemetry, exact hosts, Keystore encryption, redaction)
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — PR workflow and coding rules
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — Module map & technical design
 - [`docs/DRIVER_GUIDE.md`](docs/DRIVER_GUIDE.md) — OEM driver schema + worked examples
+- [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md) — Sideload playbook, Obtainium/IzzyOnDroid/F-Droid, 5-OEM QA matrix & B2B script
+- [`PLAN.md`](PLAN.md) — Technical audit & improvement roadmap
 - [`CHANGELOG.md`](CHANGELOG.md) — Release history
 - [`SECURITY.md`](SECURITY.md) • [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) • [`LICENSE`](LICENSE)

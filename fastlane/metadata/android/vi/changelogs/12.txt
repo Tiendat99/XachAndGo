@@ -1,0 +1,6 @@
+v3.0.0:
+- Gia cố kết nối Wireless ADB với timeout có thể hủy, pool hủy giới hạn và mã hóa khóa Keystore AES-256-GCM.
+- Cập nhật qua tệp tĩnh latest.json có xác thực SHA-256, chống hạ cấp và kiểm tra chữ ký APK.
+- Không tự tắt tính năng người dùng (In ấn, Sức khỏe số, Meet, hình nền động) và mở rộng bảo vệ ngân hàng/bàn phím Việt Nam.
+- Thêm mục kiểm tra chỉ đọc trước khi mở Ngân hàng/VNeID, DNS tùy chọn và ẩn danh log lỗi.
+- Tách riêng bản github và fdroid.

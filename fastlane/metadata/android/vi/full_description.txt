@@ -1,0 +1,13 @@
+Xach & Go là ứng dụng mã nguồn mở (MIT) tối ưu cho điện thoại và máy tính bảng Android chính hãng lẫn xách tay chạy Android 10 trở lên (first_api_level >= 29).
+
+Tính năng chính:
+- Gỡ lỗi không dây (Wireless ADB) độc lập: Ghép đôi một lần bằng mã 6 số ngay trên thanh thông báo. Không cần máy tính hay Shizuku sau khi ghép đôi.
+- Bảo vệ nghiêm ngặt trước khi chạy: Kiểm tra kết nối ADB, đời máy, danh sách ứng dụng hệ thống quan trọng, ứng dụng ngân hàng/ví Việt Nam, bàn phím và tập lệnh hợp lệ trước mọi thao tác.
+- Tải đúng 1 hồ sơ hãng: Nhận diện hãng máy, vùng ROM, dạng thiết bị và dịch vụ Google, sau đó chỉ tải 1 tệp cấu hình JSON đã kiểm tra SHA-256 (15 hồ sơ có sẵn) kèm bộ nhớ đệm ngoại tuyến an toàn.
+- Kiểm toán thiết bị thông minh: Quét ứng dụng rác đa hãng, thành phần quảng cáo/ghi nhật ký, ứng dụng hao pin nền và phần cứng thực tế (tần số quét màn hình, làm mờ GPU, RAM ảo, bộ nhớ trống). Không tự tắt các tính năng người dùng như In ấn, Sức khỏe số, Google Meet, hình nền động hay màn hình chờ.
+- Hoàn tác 1 chạm: Lưu trạng thái trước khi sửa cho 11 loại thao tác và tự xóa bản lưu nếu lệnh thất bại.
+- Ưu tiên quyền riêng tư: Không theo dõi, không phân tích hành vi, không quảng cáo, không có máy chủ riêng. DNS riêng tư (như AdGuard) hoàn toàn do người dùng tự chọn bật. Khóa ADB RSA-2048 được mã hóa bằng Android Keystore (AES-256-GCM) và loại trừ khỏi sao lưu.
+- Hai bản phân phối tách biệt: Bản GitHub hỗ trợ kiểm tra cập nhật tùy chọn qua tệp tĩnh latest.json; bản F-Droid tắt tự cập nhật và bỏ quyền REQUEST_INSTALL_PACKAGES.
+
+Lưu ý về Ngân hàng và VNeID:
+Nút Tự đóng ADB & Kết thúc chỉ tắt Tùy chọn nhà phát triển và ADB, không bảo đảm vượt qua mọi kiểm tra khác của ứng dụng như VPN, Trợ năng, Vị trí giả, bootloader đã mở hoặc quyền root. Hãy xem mục Kiểm tra trước khi mở Ngân hàng / VNeID trong Cài đặt.
