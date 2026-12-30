@@ -1,0 +1,6 @@
+v3.0.1 (versionCode 13)
+- Fixed FileProvider profile/log sharing, mDNS resolve deadlock, and sequential hideAdbForBanking.
+- Enforced SHA-256 driver cache, Keystore AES-256-GCM ADB key storage, and 27 sensitive app redactions in logs.
+- Made Private DNS opt-in in Smart Audit and legacy preset.
+- Added fdroid flavor (no REQUEST_INSTALL_PACKAGES), stripped 3 legacy libadb permissions, disabled dependenciesInfo, added PRIVACY.md & fastlane metadata.
+- Refactored ViewModel, engine & UI components.
