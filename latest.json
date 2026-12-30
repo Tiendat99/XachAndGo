@@ -1,0 +1,12 @@
+{
+  "versionTag": "v3.0.1",
+  "versionName": "3.0.1",
+  "title": "Xach & Go 3.0.1",
+  "releaseNotes": "### Verification & Signing Info\n- **Package ID**: `vn.xachandgo.adb`\n- **APK SHA-256**: `a391361660a6be38b28b173c2dd78cafc3f48babc36aebc6d51fad1bddfd1b78`\n- **Signing Certificate SHA-256**: `073dbf5580b99e1d0a124f641157c2c1517c8b285c97be6bbd98d4b5c555ffb9`\n\n> **Standalone Wireless ADB Optimizer** — Android 10+ (`first_api_level >= 29`), minimalist smartphone-check Material 3 UI, fail-closed safety gate, and permanent signing key for seamless `v2.0.0+` in-app updates.",
+  "htmlUrl": "https://github.com/Tiendat99/XachAndGo/releases/tag/v3.0.1",
+  "apkDownloadUrl": "https://github.com/Tiendat99/XachAndGo/releases/download/v3.0.1/XachAndGo.apk",
+  "apkFileName": "XachAndGo.apk",
+  "apkSizeBytes": 12783506,
+  "sha256Url": "https://github.com/Tiendat99/XachAndGo/releases/download/v3.0.1/XachAndGo.apk.sha256",
+  "publishedAt": "2026-12-30T05:02:31Z"
+}
