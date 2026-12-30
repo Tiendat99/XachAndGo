@@ -113,12 +113,13 @@
 - Nhưng đã có **12 bản release** (từ `v1.0.0` đến `v3.0.0`), riêng ngày `2026-12-03` ra liên tiếp **4 release (`v1.4.0`, `v1.5.0`, `v2.0.0`, `v2.1.0`)**.
 - **Chẩn đoán:** Bạn đang tối ưu *cảm giác tiến triển* (đẩy feature, refactor UI 3 lần, bump SemVer lớn) thay vì tối ưu *giá trị được người dùng thật xác nhận*. Chưa có bằng chứng 10 người dùng ngoài đời thực cài và dùng hết luồng Wireless ADB → Optimize → Close ADB thành công.
 
-### 4.2. Mâu thuẫn chí tử giữa ICP và Kênh phân phối
-- **Người dùng mục tiêu (ICP) bạn đang vẽ:** Người Việt mua điện thoại xách tay Trung/Hàn/Mỹ (Xiaomi CN, OPPO CN, vivo OriginOS, Samsung KR/US) muốn fix trễ thông báo, gỡ rác, dùng tiếng Việt & app ngân hàng.
-- **Thực tế kênh phân phối hiện tại:**
-  - App **không thể lên Google Play** vì combo quyền/hành vi: `REQUEST_INSTALL_PACKAGES` + `FOREGROUND_SERVICE_SPECIAL_USE` + tự kết nối Wireless ADB + `pm uninstall --user 0`.
-  - Tải APK từ GitHub Releases + bật Developer Options + bật "Gỡ lỗi USB (Cài đặt bảo mật)" + nhập mã ghép đôi 6 số → **rớt >80–90% người dùng phổ thông** ngay ở bước cài đặt & Play Protect cảnh báo!
-  - Thậm chí sau khi cài, nút kiểm tra cập nhật gọi `api.github.com` không token sẽ liên tục dính **403/429** trên mạng 4G/5G CGNAT ở Việt Nam.
+### 4.2. Định hướng chiến lược đã chốt: **Sideload-first (không lên Big Tech Store)**
+- **Người dùng mục tiêu (ICP):** Power user Android / người Việt mua điện thoại xách tay CN/KR/US (và kỹ thuật viên/shop setup máy) — chủ động **không chơi với Google Play** để giữ bản sắc FOSS thuần, không bị bó bởi chính sách `REQUEST_INSTALL_PACKAGES` / `FOREGROUND_SERVICE_SPECIAL_USE` / Wireless ADB.
+- **Lộ trình kênh phân phối tối ưu (theo thứ tự công sức tăng dần):**
+  1. **GitHub Releases + Obtainium** *(0 rào cản duyệt, chạy ngay)* — power user tự động cập nhật trực tiếp từ release; app đã có updater đọc file tĩnh `raw.githubusercontent.com/.../main/latest.json` (đã thoát lỗi 403/429 CGNAT).
+  2. **IzzyOnDroid** *(bước đệm tốt nhất, nhanh)* — dùng thẳng APK do bạn tự ký trên GitHub Releases (**giữ chung 1 chữ ký** với GitHub & Obtainium), chỉ cần `dependenciesInfo` tắt + `fastlane/metadata/android/` + `PRIVACY.md`.
+  3. **F-Droid (`fdroid/fdroiddata`)** *(uy tín cao nhất, duyệt kỹ)* — ưu tiên **Reproducible Build** + **flavor `fdroid`** gỡ `REQUEST_INSTALL_PACKAGES` và tắt self-updater từ GitHub (tránh Anti-Feature / lệch chữ ký).
+- **Sự thật vẫn phải đối diện:** Bật Developer Options + "Gỡ lỗi USB (Cài đặt bảo mật)" + nhập mã ghép đôi 6 số + cảnh báo Play Protect vẫn làm **rớt phần lớn người dùng phổ thông** — vì vậy video ghép đôi 45s và hướng B2B shop vẫn là đòn bẩy tăng trưởng quan trọng nhất.
 
 ### 4.3. Rủi ro tuyên bố quá đà (Overpromising) với VNeID & Ngân hàng
 - Luồng [hideAdbForBanking](file:///home/antigravity/Tiendat99/XachAndGo/app/src/main/java/vn/xachandgo/adb/features/OptimizationEngine.kt#L913-L931) hiển thị banner: *"Đã đóng ADB an toàn! Có thể dùng Ngân hàng / VNeID ngay."*
@@ -179,9 +180,35 @@
 
 ### Giai đoạn 4 — Kiểm chứng Kinh doanh & Phân phối (QUAN TRỌNG NHẤT, chạy song song từ tuần 1!)
 - [ ] **Đóng băng thêm tính năng mới** cho tới khi có **ít nhất 20 người dùng thật** (không phải tác giả) chạy trọn flow trên tối thiểu 5 dòng máy thực tế (Xiaomi HyperOS CN, OPPO ColorOS CN, vivo OriginOS, Samsung KR/US, Lenovo Xiaoxin Pad). *(Đã chuẩn bị ma trận QA trong [docs/DISTRIBUTION.md](file:///home/antigravity/Tiendat99/XachAndGo/docs/DISTRIBUTION.md) — cần thực hiện trên máy thật.)*
-- [ ] **Xây kênh phân phối thực tế ngoài GitHub**: Đã soạn playbook, checklist F-Droid / IzzyOnDroid / Obtainium, kịch bản video 45s ghép đôi Wireless ADB và hướng dẫn sync `main/latest.json` tại [docs/DISTRIBUTION.md](file:///home/antigravity/Tiendat99/XachAndGo/docs/DISTRIBUTION.md). *(Cần người thực hiện quay video, đăng bài VoZ/Tinhte/FB & submit F-Droid/IzzyOnDroid.)*
+- [ ] **Xây kênh phân phối thực tế ngoài GitHub**: Đã soạn playbook, checklist Obtainium / IzzyOnDroid / F-Droid, kịch bản video 45s ghép đôi Wireless ADB và hướng dẫn sync `main/latest.json` tại [docs/DISTRIBUTION.md](file:///home/antigravity/Tiendat99/XachAndGo/docs/DISTRIBUTION.md). *(Cần người thực hiện quay video, đăng bài VoZ/Tinhte/FB & submit IzzyOnDroid → F-Droid theo Giai đoạn 5.)*
 - [ ] **Thử nghiệm hướng B2B (shop điện thoại xách tay)**: Đã soạn script phỏng vấn 5–10 chủ shop/thợ trong [docs/DISTRIBUTION.md](file:///home/antigravity/Tiendat99/XachAndGo/docs/DISTRIBUTION.md). *(Cần thực hiện phỏng vấn thực tế.)*
 - [x] **Xóa bỏ overclaim Banking/VNeID & thêm Pre-flight Check**: Đã làm sạch copy trong UI + README, và bổ sung [SecurityPreflightInspector.kt](file:///home/antigravity/Tiendat99/XachAndGo/app/src/main/java/vn/xachandgo/adb/core/SecurityPreflightInspector.kt) + card chỉ-đọc `preflight_check_card` trong `SettingsRestoreScreen.kt` (tự làm mới `ON_RESUME`, báo trung thực Developer Options, USB ADB, Wireless ADB, VPN, Accessibility; ghi rõ `Manual check` cho Mock Location / Bootloader / Root).
+
+### Giai đoạn 5 — Chuẩn hóa Sideload & Store FOSS (`Obtainium → IzzyOnDroid → F-Droid`)
+*Nền tảng đã đạt sẵn: **0 Firebase, 0 Google Play Services, 0 Ads/Analytics**, MIT License ở gốc repo.*
+
+**5.1. Việc làm được ngay trong repo (đã hoàn tất trên PR #2 — commit `4535545`):**
+- [x] **S-01 — Tắt Google `DEPENDENCY_INFO_BLOCK`:** Đã thêm `dependenciesInfo { includeInApk = false; includeInBundle = false }` vào [app/build.gradle.kts](file:///home/antigravity/Tiendat99/XachAndGo/app/build.gradle.kts).
+- [x] **S-02 — Dựng `fastlane/metadata/android/{en-US,vi}/`:** Đã tạo đủ `title.txt`, `short_description.txt`, `full_description.txt`, `changelogs/12.txt`, và `images/icon.png` (`512×512` PNG render trực tiếp từ vector launcher XML của app; *không tạo `phoneScreenshots/` giả — chờ S-08*).
+- [x] **S-03 — Tách bản `github` vs `fdroid` (xử lý `REQUEST_INSTALL_PACKAGES`):** Đã thêm flavor `github` (`isDefault = true`, `SELF_UPDATE_ENABLED = true`) và `fdroid` (`SELF_UPDATE_ENABLED = false` + `app/src/fdroid/AndroidManifest.xml` gỡ `REQUEST_INSTALL_PACKAGES`), gating UI/installer trong `UpdateController.kt`, `SettingsRestoreScreen.kt`, `MainActivity.kt`, và xác nhận bằng `aapt2 dump permissions` trên CI run [`52677867074`](https://github.com/Tiendat99/XachAndGo/actions/runs/52677867074).
+- [x] **S-04 — Tạo `PRIVACY.md` + config mẫu Obtainium:** Đã tạo [PRIVACY.md](file:///home/antigravity/Tiendat99/XachAndGo/PRIVACY.md) (song ngữ EN/VI, gắn nút `btn_open_privacy_policy` trong `privacy_notice_card`) và [docs/obtainium-config.json](file:///home/antigravity/Tiendat99/XachAndGo/docs/obtainium-config.json) (khớp `^XachAndGo\.apk$`).
+- [x] **S-05 — Opt-in Private DNS cho cả `applyPreset` cũ:** Đã gỡ `FeatureId.PRIVATE_DNS` khỏi `MainUiState.coreOptimizeFeatures` và chặn trong `PresetStepBuilder.kt`, cập nhật `MainViewModelTest.kt` (`(2*100)/3 == 66%` + xác nhận `!dnsSetAttempted`).
+- [x] **S-06 — Ghi chú Reproducible Build & `jitpack.io`:** Đã cập nhật [docs/DISTRIBUTION.md](file:///home/antigravity/Tiendat99/XachAndGo/docs/DISTRIBUTION.md), `README.md`, `README.vi.md` (kèm ghi chú UAD-NG `GPL-3.0` và `jitpack.io` cho `libadb-android:3.1.1`).
+- [x] **Bonus CI — Chặn HTTP 429 Robolectric:** Đã thêm `actions/cache@v4` cho `~/.m2/repository/org/robolectric` + pre-fetch có retry 3 mirror trong [android-ci.yml](file:///home/antigravity/Tiendat99/XachAndGo/.github/workflows/android-ci.yml) → **run [`52677867074`](https://github.com/Tiendat99/XachAndGo/actions/runs/52677867074) PASS (`211/211`, Release APK `12.19 MB` / `12,783,586` bytes)** và **run [`52677867030`](https://github.com/Tiendat99/XachAndGo/actions/runs/52677867030) PASS (`7/7` trên Android 14 KVM)**.
+
+> **Phát hiện mới từ `aapt2 dump permissions` trên `fdroidRelease` (`52677867074`):**
+> `REQUEST_INSTALL_PACKAGES` đã biến mất hoàn toàn, nhưng Android manifest merger vẫn chèn ngầm 3 quyền cũ (`WRITE_EXTERNAL_STORAGE`, `READ_PHONE_STATE`, `READ_EXTERNAL_STORAGE`) — khả năng từ thư viện transitive thiếu `minSdk`/`targetSdk`. Nên kiểm tra `manifest-merger-report` và gỡ bằng `tools:node="remove"` (nếu không cần) trước khi nộp **IzzyOnDroid / F-Droid**.
+
+**5.2. Việc cần chủ repo & thiết bị thật (đúng thứ tự nộp store):**
+- [ ] **S-07 — Chuyển secret sang `XACHANDGO_KEYSTORE_*` (T-20):** Tạo 4 secret mới trên GitHub Settings rồi gỡ fallback `DROIDTUNE_KEYSTORE_*` trong [release-apk.yml](file:///home/antigravity/Tiendat99/XachAndGo/.github/workflows/release-apk.yml) trước khi submit store.
+- [ ] **S-08 — Chụp screenshot thật + đẩy Obtainium → IzzyOnDroid:** Chụp màn hình sạch trên máy thật bỏ vào `fastlane/metadata/android/*/images/phoneScreenshots/`, kiểm chứng cài/update qua **Obtainium**, rồi mở request nộp **IzzyOnDroid** *(dùng thẳng APK bạn tự ký trên GitHub Releases)*.
+- [ ] **S-09 — Nộp F-Droid chính thức (`fdroid/fdroiddata`):** Sau khi IzzyOnDroid chạy ổn, chuẩn bị metadata YAML kèm **Reproducible Build** để mở MR vào `fdroid/fdroiddata`.
+
+**5.3. Chủ động BỎ QUA / HOÃN (không phục vụ mục tiêu sideload):**
+- ~~Google Play / Big Tech Store~~ — đã loại khỏi phạm vi.
+- ~~Di cư toàn bộ `AppStrings.kt` (1,166 dòng) sang `strings.xml`~~ — hoãn (không chặn F-Droid / IzzyOnDroid).
+- ~~`detekt` / `ktlint` / `verification-metadata.xml`~~ — hoãn tới khi VM hết HTTP 429 Maven Central.
+- ~~Copy UAD-NG~~ — **cấm** (`GPL-3.0` không tương thích `MIT` của repo).
 
 ---
 
@@ -192,3 +219,4 @@
 3. **Không gộp `Auto-select` cho bất kỳ package hệ thống nào có chức năng người dùng có thể dùng hàng ngày** (in ấn, video call, kiểm soát thời gian, hình nền).
 4. **Không thêm tweak mới khi `MainViewModel.kt` vẫn > 1,000 dòng.**
 5. **Mọi tuyên bố "đạt chuẩn / an toàn / sẵn sàng cho X" trong README/UI phải có test hoặc điều kiện kiểm chứng trung thực đi kèm.**
+6. **Giữ sạch FOSS cho Sideload / F-Droid:** Tuyệt đối không thêm SDK đóng/tracker/Play Services, luôn tắt `dependenciesInfo` (`includeInApk = false`), và không đưa `REQUEST_INSTALL_PACKAGES` hay self-updater GitHub vào build `fdroid`.
