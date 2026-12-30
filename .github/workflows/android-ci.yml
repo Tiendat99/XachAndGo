@@ -107,12 +107,23 @@ jobs:
           AAPT2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -n 1)
           "$AAPT2" dump badging "$RELEASE_APK" | grep -q "package: name='vn.xachandgo.adb'"
           "$AAPT2" dump badging "$FDROID_APK" | grep -q "package: name='vn.xachandgo.adb'"
+          RELEASE_PERMS=$("$AAPT2" dump permissions "$RELEASE_APK")
           FDROID_PERMS=$("$AAPT2" dump permissions "$FDROID_APK")
           echo "$FDROID_PERMS"
           if echo "$FDROID_PERMS" | grep -q "android.permission.REQUEST_INSTALL_PACKAGES"; then
             echo "::error::fdroid release APK must NOT contain android.permission.REQUEST_INSTALL_PACKAGES!"
             exit 1
           fi
+          for LEGACY_PERM in WRITE_EXTERNAL_STORAGE READ_PHONE_STATE READ_EXTERNAL_STORAGE; do
+            if echo "$RELEASE_PERMS" | grep -q "android.permission.${LEGACY_PERM}"; then
+              echo "::error::github release APK must NOT contain legacy android.permission.${LEGACY_PERM}!"
+              exit 1
+            fi
+            if echo "$FDROID_PERMS" | grep -q "android.permission.${LEGACY_PERM}"; then
+              echo "::error::fdroid release APK must NOT contain legacy android.permission.${LEGACY_PERM}!"
+              exit 1
+            fi
+          done
           "$APKSIGNER" verify --print-certs "$RELEASE_APK"
           "$APKSIGNER" verify --print-certs "$DEBUG_APK"
           "$APKSIGNER" verify --print-certs "$FDROID_APK"
