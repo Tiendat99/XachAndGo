@@ -1,45 +1,58 @@
 # Xach & Go — Audit Khắc Nghiệt (Tech & Business) + Kế Hoạch Sửa Chữa (`PLAN.md`)
 
-> **Ngày đánh giá:** 2026-12-28  
-> **Phiên bản được audit:** `v3.0.0` (`versionCode = 12`, commit `f900945`)  
-> **Nguyên tắc chấm điểm:** Không nể nang, không chấm theo cảm tính README/CHANGELOG. Mọi điểm trừ đều có **bằng chứng trực tiếp trong code, driver JSON, CI/CD hoặc số liệu GitHub thực tế**. Điểm `7+` chỉ dành cho mức production-ready có user thật và vận hành bền vững.
+> **Ngày đánh giá gốc:** 2026-12-28 (`v3.0.0`, commit `f900945`)  
+> **Ngày re-audit mới nhất:** 2026-12-30 (nhánh `fix/p0-p1-hardening`, PR #2, commit `97813be`)  
+> **Nguyên tắc chấm điểm:** Không nể nang, không chấm theo cảm tính README/CHANGELOG. Mọi điểm trừ đều có **bằng chứng trực tiếp trong code, driver JSON, CI/CD hoặc số liệu GitHub thực tế**. **Code sạch không thay thế được user thật** — điểm Business chỉ tăng khi có bằng chứng thị trường thật.
 
 ---
 
-## 1. Bảng điểm tổng hợp (Brutal Scorecard)
+## 1. Bảng điểm tổng hợp — So sánh Trước vs Sau (`f900945` → `97813be`)
 
-| Trục | Điểm | Xếp loại | Kết luận 1 dòng |
-|---|---:|---|---|
-| **Kỹ thuật (Tech)** | **4.8 / 10** | Dưới trung bình | Ý tưởng bảo vệ fail-closed tốt, nhưng dính bug thật (share file hỏng 100%, deadlock mDNS, race tắt ADB), God ViewModel 3,175 dòng và reflection mỏng manh. |
-| **Kinh doanh & Sản phẩm (Business)** | **2.3 / 10** | Báo động đỏ | **0 star / 0 fork / 0 issue** sau 29 ngày & 12 release ("v3.0.0" ảo); không có đường lên Play Store, không monetization, chưa có user thật. |
-| **TỔNG HỢP (50% Tech / 50% Business)** | **3.6 / 10** | **Chưa sẵn sàng ra thị trường** | Một bản PoC/side-project kỹ thuật thú vị nhưng đang được đóng gói như sản phẩm v3.0.0 trước khi kiểm chứng PMF và sửa lỗi lõi. |
+| Trục | Gốc (`f900945`) | Sau Wave 3 (`bc09797`) | Hiện tại (`97813be`) | Biến động vs gốc | Kết luận thẳng thắn |
+|---|---:|---:|---:|---:|---|
+| **Kỹ thuật (Tech)** | 4.8 / 10 | 6.8 / 10 | **7.2 / 10** | **+2.4** | **Cả 2 CI đều XANH thật:** `211/211` unit/Compose test + **7/7 instrumented test thật trên Android 14 KVM emulator**, Release APK **12.20 MB**, sạch God files (`ui/vm/*` ≤ 535, `ui/components/*` ≤ 367), che 27 pkg nhạy cảm, `localeConfig`. Còn nợ: **0 máy vật lý OEM**, `128` pkg driver (UAD-NG là GPL-3.0 nên không copy), `AppStrings.kt` 1,166 dòng. |
+| **Kinh doanh & Sản phẩm (Business)** | 2.3 / 10 | 2.8 / 10 | **2.8 / 10** | **+0.5** | **Giữ nguyên 2.8 (không tô hồng!):** Wave 4 là engineering, **0 tác động traction** — vẫn `0` star / `0` fork / `0` watcher / `0` issue / `0` doanh thu. |
+| **TỔNG HỢP (50% Tech / 50% Business)** | 3.6 / 10 | 4.8 / 10 | **5.0 / 10** | **+1.4** | **Đạt trần kỹ thuật hợp lý cho side-project 0 user thật.** Mọi nỗ lực tiếp theo nên chuyển **100% sang Giai đoạn 4** (máy thật, 20+ user, F-Droid/IzzyOnDroid/Obtainium, video 45s, B2B shop). |
 
-### 1.1. Chi tiết điểm Kỹ thuật (Tech — **4.8 / 10**)
+### 1.1. Chi tiết điểm Kỹ thuật — Re-Audit `97813be` (Tech — **7.2 / 10**)
 
-| Hạng mục | Trọng số | Điểm | Bằng chứng chính |
-|---|---:|---:|---|
-| Kiến trúc & Khả năng bảo trì | 15% | **3.5** | `MainViewModel.kt` **3,175 dòng**, `OptimizationEngine.kt` **1,644 dòng**, `AppComponents.kt` **1,481 dòng**, `AppStrings.kt` **1,085 dòng** (không dùng Android `strings.xml`); 63% tweak trong `drivers/` bị copy-paste. |
-| Bảo mật & An toàn hệ thống | 20% | **6.0** | Có `SafetyGate`, atomic `SnapshotManager`, `allowBackup="false"`, POSIX quoting, chặn cài khi lệch chữ ký APK. Trừ nặng: fallback cache không verify SHA-256, lưu khóa RSA plaintext, JitPack không scope, không kiểm tra `versionCode` chống downgrade, `ConfigProfileManager` bỏ sót `driver.protectedPackages`. |
-| Độ tin cậy & Bug thực chiến | 25% | **4.0** | Bug P0/P1 thật: `FileProvider` sai path (`shared_profiles`/`shared_logs`), deadlock `resolving` trong `WirelessAdbDiscovery`, `hideAdbForBanking` dùng `execBatch` bị ngắt giữa chừng, đọc/ghi file unbounded trên Main Thread, `restrictAllBatteryHogs` thiếu gate mutation, double-connect khi auto-resume. |
-| Chất lượng dữ liệu Driver & Logic | 15% | **3.5** | Chỉ **128 package duy nhất** (vs 1,000+ của UAD-NG); chỉ **5/187** entry khác `Recommended`; `xiaomi_cn.json` chứa `com.miui.msa.global`; hardcode toàn bộ Huawei/Meizu là `CN`; gắn `XAA` (US unlocked) là `CARRIER`; auto-tắt Print Spooler / Digital Wellbeing / Google Meet. |
-| Hiệu năng, Build & Packaging | 10% | **6.0** | Điểm cộng: R8 full mode, shrinkResources, APK ~12.2 MB, không ôm OkHttp/Gson. Trừ: universal APK (không ABI split cho Conscrypt), silent fallback debug signing ở local release build, dùng API AGP cũ `applicationVariants.all`, thiếu Baseline Profile / detekt / ktlint / dependency locking. |
-| Kiểm thử & CI/CD | 10% | **6.5** | Điểm cộng: 21 bộ JVM/Robolectric/Compose test (**7,201 LOC test / 19,242 LOC main ≈ 37%**), CI check `validate_drivers.py` & `apksigner`. Trừ: `emulator-test.yml` chỉ chạy thủ công (`workflow_dispatch`), `DeviceAndAppSmokeTest` 78 dòng chỉ bấm 4 tab offline, không có test E2E trên máy OEM nội địa thật. |
-| UX/UI, Accessibility & i18n | 5% | **5.5** | Điểm cộng: Material 3 gọn, Dark/Light contrast rõ, 143 `testTag`, offline gate sạch. Trừ: bỏ qua hệ thống i18n chuẩn Android (hỏng per-app locale Android 13+ & Crowdin/Weblate), `AppsScreen` hiện avatar chữ cái + cắt đuôi tên package thô, ép AdGuard DNS không hỏi consent. |
+| Hạng mục | Trọng số | Gốc | Hiện tại | Bằng chứng mới nhất (tốt & chưa tốt) |
+|---|---:|---:|---:|---|
+| Kiến trúc & Khả năng bảo trì | 15% | 3.5 | **7.4** | **Tốt:** `MainViewModel.kt` **3,175 → 922 (-71%)**, `OptimizationEngine.kt` **1,644 → 215 (-87%)**, `OptimizationRunner.kt` **1,376 → 370** (tất cả `ui/vm/*` ≤ 535 dòng!), `AppComponents.kt` **1,481 → 299** (tất cả `ui/components/*` ≤ 367 dòng!), `_common.json` + `--sync`. **Chưa tốt:** `AppStrings.kt` (**1,166**), `AppsScreen.kt` (**1,146**), `TweaksScreen.kt` (**1,105**). |
+| Bảo mật & An toàn hệ thống | 20% | 6.0 | **8.0** | **Tốt:** SHA-256 cache bắt buộc, unique `.tmp`, chặn path traversal, Keystore `AES/GCM/NoPadding` `.enc` + `data_extraction_rules.xml`, JitPack scoped 2 group, `longVersionCode` chống downgrade, `hasMultipleSigners()`, `ALLOWED_UPDATE_HOSTS` lúc parse, `ConfigProfileManager` cap 256 KB + lọc `protectedPackages`, che IPv6/IPv4/mã 6 số **+ 27 package ngân hàng/ví/VNeID/2FA (`<sensitive-app>`)**, Smart Audit DNS opt-in, `SecurityPreflightInspector` 0 quyền mới. **Chưa tốt:** thiếu `verification-metadata.xml` (VM Maven Central 429), reflection `libadb-android:3.1.1` (T-08), `applyPreset` cũ vẫn áp `dns.adguard-dns.com` (`MainUiState.kt:225`). |
+| Độ tin cậy & Bug thực chiến | 25% | 4.0 | **7.4** | **Tốt:** sạch **6/6 P0**, `restrictAllBatteryHogs` guard, single `connectLocal`, daemon abort pool, `POST_NOTIFICATIONS` guard, **7/7 instrumented test thật PASS trên Android 14 emulator** (`FileProvider`, `SnapshotManager` corrupt quarantine, `adb_private.pk8.enc`). **Chưa tốt:** vẫn **0 máy vật lý OEM thật**. |
+| Chất lượng dữ liệu Driver & Logic | 15% | 3.5 | **5.0** | **Tốt:** `_common.json` zero drift, gỡ `com.miui.msa.global` khỏi `xiaomi_cn`, 6 launcher trong `generic_global`, `non-Recommended: 5 → 11`, sửa Huawei/Meizu/`XAA`, **14 bank/ví VN + Laban Key + SwiftKey**. Đã kiểm tra license: **UAD-NG là `GPL-3.0`** (không tương thích `MIT` → không copy!). **Chưa tốt:** vẫn chỉ **128 unique packages** (186 entries). |
+| Hiệu năng, Build & Packaging | 10% | 6.0 | **7.3** | **Tốt:** Release APK **12.20 MB** (`12,787,682` bytes), `resourceConfigurations += listOf("en", "vi")`, escape `buildConfigField`, `-PXACHANDGO_STRICT_SIGNING=true`, gỡ `applicationVariants.all` / `BaseVariantOutputImpl` → `base { archivesName.set("XachAndGo") }`, `lint-definite.xml` **0 error/fatal** (23 warnings). **Chưa tốt:** không tách ABI (giữ 1 APK universal + `x86_64`), thiếu `detekt`/`ktlint`/JaCoCo/Baseline Profile, GitHub secrets vẫn chỉ có `DROIDTUNE_KEYSTORE_*` (chưa thể gỡ fallback). |
+| Kiểm thử & CI/CD | 10% | 6.5 | **8.3** | **Tốt:** Cả 2 CI **PASS 100%**: `validate-and-build` ([`52671547186`](https://github.com/Tiendat99/XachAndGo/actions/runs/52671547186), `6m33s`, **211/211 PASS**) + **`emulator-test` ([`52671547234`](https://github.com/Tiendat99/XachAndGo/actions/runs/52671547234), KVM hardware accel, 7/7 instrumented test PASS trên `emulator-5554 - 14`)**, `generate_latest_json.py`. **Chưa tốt:** mới chạy API 34, chưa test nhiều API level/máy vật lý. |
+| UX/UI, Accessibility & i18n | 5% | 5.5 | **6.5** | **Tốt:** Privacy & Risk Notice, Pre-flight Check chỉ-đọc, Smart Audit DNS opt-in, `summaryLine` thực chất trên `HomeScreen`, `res/xml/locales_config.xml` + `android:localeConfig` + `tools:targetApi="33"` + 5 key EN/VI nối vào `WirelessPairingNotificationService.kt`. **Chưa tốt:** `AppStrings.kt` vẫn **1,166 dòng** (chưa di cư toàn bộ), `AppsScreen` vẫn avatar 1 chữ cái. |
 
-*Kiểm tra toán: `0.15×3.5 + 0.20×6.0 + 0.25×4.0 + 0.15×3.5 + 0.10×6.0 + 0.10×6.5 + 0.05×5.5 = 4.775` → **4.8 / 10**.*
+*Kiểm tra toán Tech: `0.15×7.4 + 0.20×8.0 + 0.25×7.4 + 0.15×5.0 + 0.10×7.3 + 0.10×8.3 + 0.05×6.5 = 1.110 + 1.600 + 1.850 + 0.750 + 0.730 + 0.830 + 0.325 = 7.195` → **7.2 / 10** (+2.4 so với gốc `4.775`).*
 
-### 1.2. Chi tiết điểm Kinh doanh & Sản phẩm (Business — **2.3 / 10**)
+### 1.2. Chi tiết điểm Kinh doanh & Sản phẩm — Re-Audit `97813be` (Business — **2.8 / 10**)
 
-| Hạng mục | Trọng số | Điểm | Bằng chứng chính |
-|---|---:|---:|---|
-| PMF & Traction thực tế | 25% | **1.5** | **0 stars, 0 forks, 0 watchers, 0 issues** (tạo ngày `2026-11-29`, audit `2026-12-28`). Ship 12 release (4 release trong 1 ngày `2026-12-03`) mà không có vòng lặp phản hồi user. |
-| Định vị & Hào kinh tế (Moat) | 20% | **4.0** | Đúng pain point ngách điện thoại xách tay VN (trễ thông báo, bloat CN, tiếng Việt), nhưng moat rất mỏng: kho package nhỏ (128 pkg), không có cộng đồng đóng góp, không có ecosystem như Shizuku, đổi tên `DroidTune` → `XachAndGo` làm gãy nhận diện. |
-| Kênh phân phối & Growth | 20% | **2.0** | Gần như **0% cơ hội lên Google Play** (`REQUEST_INSTALL_PACKAGES` + `FOREGROUND_SERVICE_SPECIAL_USE` + ADB shell + `pm uninstall --user 0`). Phân phối chỉ bằng GitHub Releases → rào cản cực lớn với user phổ thông VN + cảnh báo Play Protect; check update qua `api.github.com` không auth dính rate limit 60 req/giờ/IP dưới CGNAT VN. |
-| Mô hình kiếm tiền (Monetization) | 15% | **1.0** | MIT open-source thuần, 0 cơ chế doanh thu (freemium, support, B2B licensing cho cửa hàng máy xách tay, affiliate/sponsor). Chi phí bảo trì OEM ROM theo thời gian > doanh thu (0 đ). |
-| Niềm tin, Pháp lý & Rủi ro | 10% | **3.5** | Thiếu Privacy Policy / ToS / consent khi chuyển toàn bộ DNS sang bên thứ 3 (`dns.adguard-dns.com`). Tuyên bố "sẵn sàng cho Ngân hàng / VNeID" gây hiểu sai nguy hiểm (ADB chỉ là 1 trong nhiều cờ VNeID/bank kiểm tra). Thiếu bảo vệ phần lớn ngân hàng/ví VN & Laban Key. |
-| Kỷ luật vận hành & Bus Factor | 10% | **2.5** | **1 contributor duy nhất** (21/21 commits — bus factor = 1). Version inflation nghiêm trọng (`v1.0.0` → `v3.0.0` trong 24 ngày). Còn fallback secret cũ `DROIDTUNE_KEYSTORE_*` trong CI. |
+| Hạng mục | Trọng số | Gốc | Hiện tại | Bằng chứng mới nhất (gắt, không nể nang) |
+|---|---:|---:|---:|---|
+| PMF & Traction thực tế | 25% | 1.5 | **1.5** | **Đứng yên ở 0:** `stargazerCount: 0`, `forkCount: 0`, `watchers: 0`, `issues: 0` (ngày `2026-12-30`). **Chưa có 1 user thật nào xác nhận** ngoài tác giả. |
+| Định vị & Hào kinh tế (Moat) | 20% | 4.0 | **4.2** | Phủ tốt hơn ngách VN (14 bank/ví + Laban Key + playbook B2B), nhưng moat dữ liệu vẫn mỏng (128 pkg, UAD-NG là GPL-3.0 nên không nhập thẳng được, 0 cộng đồng, 0 shop thí điểm). |
+| Kênh phân phối & Growth | 20% | 2.0 | **2.5** | Updater thoát CGNAT (`latest.json` + script), có `docs/DISTRIBUTION.md`. **Nhưng chưa có hành động thực tế:** chưa landing page, chưa video 45s, chưa submit F-Droid/IzzyOnDroid/Obtainium, vẫn **0% cơ hội lên Google Play**. |
+| Mô hình kiếm tiền (Monetization) | 15% | 1.0 | **1.0** | **Đứng yên ở 0 đồng:** MIT thuần, chưa phỏng vấn 1 chủ shop B2B nào, chưa có pricing/value prop trả phí. |
+| Niềm tin, Pháp lý & Rủi ro | 10% | 3.5 | **5.8** | **Tiến bộ rõ:** xóa overclaim VNeID/ngân hàng, Pre-flight Check chỉ-đọc, Privacy & Risk Notice, Smart Audit DNS opt-in, che 27 pkg nhạy cảm trong log, hết auto-tắt app user-facing. **Chưa 7+:** chưa có URL Privacy Policy/ToS công khai & chưa chứng minh trên máy thật. |
+| Kỷ luật vận hành & Bus Factor | 10% | 2.5 | **3.5** | Dừng version inflation (giữ `v3.0.0`), PR #2 + cả 2 CI xanh (`211/211` + `7/7`), `PLAN.md` trung thực. **Vẫn bus factor = 1**, còn secret `DROIDTUNE_KEYSTORE_*` trên GitHub. |
 
-*Kiểm tra toán: `0.25×1.5 + 0.20×4.0 + 0.20×2.0 + 0.15×1.0 + 0.10×3.5 + 0.10×2.5 = 2.325` → **2.3 / 10**.*
+*Kiểm tra toán Business: `0.25×1.5 + 0.20×4.2 + 0.20×2.5 + 0.15×1.0 + 0.10×5.8 + 0.10×3.5 = 0.375 + 0.840 + 0.500 + 0.150 + 0.580 + 0.350 = 2.795` → **2.8 / 10** (+0.5 so với gốc `2.325`).*
+
+*(Tổng hợp 50/50: `(7.195 + 2.795) / 2 = 4.995` → **5.0 / 10**, so với gốc `(4.775 + 2.325) / 2 = 3.55` → **3.6 / 10**.)*
+
+> **Các đầu việc thực tế còn lại (cần người / ngoài repo / mạng ngoài):**
+> - **Giai đoạn 4 (ưu tiên số 1):** Test máy vật lý 5 OEM, 20+ user thật, quay video 45s, submit F-Droid/IzzyOnDroid/Obtainium, phỏng vấn 5–10 shop B2B theo [docs/DISTRIBUTION.md](file:///home/antigravity/Tiendat99/XachAndGo/docs/DISTRIBUTION.md).
+> - **GitHub Secrets (T-20):** Tạo `XACHANDGO_KEYSTORE_*` trên GitHub Settings trước khi gỡ fallback `DROIDTUNE_KEYSTORE_*` trong [release-apk.yml](file:///home/antigravity/Tiendat99/XachAndGo/.github/workflows/release-apk.yml) *(hiện chỉ có `DROIDTUNE_KEYSTORE_*`)*.
+> - **Quyết định sản phẩm (`applyPreset`):** `MainUiState.kt:225` vẫn chứa `FeatureId.PRIVATE_DNS` (được `MainViewModelTest.kt:416,418` khóa); nếu muốn `applyPreset` cũ cũng opt-in DNS như Smart Audit, sửa đồng bộ `MainUiState.kt` + `PresetStepBuilder.kt` + `MainViewModelTest.kt` trong PR riêng.
+> - **Nợ kỹ thuật P2 dài hạn:** Di cư toàn bộ `AppStrings.kt` (1,166 dòng) sang `strings.xml`, `verification-metadata.xml`/`detekt`/`ktlint`/JaCoCo (VM đang HTTP 429 Maven Central), PR upstream `libadb-android` (T-08).
+
+### Điểm số gốc `2026-12-28` (`v3.0.0`, `f900945`) — giữ lại làm mốc đối chiếu
+- **Tech:** `4.8 / 10` (`0.15×3.5 + 0.20×6.0 + 0.25×4.0 + 0.15×3.5 + 0.10×6.0 + 0.10×6.5 + 0.05×5.5 = 4.775`)
+- **Business:** `2.3 / 10` (`0.25×1.5 + 0.20×4.0 + 0.20×2.0 + 0.15×1.0 + 0.10×3.5 + 0.10×2.5 = 2.325`)
+- **Tổng hợp:** `3.6 / 10` (`3.55`)
 
 ---
 
@@ -132,32 +145,37 @@
 - [x] **Sửa nhanh T-12**: Đã thêm `requireReadyForMutation(...)` vào `restrictAllBatteryHogs()`; bỏ double `connectLocal(null)` trong `syncConnectionState()`; localize `driverStatus` khi `setLanguage()`; thêm cap 256 KB & lọc `targetDriver.protectedPackages` vào [ConfigProfileManager.kt](file:///home/antigravity/Tiendat99/XachAndGo/app/src/main/java/vn/xachandgo/adb/core/ConfigProfileManager.kt).
 - [x] **Sửa nhanh T-21 (`PersistentAdbShellSession`)**: Thay raw `Thread("xg-adb-abort")` bằng bounded daemon `ThreadPoolExecutor` (4 thread, `xg-adb-abort-N`) + test tái sử dụng thread.
 
-**DoD Giai đoạn 1 (trạng thái thực tế ngày 2026-12-29):**
+**DoD Giai đoạn 1 (trạng thái thực tế ngày 2026-12-30, commit `97813be`):**
 - [x] `python3 scripts/validate_drivers.py` PASS (15 drivers + 6 common tweaks + SHA-256)
 - [x] `./gradlew :app:compileDebugKotlin :app:compileDebugUnitTestKotlin :app:compileDebugAndroidTestKotlin :app:assembleDebug :app:lintAnalyzeDebug --no-daemon` PASS (`lint-definite.xml`: 0 error/fatal, 23 warnings)
-- [x] Chạy runtime `testDebugUnitTest` & full `lintDebug` — **PASS trên GitHub Actions CI** (run [`52487902120`](https://github.com/Tiendat99/XachAndGo/actions/runs/52487902120), commit `464ecef`, `5m19s`)
-- [ ] Xác minh `hideAdbForBanking` + share JSON/log trên **ít nhất 1 máy Android thật**
+- [x] Chạy runtime `testDebugUnitTest` & full `lintDebug` — **PASS trên GitHub Actions CI** (`validate-and-build` run [`52671547186`](https://github.com/Tiendat99/XachAndGo/actions/runs/52671547186), commit `97813be`, `6m33s`, **211/211 PASS**, Release APK **12.20 MB** / `12,787,682` bytes)
+- [x] Chạy runtime `connectedDebugAndroidTest` — **PASS trên Android 14 KVM emulator** (`emulator-test` run [`52671547234`](https://github.com/Tiendat99/XachAndGo/actions/runs/52671547234), **7/7 PASS** trên `emulator-5554 - 14`)
+- [ ] Xác minh `hideAdbForBanking` + share JSON/log trên **ít nhất 1 máy Android vật lý thật**
 
 ### Giai đoạn 2 — Củng cố Bảo mật, Dữ liệu & Kiến trúc lõi (P1, **1–2 tuần**)
 - [x] **Sửa T-09 (Updater)**: Thêm `release-assets.githubusercontent.com`, chống downgrade `longVersionCode`, sửa `selectSigningCertificates` dùng `hasMultipleSigners()`, dọn 2 warning `ObsoleteSdkInt`, ưu tiên đọc file tĩnh `raw.githubusercontent.com/.../main/latest.json` với fallback `api.github.com` và kiểm tra `ALLOWED_UPDATE_HOSTS` ngay lúc parse, kèm script `scripts/generate_latest_json.py` tích hợp vào `release-apk.yml` ([AppUpdateChecker.kt](file:///home/antigravity/Tiendat99/XachAndGo/app/src/main/java/vn/xachandgo/adb/core/AppUpdateChecker.kt)).
-- [ ] **Sửa T-10 (Tái cấu trúc Driver)** *(gần xong)*:
+- [x] **Sửa T-10 (Tái cấu trúc Driver & audit license UAD-NG)**:
   - [x] Gỡ `com.miui.msa.global` khỏi [xiaomi_cn.json](file:///home/antigravity/Tiendat99/XachAndGo/drivers/xiaomi_cn.json), thêm 6 launcher vào `protectedPackages` của [generic_global.json](file:///home/antigravity/Tiendat99/XachAndGo/drivers/generic_global.json), và tách 6 tweak dùng chung ra [drivers/_common.json](file:///home/antigravity/Tiendat99/XachAndGo/drivers/_common.json) + `validate_drivers.py --sync` (giữ mỗi driver JSON tự chứa 1 fetch).
-  - [ ] Đồng bộ mở rộng dữ liệu an toàn từ **UAD-NG** (kiểm tra license trước khi dùng).
+  - [x] **Đã audit license UAD-NG:** `Universal-Debloater-Alliance/universal-android-debloater-next-generation` là **`GPL-3.0`** (không tương thích với `MIT` của repo) → **không copy** để tránh dính copyleft; mở rộng driver sau này phải đến từ đóng góp MIT độc lập hoặc pack tách riêng.
 - [x] **Sửa T-11 (Nhận diện máy & bảo vệ app VN)**: Bỏ `XAA` khỏi `CARRIER_CODES`, thôi ép toàn bộ Huawei/Meizu là `CN` ([DeviceInspector.kt](file:///home/antigravity/Tiendat99/XachAndGo/app/src/main/java/vn/xachandgo/adb/core/DeviceInspector.kt)); bổ sung Laban Key, SwiftKey và 14 ngân hàng/ví VN (VietinBank, Agribank, Sacombank, VIB, HDBank, SHB, MSB, OCB, ShopeePay, Viettel Money, SeABank, LPBank, Eximbank `com.vnpay.EximBankOmni`, VNPT Money `vnptpay.vnptmedia.vnpt.com.vnptpay`).
 - [ ] **Sửa T-13 (Supply chain & Keystore)** *(gần xong)*:
   - [x] Scope `jitpack.io` (`com.github.MuntashirAkon` + `com.github.MuntashirAkon.spake2-java`); mã hóa `adb_private.pk8` → `adb_private.pk8.enc` bằng Android Keystore `AES/GCM/NoPadding` + tự migrate giữ ghép đôi + exclude `adb_private.pk8.enc` trong `data_extraction_rules.xml`; unique `.tmp` cho `writeTextAtomic`, `isDefaultPinnedRepoUrl`, và chặn `%2e`/`%2f`/`%5c` multi-encoded path traversal.
   - [ ] Bật Gradle dependency verification (`verification-metadata.xml` — cần mạng Maven Central không bị HTTP 429).
-- [x] **Sửa T-14 (Privacy & Consent)**: Nâng cấp `DiagnosticReportBuilder.sanitizeText` che IPv6, IPv4 công khai (giữ nguyên version 4 số có nhãn như `v1.2.3.4`), mã 6 số ngữ cảnh pairing; thêm card Privacy & Risk Notice non-blocking trong `SettingsRestoreScreen.kt`, dòng lưu ý DNS bên thứ 3 AdGuard ở `HomeScreen.kt`/`TweaksScreen`, và **đặt `feat_private_dns` `defaultSelected = false` (opt-in)** trong [DeviceAuditScanner.kt](file:///home/antigravity/Tiendat99/XachAndGo/app/src/main/java/vn/xachandgo/adb/features/DeviceAuditScanner.kt). *(Cân nhắc thêm sau: che tên package nhạy cảm trong log lỗi.)*
-- [x] **Sửa T-07 (Chẻ nhỏ God Files — đạt Guardrail #4)**: Đã tách `OptimizationEngine.kt` (`1,671 → 215` dòng) thành 5 domain file dưới `features/engine/` (`EngineShellHelpers`, `PackageEngine`, `SystemSettingsEngine`, `DiagnosticsEngine`, `RollbackEngine`) và tách `MainViewModel.kt` (`3,204 → 922` dòng, **`-71%`, `< 1,000` dòng!**) thành 6 collaborator dưới `ui/vm/` (`DriverSyncCoordinator`, `ConnectionController`, `ProfileController`, `OptimizationRunner`, `AppPrefsStore`, `UpdateController`) — giữ nguyên 100% API public (`59/59` + `27/27`, **CI run [`52537112127`](https://github.com/Tiendat99/XachAndGo/actions/runs/52537112127) GREEN**).
+- [x] **Sửa T-14 (Privacy & Consent)**: Nâng cấp `DiagnosticReportBuilder.sanitizeText` che IPv6, IPv4 công khai (giữ nguyên version 4 số có nhãn như `v1.2.3.4`), mã 6 số ngữ cảnh pairing **và 27 package ngân hàng/ví/VNeID/2FA (`<sensitive-app>`, bảo toàn `com.vnid.helper` và bắt `com.vnid.`)**; thêm card Privacy & Risk Notice non-blocking trong `SettingsRestoreScreen.kt`, dòng lưu ý DNS bên thứ 3 AdGuard ở `HomeScreen.kt`/`TweaksScreen`, và **đặt `feat_private_dns` `defaultSelected = false` (opt-in)** trong Smart Audit ([DeviceAuditScanner.kt](file:///home/antigravity/Tiendat99/XachAndGo/app/src/main/java/vn/xachandgo/adb/features/DeviceAuditScanner.kt)). *(Lưu ý còn mở: `MainUiState.kt:225` `coreOptimizeFeatures` & `PresetStepBuilder` vẫn gồm `PRIVATE_DNS` cho preset cũ — giữ nguyên để không đổi contract `MainViewModelTest.kt:416,418`.)*
+- [x] **Sửa T-07 (Chẻ nhỏ God Files — đạt Guardrail #4)**: Đã tách `OptimizationEngine.kt` (`1,671 → 215` dòng) thành 5 domain file dưới `features/engine/` và tách `MainViewModel.kt` (`3,204 → 922` dòng, **`-71%`, `< 1,000` dòng!**) thành 6 collaborator dưới `ui/vm/` — giữ nguyên 100% API public (`59/59` + `27/27`).
 - [ ] **Sửa T-08 (Giảm rủi ro reflection `libadb`)**: Cân nhắc gửi PR upstream hoặc fork/vendor bản `libadb-android` có fix mất wakeup để loại bỏ reflection package-spoofing trong `SafeAdbStreamOpener.java` và `mHost`/`mPort`. *(Cần làm ngoài repo.)*
 
 ### Giai đoạn 3 — Chất lượng Engineering & Trải nghiệm (P2, **2–4 tuần**)
-- [ ] **Di cư i18n về `res/values/strings.xml` & `values-vi/strings.xml`** (bỏ `AppStrings.kt` 1,085 dòng, bật Android 13+ per-app language — nên tách PR riêng để dễ review).
+- [ ] **T-15 — Di cư i18n về `res/values/strings.xml` & `values-vi/strings.xml`** *(đã dựng nền tảng)*:
+  - [x] Tạo `res/xml/locales_config.xml` (`en`, `vi`), gắn `android:localeConfig` + `tools:targetApi="33"` trong [AndroidManifest.xml](file:///home/antigravity/Tiendat99/XachAndGo/app/src/main/AndroidManifest.xml), đồng bộ 5 key EN/VI và nối cả 4 key `notification_pairing_*` vào [WirelessPairingNotificationService.kt](file:///home/antigravity/Tiendat99/XachAndGo/app/src/main/java/vn/xachandgo/adb/adb/WirelessPairingNotificationService.kt) (theo `currentLanguage`).
+  - [ ] Di cư toàn bộ `AppStrings.kt` (**1,166 dòng**) sang XML qua `StringResolver` / `AppStrings.fromResources(context)` + migrate `AppStringsTest` (PR riêng để không nhân đôi nguồn chân lý hay gãy unit test JVM).
 - [x] **Chống vanity `scorePercent`** *(hiển thị thực chất)*: `OptimizationSummaryCard` trong [HomeScreen.kt](file:///home/antigravity/Tiendat99/XachAndGo/app/src/main/java/vn/xachandgo/adb/ui/screens/HomeScreen.kt) đã hiển thị nổi bật `summaryLine` thực tế (`optimize_audit_summary_line`) và số mục pending/snapshot (`optimize_actionable_counts`), giữ tương thích `MinimalScoreRing` và `testTag` cũ.
-- [ ] **Nâng cấp `build.gradle.kts`** *(một phần lớn đã xong)*:
-  - [x] Escape `buildConfigField` cho `DRIVER_BASE_URL` và `GITHUB_REPO`, thêm `resourceConfigurations += listOf("en", "vi")`, và thêm cờ fail-closed `-PXACHANDGO_STRICT_SIGNING=true` ([app/build.gradle.kts](file:///home/antigravity/Tiendat99/XachAndGo/app/build.gradle.kts)).
-  - [ ] Chuyển sang AGP Android Components API thay `applicationVariants.all`, bật `detekt` + `ktlint` + JaCoCo/Kover coverage gate + ABI split *(cần mạng Maven Central không bị HTTP 429)*.
-- [x] **Tự động hóa kiểm thử thật**: Đã bật trigger `pull_request` có `paths:` filter + `concurrency` + `timeout-minutes: 25` cho [.github/workflows/emulator-test.yml](file:///home/antigravity/Tiendat99/XachAndGo/.github/workflows/emulator-test.yml) và mở rộng `DeviceAndAppSmokeTest.kt` (`FileProvider`, `SnapshotManager` corrupt quarantine, `adb_private.pk8.enc`).
+- [ ] **T-17 — Nâng cấp `build.gradle.kts`** *(một phần lớn đã xong)*:
+  - [x] Escape `buildConfigField`, thêm `resourceConfigurations += listOf("en", "vi")`, thêm cờ fail-closed `-PXACHANDGO_STRICT_SIGNING=true`, và **gỡ `applicationVariants.all` / `BaseVariantOutputImpl` deprecated → `base { archivesName.set("XachAndGo") }`** ([app/build.gradle.kts](file:///home/antigravity/Tiendat99/XachAndGo/app/build.gradle.kts)). *(Giữ 1 APK universal + `x86_64` để tương thích `release-apk.yml` & `emulator-test.yml`.)*
+  - [ ] Bật `detekt` + `ktlint` + JaCoCo/Kover coverage gate *(cần mạng Maven Central không bị HTTP 429)*.
+- [x] **Sửa T-22 — Tự động hóa kiểm thử thật (`emulator-test`)**: Đã bật trigger `pull_request` có `paths:` filter + `concurrency` + `timeout-minutes: 25`, mở rộng `DeviceAndAppSmokeTest.kt` (`78 → 162` dòng), và **sửa lỗi KVM** (`99-kvm4all.rules` + `udevadm settle` + `chmod 666` fallback, `disable-linux-hw-accel: false`, `emulator-options`) — **run [`52671547234`](https://github.com/Tiendat99/XachAndGo/actions/runs/52671547234) PASS (7/7 instrumented tests trên `emulator-5554 - 14`)**.
+- [x] **Sửa T-23 — Chẻ nhỏ hotspot mới**: Đã tách `OptimizationRunner.kt` (**1,376 → 370 dòng**, 4 file `≤ 535` dòng: `OptimizationRunner`, `OptimizationStateMapper`, `OptimizationStepBuilders`, `BatchExecutor`) và `AppComponents.kt` (**1,481 → 299 dòng**, 5 file `≤ 367` dòng: `AppComponents`, `ControlsAndAvatars`, `StatusAndBadges`, `FeedbackBannersAndDialogs`, `UpdateBannerCard`) — 100% parity API & `testTag`.
+  - [ ] **Dọn secret fallback `DROIDTUNE_KEYSTORE_*` (T-20)**: *Chưa thể gỡ* vì `gh secret list` xác nhận trên GitHub hiện **chỉ có `DROIDTUNE_KEYSTORE_*`** (chưa tạo `XACHANDGO_KEYSTORE_*`). Chủ repo cần thêm 4 secret mới trước khi xóa fallback trong [.github/workflows/release-apk.yml](file:///home/antigravity/Tiendat99/XachAndGo/.github/workflows/release-apk.yml).
 
 ### Giai đoạn 4 — Kiểm chứng Kinh doanh & Phân phối (QUAN TRỌNG NHẤT, chạy song song từ tuần 1!)
 - [ ] **Đóng băng thêm tính năng mới** cho tới khi có **ít nhất 20 người dùng thật** (không phải tác giả) chạy trọn flow trên tối thiểu 5 dòng máy thực tế (Xiaomi HyperOS CN, OPPO ColorOS CN, vivo OriginOS, Samsung KR/US, Lenovo Xiaoxin Pad). *(Đã chuẩn bị ma trận QA trong [docs/DISTRIBUTION.md](file:///home/antigravity/Tiendat99/XachAndGo/docs/DISTRIBUTION.md) — cần thực hiện trên máy thật.)*
