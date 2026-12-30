@@ -190,4 +190,33 @@ class DiagnosticReportBuilderTest {
         assertFalse("Bare public IPv4 leaked: $clean", clean.contains("198.51.100.20"))
         assertFalse("Public IPv4:port leaked even after 'code': $clean", clean.contains("203.0.113.42"))
     }
+
+    @Test
+    fun `sanitizeText redacts sensitive banking, wallet, VNeID, and auth packages while keeping OEM packages and versions`() {
+        val raw = buildString {
+            append("Blocked com.VCB | vn.com.techcombank.bb.app | com.vnid | ")
+            append("com.mservice.momotransfer | vnptpay.vnptmedia.vnpt.com.vnptpay | ")
+            append("com.vnpay.EximBankOmni | com.google.android.apps.authenticator2 | ")
+            append("OEM com.miui.analytics | com.facebook.system | v1.2.3.4 | ")
+            append("subpkg com.vnid.helper | Failed on com.vnid.")
+        }
+        val clean = DiagnosticReportBuilder.sanitizeText(raw)
+
+        listOf(
+            "com.VCB",
+            "vn.com.techcombank.bb.app",
+            "com.mservice.momotransfer",
+            "vnptpay.vnptmedia.vnpt.com.vnptpay",
+            "com.vnpay.EximBankOmni",
+            "com.google.android.apps.authenticator2"
+        ).forEach { sensitive ->
+            assertFalse("Sensitive package '$sensitive' leaked in: $clean", clean.contains(sensitive))
+        }
+        assertTrue("Expected <sensitive-app> marker in: $clean", clean.contains("<sensitive-app>"))
+        assertTrue("Expected trailing sentence period preserved after redaction in: $clean", clean.contains("Failed on <sensitive-app>."))
+        assertTrue("Expected sub-package com.vnid.helper preserved in: $clean", clean.contains("com.vnid.helper"))
+        assertTrue("Expected OEM package preserved in: $clean", clean.contains("com.miui.analytics"))
+        assertTrue("Expected universal bloat preserved in: $clean", clean.contains("com.facebook.system"))
+        assertTrue("Expected version label preserved in: $clean", clean.contains("v1.2.3.4"))
+    }
 }

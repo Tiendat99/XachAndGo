@@ -36,6 +36,24 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Enable KVM group perms
+        run: |
+          if [ ! -e /dev/kvm ]; then
+            echo "::error::/dev/kvm is unavailable on this runner; hardware acceleration is required for emulator 37+."
+            ls -la /dev/kvm || true
+            egrep -c '(vmx|svm)' /proc/cpuinfo || true
+            exit 1
+          fi
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; then
+            echo "::error::/dev/kvm is not readable/writable after applying udev rule."
+            ls -la /dev/kvm || true
+            egrep -c '(vmx|svm)' /proc/cpuinfo || true
+            exit 1
+          fi
+
       - name: Run instrumented tests on Android Emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -43,6 +61,10 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
+          disable-animations: true
+          disable-linux-hw-accel: false
+          emulator-boot-timeout: 420
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-metrics
           script: |
             chmod +x gradlew
             ./gradlew connectedDebugAndroidTest --no-daemon -PXACHANDGO_DRIVER_BASE_URL="https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/drivers/"

@@ -1,3 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Xach &amp; Go</string>
+    <string name="notification_pairing_channel_name">Notification ADB Pairing</string>
+    <string name="notification_pairing_channel_desc">Detects Wireless Debugging port and lets you enter the 6-digit code in the shade.</string>
+    <string name="notification_pairing_open_app">Open Xach &amp; Go</string>
+    <string name="notification_pairing_stop">Stop</string>
 </resources>

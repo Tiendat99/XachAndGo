@@ -42,6 +42,38 @@ object DiagnosticReportBuilder {
     private val BRACKETED_IPV6_REGEX = Regex("\\[$IPV6_CORE\\](?::\\d{1,5})?")
     private val IPV6_REGEX = Regex("(?<![A-Za-z0-9_:])$IPV6_CORE(?![A-Za-z0-9_])")
     private val MDNS_SERIAL_REGEX = Regex("\\badb-[A-Za-z0-9._-]+(?:\\._adb-tls-(?:pairing|connect)\\._tcp)?")
+    private val SENSITIVE_APP_PACKAGES = listOf(
+        "vnptpay.vnptmedia.vnpt.com.vnptpay",
+        "com.google.android.apps.authenticator2",
+        "vn.com.techcombank.bb.app",
+        "com.mservice.momotransfer",
+        "vn.com.msb.smartBanking",
+        "com.vnpay.vpbankonline",
+        "com.vnpay.EximBankOmni",
+        "com.tpb.mb.gprsandroid",
+        "vn.com.lpb.lienviet24h",
+        "com.sacombank.ewallet",
+        "com.vnpay.Agribank3g",
+        "com.vietinbank.ipay",
+        "vn.com.seabank.mb1",
+        "vn.com.vng.zalopay",
+        "mobile.acb.com.vn",
+        "com.vnpay.hdbank",
+        "vn.shb.mbanking",
+        "com.authy.authy",
+        "com.vib.myvib2",
+        "com.vnpay.bidv",
+        "com.bplus.vtpay",
+        "com.airpay.vn",
+        "com.mbmobile",
+        "com.ocb.omni",
+        "xyz.be.cake",
+        "com.vnid",
+        "com.VCB"
+    ).sortedByDescending { it.length }
+    private val SENSITIVE_PACKAGE_REGEX = Regex(
+        "(?i)(?<![A-Za-z0-9_.])(?:" + SENSITIVE_APP_PACKAGES.joinToString("|") { Regex.escape(it) } + ")(?![A-Za-z0-9_]|\\.[A-Za-z0-9_])"
+    )
     private const val MAX_URL_LOG_CHARS = 2600
     private const val MAX_GITHUB_URL_LENGTH = 7500
     private const val TRUNCATION_NOTICE = "\n... [truncated; full report copied to clipboard]"
@@ -60,6 +92,7 @@ object DiagnosticReportBuilder {
             "$label$between***"
         }
         cleaned = MDNS_SERIAL_REGEX.replace(cleaned, "adb-***")
+        cleaned = SENSITIVE_PACKAGE_REGEX.replace(cleaned, "<sensitive-app>")
         cleaned = LOCAL_IP_PORT_REGEX.replace(cleaned, "<local-ip>")
         cleaned = BRACKETED_IPV6_REGEX.replace(cleaned, "<ipv6>")
         cleaned = IPV6_REGEX.replace(cleaned, "<ipv6>")

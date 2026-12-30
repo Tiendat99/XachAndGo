@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Xach &amp; Go</string>
+    <string name="notification_pairing_channel_name">Ghép đôi ADB qua thông báo</string>
+    <string name="notification_pairing_channel_desc">Tự tìm cổng Gỡ lỗi không dây và cho phép nhập mã 6 số ngay trên thông báo.</string>
+    <string name="notification_pairing_open_app">Mở Xach &amp; Go</string>
+    <string name="notification_pairing_stop">Dừng</string>
+</resources>

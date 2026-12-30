@@ -1,4 +1,3 @@
-import com.android.build.gradle.internal.api.BaseVariantOutputImpl
 import java.util.Properties
 
 plugins {
@@ -174,18 +173,6 @@ android {
         warningsAsErrors = false
     }
 
-    applicationVariants.all {
-        val variantName = name
-        outputs.all {
-            val out = this as BaseVariantOutputImpl
-            out.outputFileName = if (variantName == "release") {
-                "XachAndGo.apk"
-            } else {
-                "XachAndGo-$variantName.apk"
-            }
-        }
-    }
-
     packaging {
         resources {
             excludes += setOf(
@@ -196,6 +183,10 @@ android {
             )
         }
     }
+}
+
+base {
+    archivesName.set("XachAndGo")
 }
 
 dependencies {

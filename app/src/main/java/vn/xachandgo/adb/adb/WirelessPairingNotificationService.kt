@@ -11,8 +11,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.os.Build
 import android.os.IBinder
+import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
 import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
@@ -27,6 +29,7 @@ import kotlinx.coroutines.launch
 import vn.xachandgo.adb.MainActivity
 import vn.xachandgo.adb.R
 import vn.xachandgo.adb.ui.AppLanguage
+import java.util.Locale
 
 /**
  * Shizuku-style Wireless ADB pairing service using mDNS (`_adb-tls-pairing._tcp`) auto-port
@@ -223,16 +226,8 @@ class WirelessPairingNotificationService : Service() {
 
     private fun ensureNotificationChannel() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-        val channelName = if (currentLanguage == AppLanguage.VI) {
-            "Ghép đôi ADB qua thông báo"
-        } else {
-            "Notification ADB Pairing"
-        }
-        val channelDesc = if (currentLanguage == AppLanguage.VI) {
-            "Tự tìm cổng Gỡ lỗi không dây và cho phép nhập mã 6 số ngay trên thông báo."
-        } else {
-            "Detects Wireless Debugging port and lets you enter the 6-digit code in the shade."
-        }
+        val channelName = localizedString(R.string.notification_pairing_channel_name)
+        val channelDesc = localizedString(R.string.notification_pairing_channel_desc)
         val channel = NotificationChannel(
             CHANNEL_ID,
             channelName,
@@ -360,14 +355,20 @@ class WirelessPairingNotificationService : Service() {
 
             builder.addAction(replyAction)
         } else if (isConnected) {
-            val openLabel = if (currentLanguage == AppLanguage.VI) "Mở Xach & Go" else "Open Xach & Go"
+            val openLabel = localizedString(R.string.notification_pairing_open_app)
             builder.addAction(0, openLabel, openAppPending)
         }
 
-        val closeLabel = if (currentLanguage == AppLanguage.VI) "Đóng" else "Stop"
+        val closeLabel = localizedString(R.string.notification_pairing_stop)
         builder.addAction(0, closeLabel, stopPending)
         return builder.build()
     }
+
+    private fun localizedString(@StringRes resId: Int): String = runCatching {
+        val locale = if (currentLanguage == AppLanguage.VI) Locale("vi") else Locale.ENGLISH
+        val config = Configuration(resources.configuration).apply { setLocale(locale) }
+        createConfigurationContext(config).getString(resId)
+    }.getOrElse { getString(resId) }
 
     private fun readSavedLanguage(): AppLanguage {
         val prefs = getSharedPreferences("xach_and_go_prefs", Context.MODE_PRIVATE)
