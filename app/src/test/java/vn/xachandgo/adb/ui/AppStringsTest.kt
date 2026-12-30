@@ -47,7 +47,8 @@ class AppStringsTest {
             vi.preflightManualCheckValue, vi.preflightDisclaimer,
             vi.preflightAccessibilityValue(emptyList()),
             vi.preflightAccessibilityValue(listOf("com.example.a", "com.example.b", "com.example.c")),
-            vi.optimizeActionableCounts(3, 2)
+            vi.optimizeActionableCounts(3, 2),
+            vi.updateManagedExternallyNote, vi.btnOpenPrivacyPolicy
         )
         val forbiddenMixedFragments = listOf(
             "ADB Online", "Whitelist Doze", "AppOps", "Port ghép", "Phone", "Tablet",
@@ -106,7 +107,8 @@ class AppStringsTest {
             en.preflightManualCheckValue, en.preflightDisclaimer,
             en.preflightAccessibilityValue(emptyList()),
             en.preflightAccessibilityValue(listOf("com.example.a", "com.example.b", "com.example.c")),
-            en.optimizeActionableCounts(3, 2)
+            en.optimizeActionableCounts(3, 2),
+            en.updateManagedExternallyNote, en.btnOpenPrivacyPolicy
         )
         val viChars = Regex("[ăâđêôơưàáạảãằắặẳẵầấậẩẫèéẹẻẽềếệểễìíịỉĩòóọỏõồốộổỗờớợởỡùúụủũừứựửữỳýỵỷỹ]", RegexOption.IGNORE_CASE)
         uiValues.forEach { text ->

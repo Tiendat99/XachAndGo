@@ -17,7 +17,8 @@ import vn.xachandgo.adb.core.UpdateCheckResult
 internal class UpdateController(
     private val updateChecker: AppUpdateRepository,
     private val uiState: MutableStateFlow<MainUiState>,
-    private val appendLog: (LogSeverity, String) -> Unit
+    private val appendLog: (LogSeverity, String) -> Unit,
+    private val selfUpdateEnabled: Boolean = BuildConfig.SELF_UPDATE_ENABLED
 ) {
 
     private var updateJob: Job? = null
@@ -31,6 +32,10 @@ internal class UpdateController(
     }
 
     fun checkForUpdates(scope: CoroutineScope, userInitiated: Boolean = true) {
+        if (!selfUpdateEnabled) {
+            dismissUpdateBanner()
+            return
+        }
         updateJob?.cancel()
         val token = ++updateGeneration
         updateJob = scope.launch {
@@ -75,6 +80,10 @@ internal class UpdateController(
     }
 
     fun downloadUpdate(scope: CoroutineScope, release: AppReleaseInfo) {
+        if (!selfUpdateEnabled) {
+            dismissUpdateBanner()
+            return
+        }
         updateJob?.cancel()
         val token = ++updateGeneration
         updateJob = scope.launch {

@@ -159,8 +159,8 @@ Requirements: **JDK 17**, **Android SDK (`platforms;android-35`, `build-tools;35
 ```bash
 python3 scripts/validate_drivers.py
 chmod +x gradlew
-./gradlew testDebugUnitTest lintDebug --no-daemon
-./gradlew assembleDebug assembleRelease assembleDebugAndroidTest --no-daemon
+./gradlew testGithubDebugUnitTest lintGithubDebug --no-daemon
+./gradlew assembleGithubDebug assembleGithubRelease assembleGithubDebugAndroidTest assembleFdroidRelease --no-daemon
 ```
 
 > [!NOTE]
@@ -168,21 +168,27 @@ chmod +x gradlew
 
 ---
 
-## 8. CI/CD & Custom Driver Hosting
+## 8. Sideload Distribution, Flavors & CI/CD
 
-- **Driver URL**: Defaults to `https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/`. Override via `-PXACHANDGO_DRIVER_BASE_URL=...` or GitHub Actions variable `DRIVER_BASE_URL` (HTTPS + allowlisted GitHub hosts enforced).
-- **Sync Shared Tweaks & Digests**: Edit canonical base tweaks in [`drivers/_common.json`](drivers/_common.json) and run `python3 scripts/validate_drivers.py --sync` before committing changes under `drivers/`.
+- **Sideload-First Strategy**: Xach & Go targets **GitHub Releases / Obtainium → IzzyOnDroid → F-Droid** (no Google Play listing). `dependenciesInfo` is disabled (`includeInApk = false`, `includeInBundle = false`).
+- **Distribution Flavors**:
+  - `github` (default): retains `REQUEST_INSTALL_PACKAGES` and `BuildConfig.SELF_UPDATE_ENABLED = true` (static `latest.json` updater).
+  - `fdroid`: removes `REQUEST_INSTALL_PACKAGES` (`app/src/fdroid/AndroidManifest.xml`) and disables self-updating (`SELF_UPDATE_ENABLED = false`).
+- **Opt-In Private DNS**: Neither Smart Audit nor 1-tap `applyPreset` auto-enables third-party Private DNS (`dns.adguard-dns.com`); users opt in explicitly from Smart Audit or Tweaks.
+- **Obtainium & Metadata**: Import [`docs/obtainium-config.json`](docs/obtainium-config.json) in Obtainium. Store metadata and 512×512 PNG icons live in `fastlane/metadata/android/{en-US,vi}/` (real-device `phoneScreenshots/` pending S-08).
+- **Driver URL & License Boundary**: Defaults to `https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/` (override via `-PXACHANDGO_DRIVER_BASE_URL=...` or `DRIVER_BASE_URL`). Edit canonical base tweaks in [`drivers/_common.json`](drivers/_common.json) and run `python3 scripts/validate_drivers.py --sync`. Do **not** copy UAD-NG (`GPL-3.0`) data/code into this `MIT`-licensed repo.
 - **Static Update Manifest (`latest.json`)**: Release CI generates `latest.json` via `scripts/generate_latest_json.py` and attaches it to the release; see [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md) for syncing `main/latest.json`.
-- **Release Signing**: Copy [`keystore.properties.example`](keystore.properties.example) to `keystore.properties` locally, and set `XACHANDGO_KEYSTORE_BASE64`, `XACHANDGO_KEYSTORE_PASSWORD`, `XACHANDGO_KEY_ALIAS`, `XACHANDGO_KEY_PASSWORD` in GitHub Secrets for `v*` tag releases.
+- **Release Signing & Reproducibility**: Copy [`keystore.properties.example`](keystore.properties.example) to `keystore.properties` locally, and set the 4 `XACHANDGO_KEYSTORE_*` secrets for `v*` tag releases. Unsigned/`fdroid` builds need no secrets (note: `libadb-android:3.1.1` and `spake2-android:2.2.1` currently resolve from `jitpack.io` with `content { includeGroup(...) }` scoping).
 
 ---
 
 ## 9. Contributing, Documentation & Security
 
+- [`PRIVACY.md`](PRIVACY.md) — Privacy policy (zero telemetry, exact hosts, Keystore encryption, redaction)
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — PR workflow and coding rules
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — Module map & technical design
 - [`docs/DRIVER_GUIDE.md`](docs/DRIVER_GUIDE.md) — OEM driver schema + worked examples
-- [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md) — Distribution, 5-OEM QA matrix, `latest.json` sync & B2B playbook
+- [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md) — Sideload playbook, Obtainium/IzzyOnDroid/F-Droid, 5-OEM QA matrix & B2B script
 - [`PLAN.md`](PLAN.md) — Technical audit & improvement roadmap
 - [`CHANGELOG.md`](CHANGELOG.md) — Release history
 - [`SECURITY.md`](SECURITY.md) • [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) • [`LICENSE`](LICENSE)

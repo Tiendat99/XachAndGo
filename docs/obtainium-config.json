@@ -1,0 +1,7 @@
+{
+  "id": "vn.xachandgo.adb",
+  "url": "https://github.com/Tiendat99/XachAndGo",
+  "author": "Tiendat99",
+  "name": "Xach & Go",
+  "additionalSettings": "{\"apkFilterRegEx\":\"^XachAndGo\\\\.apk$\",\"invertAPKFilter\":false,\"includePrereleases\":false,\"fallbackToOlderReleases\":true,\"verifyLatestTag\":false,\"sortMethodChoice\":\"date\",\"useLatestAssetDateAsReleaseDate\":false,\"releaseTitleAsVersion\":false,\"trackOnly\":false,\"versionExtractionRegEx\":\"\",\"matchGroupToUse\":\"\",\"versionDetection\":true,\"releaseDateAsVersion\":false,\"useVersionCodeAsOSVersion\":false,\"exemptFromBackgroundUpdates\":false,\"skipUpdateNotifications\":false,\"about\":\"Standalone Wireless ADB optimizer for Android 10+\"}"
+}

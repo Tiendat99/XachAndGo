@@ -1,0 +1,6 @@
+v3.0.0:
+- Hardened Wireless ADB transport with abortable timeouts, bounded abort pool, and Keystore AES-256-GCM key encryption.
+- Added static latest.json updater with SHA-256, anti-downgrade, and signing cert checks.
+- Protected user-facing features (printing, Digital Wellbeing, Meet, live wallpapers) and expanded VN banking/keyboard protection.
+- Added read-only Banking/VNeID Pre-flight Check, opt-in Private DNS, and sanitized diagnostics.
+- Added separate github and fdroid flavors.

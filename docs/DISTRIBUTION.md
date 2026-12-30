@@ -10,29 +10,35 @@ This Phase 4 playbook covers open-source distribution channels (GitHub Releases,
 
 ---
 
-## 1. Checklist phân phối (F-Droid / IzzyOnDroid / Obtainium)
+## 1. Chiến lược phát hành ưu tiên Sideload (Obtainium → IzzyOnDroid → F-Droid)
+
+Xach & Go **không** phát hành trên Google Play (ưu tiên kênh mã nguồn mở / sideload minh bạch) và tách sẵn 2 biến thể (flavor) trong `app/build.gradle.kts`:
+- **`github`** (mặc định): giữ quyền `REQUEST_INSTALL_PACKAGES` và `BuildConfig.SELF_UPDATE_ENABLED = true` (tự kiểm tra tệp tĩnh `latest.json`). Dùng cho **GitHub Releases**, **Obtainium** và **IzzyOnDroid**.
+- **`fdroid`**: tự động loại bỏ quyền `REQUEST_INSTALL_PACKAGES` (`app/src/fdroid/AndroidManifest.xml`) và đặt `BuildConfig.SELF_UPDATE_ENABLED = false` (ẩn nút kiểm tra/tải/cài cập nhật).
+
+Cả hai bản đều tắt `dependenciesInfo` (`includeInApk = false`, `includeInBundle = false`) để loại bỏ khối metadata mã hóa của Google Play.
 
 ### GitHub Releases (kênh chính hiện tại)
-- [ ] Ký APK bằng khóa phát hành cố định (`XACHANDGO_KEYSTORE_*`), không bao giờ đổi khóa sau bản `v2.0.0`.
+- [ ] Ký APK bản `github` bằng khóa phát hành cố định (`XACHANDGO_KEYSTORE_*`), không bao giờ đổi khóa sau bản `v2.0.0`.
 - [ ] Đính kèm đủ 3 tệp: `XachAndGo.apk`, `XachAndGo.apk.sha256`, `latest.json`.
 - [ ] Cập nhật `main/latest.json` (xem Mục 3 bên dưới).
 - [ ] Ghi rõ thay đổi và giới hạn (đặc biệt: tắt ADB & Tùy chọn nhà phát triển **không** bảo đảm vượt mọi kiểm tra của app ngân hàng / VNeID nếu máy bật VPN, Accessibility, Mock Location, mở khóa bootloader hoặc root).
 
-### Obtainium (người dùng nâng cao — nhanh nhất)
-- [ ] Xác nhận URL `https://github.com/Tiendat99/XachAndGo` hoạt động ổn định với cấu hình lọc tệp `XachAndGo.apk`.
-- [ ] Thêm hướng dẫn ngắn "Cập nhật tự động qua Obtainium" vào GitHub Release notes / README khi cần.
+### Obtainium (nhanh nhất cho người dùng nâng cao)
+- [x] Đã chuẩn bị sẵn tệp cấu hình nhập nhanh: [`docs/obtainium-config.json`](obtainium-config.json) (lọc đúng tệp `^XachAndGo\.apk$` trên `https://github.com/Tiendat99/XachAndGo`).
+- [ ] Kiểm thử nhập trực tiếp `docs/obtainium-config.json` trên máy Android thật trước khi quảng bá rộng rãi.
 
-### IzzyOnDroid (bước đệm tốt trước F-Droid)
-- [ ] Đảm bảo APK là **Reproducible** hoặc ký cố định, `< 50 MB`, không chứa thư viện theo dõi/quảng cáo (đã đạt: `HttpURLConnection`, `org.json`, không Firebase/Analytics).
-- [ ] Cung cấp metadata tối thiểu (`fastlane/metadata/android/en-US/` và `vi/`): `title.txt`, `short_description.txt`, `full_description.txt`, ảnh chụp màn hình sạch.
-- [ ] Ghi rõ các quyền mạng cần thiết (`raw.githubusercontent.com` để tải driver + `latest.json`, `github.com` / `release-assets.githubusercontent.com` để tải APK).
-- [ ] Kiểm tra license của toàn bộ dependency (`libadb-android`, `spake2-android`, `bcprov-jdk15to18`, Compose/AndroidX).
+### IzzyOnDroid (bước đệm trước F-Droid)
+- [x] APK `< 50 MB`, không chứa thư viện theo dõi/quảng cáo/Firebase (xem [`../PRIVACY.md`](../PRIVACY.md)).
+- [x] Đã tạo `fastlane/metadata/android/{en-US,vi}/` (`title.txt`, `short_description.txt`, `full_description.txt`, `changelogs/12.txt`, `images/icon.png` 512×512).
+- [ ] **Chờ ảnh chụp màn hình thiết bị thật (S-08)**: chưa tạo thư mục `phoneScreenshots/` giả; cần bổ sung ảnh thật từ máy Android trước khi gửi đề xuất.
+- [ ] Kiểm tra license của toàn bộ dependency (`libadb-android`, `spake2-android`, `bcprov-jdk15to18`, Compose/AndroidX). **Lưu ý license UAD-NG (T-10):** `universal-android-debloater-next-generation` dùng **`GPL-3.0`**, không tương thích với giấy phép **`MIT`** của Xach & Go — **tuyệt đối không** sao chép dữ liệu/mã GPL-3.0 vào repo này.
 
-### F-Droid (chính thức)
-- [ ] Đảm bảo build hoàn toàn từ mã nguồn trên Ubuntu sạch không cần secret riêng (đã hỗ trợ qua `gradle`, chỉ cần cấu hình `build.gradle.kts` tách rõ unsigned build cho F-Droid).
-- [ ] Loại bỏ hoặc khai báo rõ phụ thuộc binary/blob nếu F-Droid scanner báo.
-- [ ] Đính kèm `fastlane/metadata/` song ngữ Anh–Việt và tệp `LICENSE` (`MIT`) ở gốc repo.
-- [ ] Mở Merge Request trên `fdroid/fdroiddata` kèm liên kết commit tag `v*` và hướng dẫn verify bằng `fdroid build`.
+### F-Droid & Ghi chú Reproducible Build
+- [x] Đã có flavor `fdroid` (gỡ `REQUEST_INSTALL_PACKAGES`, tắt self-update) và tắt `dependenciesInfo`.
+- [x] Không cần secret riêng để build APK `fdroid` / unsigned từ mã nguồn sạch.
+- [ ] Lưu ý trung thực về tính tái lập: dự án hiện kéo `com.github.MuntashirAkon:libadb-android:3.1.1` và `spake2-android:2.2.1` từ **`jitpack.io`** (được giới hạn `content { includeGroup(...) }` trong `settings.gradle.kts`, theo dõi ở `T-08`); nên kiểm tra kỹ hoặc vendor/fork upstream nếu F-Droid yêu cầu loại bỏ phụ thuộc JitPack.
+- [ ] Đính kèm ảnh chụp màn hình thật (S-08) vào `fastlane/metadata/android/{en-US,vi}/images/phoneScreenshots/` rồi mở Merge Request trên `fdroid/fdroiddata`.
 
 ---
 

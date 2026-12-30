@@ -414,22 +414,38 @@ fun SettingsRestoreScreen(
 
                     HorizontalDivider(color = ext.sectionDivider)
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = strings.currentVersionLabel(BuildConfig.VERSION_NAME),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        PillActionButton(
-                            text = strings.updateCheckNow,
-                            enabled = !state.isBusy,
-                            onClick = { viewModel.checkForUpdates(userInitiated = true) },
-                            modifier = Modifier.testTag("btn_check_updates")
-                        )
+                    if (BuildConfig.SELF_UPDATE_ENABLED) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = strings.currentVersionLabel(BuildConfig.VERSION_NAME),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            PillActionButton(
+                                text = strings.updateCheckNow,
+                                enabled = !state.isBusy,
+                                onClick = { viewModel.checkForUpdates(userInitiated = true) },
+                                modifier = Modifier.testTag("btn_check_updates")
+                            )
+                        }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = strings.currentVersionLabel(BuildConfig.VERSION_NAME),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = strings.updateManagedExternallyNote,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("update_external_note")
+                            )
+                        }
                     }
                 }
             }
@@ -466,6 +482,17 @@ fun SettingsRestoreScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    TextButton(
+                        onClick = { onOpenUrl("https://github.com/${BuildConfig.GITHUB_REPO}/blob/main/PRIVACY.md") },
+                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 2.dp),
+                        modifier = Modifier.testTag("btn_open_privacy_policy")
+                    ) {
+                        Text(
+                            text = strings.btnOpenPrivacyPolicy,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = ext.accentGreen
+                        )
+                    }
                 }
             }
         }

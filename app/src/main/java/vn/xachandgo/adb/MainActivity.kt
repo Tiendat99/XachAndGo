@@ -603,7 +603,7 @@ private fun XachAndGoAppContent(
                     }
                 }
 
-                AnimatedVisibility(visible = state.updateState !is UpdateUiState.Idle) {
+                AnimatedVisibility(visible = BuildConfig.SELF_UPDATE_ENABLED && state.updateState !is UpdateUiState.Idle) {
                     AppUpdateBanner(
                         updateState = state.updateState,
                         strings = strings,
@@ -888,6 +888,7 @@ private fun openAppDetailsSettings(context: Context) {
 }
 
 private fun installDownloadedApk(context: Context, apkFile: File): Boolean {
+    if (!BuildConfig.SELF_UPDATE_ENABLED) return false
     if (!apkFile.exists()) return false
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
         runCatching {

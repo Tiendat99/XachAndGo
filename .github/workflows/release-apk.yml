@@ -60,8 +60,8 @@ jobs:
           XACHANDGO_DRIVER_BASE_URL: ${{ vars.DRIVER_BASE_URL || format('https://raw.githubusercontent.com/{0}/main/drivers/', github.repository) }}
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest assembleRelease --no-daemon -PXACHANDGO_DRIVER_BASE_URL="$XACHANDGO_DRIVER_BASE_URL"
-          RELEASE_APK=$(find app/build/outputs/apk/release -maxdepth 1 -name "*.apk" | head -n 1)
+          ./gradlew testGithubDebugUnitTest assembleGithubRelease --no-daemon -PXACHANDGO_DRIVER_BASE_URL="$XACHANDGO_DRIVER_BASE_URL"
+          RELEASE_APK=$(find app/build/outputs/apk/github/release -maxdepth 1 -name "*.apk" | head -n 1)
           test -f "$RELEASE_APK"
           SIZE_BYTES=$(stat -c%s "$RELEASE_APK")
           test "$SIZE_BYTES" -lt 52428800

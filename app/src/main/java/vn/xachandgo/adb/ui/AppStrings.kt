@@ -255,6 +255,18 @@ data class AppStrings(
         } else {
             "ADB tweaks may behave differently across OEMs and ROM versions. Always keep snapshots and use Rollback to revert if needed."
         }
+    val updateManagedExternallyNote: String
+        get() = if (language == AppLanguage.VI) {
+            "Cập nhật được quản lý qua F-Droid hoặc Obtainium."
+        } else {
+            "Updates are managed by F-Droid or Obtainium."
+        }
+    val btnOpenPrivacyPolicy: String
+        get() = if (language == AppLanguage.VI) {
+            "Xem Chính sách quyền riêng tư"
+        } else {
+            "View Privacy Policy"
+        }
     val dnsThirdPartyNotice: String
         get() = if (language == AppLanguage.VI) {
             "Lưu ý: định tuyến truy vấn qua AdGuard bên thứ ba (có thể ảnh hưởng Wi-Fi công ty/app). Tùy chọn & tắt lại được."

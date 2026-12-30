@@ -159,8 +159,8 @@ Yêu cầu: **JDK 17**, **Android SDK (`platforms;android-35`, `build-tools;35.0
 ```bash
 python3 scripts/validate_drivers.py
 chmod +x gradlew
-./gradlew testDebugUnitTest lintDebug --no-daemon
-./gradlew assembleDebug assembleRelease assembleDebugAndroidTest --no-daemon
+./gradlew testGithubDebugUnitTest lintGithubDebug --no-daemon
+./gradlew assembleGithubDebug assembleGithubRelease assembleGithubDebugAndroidTest assembleFdroidRelease --no-daemon
 ```
 
 > [!NOTE]
@@ -168,21 +168,27 @@ chmod +x gradlew
 
 ---
 
-## 8. Cấu hình CI/CD & Driver URL
+## 8. Phân phối Sideload, Flavor & CI/CD
 
-- **URL Driver mặc định**: `https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/`. Có thể đổi qua `-PXACHANDGO_DRIVER_BASE_URL=...` hoặc GitHub Actions Variable `DRIVER_BASE_URL` (chỉ chấp nhận HTTPS và host GitHub hợp lệ).
-- **Đồng bộ driver & base tweaks**: Chỉnh tinh chỉnh dùng chung trong [`drivers/_common.json`](drivers/_common.json) rồi chạy `python3 scripts/validate_drivers.py --sync` trước khi commit các file trong `drivers/`.
+- **Chiến lược ưu tiên Sideload**: Xach & Go phát hành theo lộ trình **GitHub Releases / Obtainium → IzzyOnDroid → F-Droid** (không lên Google Play). Đã tắt `dependenciesInfo` (`includeInApk = false`, `includeInBundle = false`).
+- **Hai biến thể (Flavor)**:
+  - `github` (mặc định): giữ `REQUEST_INSTALL_PACKAGES` và `BuildConfig.SELF_UPDATE_ENABLED = true` (cập nhật qua tệp tĩnh `latest.json`).
+  - `fdroid`: gỡ `REQUEST_INSTALL_PACKAGES` (`app/src/fdroid/AndroidManifest.xml`) và tắt tự cập nhật (`SELF_UPDATE_ENABLED = false`).
+- **DNS riêng tư hoàn toàn tùy chọn**: Cả Kiểm toán thông minh lẫn `applyPreset` 1 chạm đều **không** tự bật DNS bên thứ ba (`dns.adguard-dns.com`); người dùng tự bật trong Kiểm toán hoặc Tinh chỉnh.
+- **Obtainium & Metadata**: Nhập [`docs/obtainium-config.json`](docs/obtainium-config.json) vào Obtainium. Metadata và icon PNG 512×512 nằm tại `fastlane/metadata/android/{en-US,vi}/` (ảnh chụp màn hình thật đang chờ S-08).
+- **URL Driver & Giới hạn giấy phép**: Mặc định `https://raw.githubusercontent.com/Tiendat99/XachAndGo/main/drivers/` (đổi qua `-PXACHANDGO_DRIVER_BASE_URL=...` hoặc `DRIVER_BASE_URL`). Chỉnh tinh chỉnh nền tại [`drivers/_common.json`](drivers/_common.json) rồi chạy `python3 scripts/validate_drivers.py --sync`. **Không** sao chép dữ liệu/mã UAD-NG (`GPL-3.0`) vào repo giấy phép `MIT` này.
 - **Cập nhật tĩnh `latest.json`**: Workflow phát hành gọi `scripts/generate_latest_json.py` và đính kèm `latest.json` vào release; xem hướng dẫn đồng bộ `main/latest.json` trong [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md).
-- **Ký Release APK**: Sao chép [`keystore.properties.example`](keystore.properties.example) thành `keystore.properties` khi build local, và khai báo đủ 4 GitHub Secrets (`XACHANDGO_KEYSTORE_BASE64`, `XACHANDGO_KEYSTORE_PASSWORD`, `XACHANDGO_KEY_ALIAS`, `XACHANDGO_KEY_PASSWORD`) khi phát hành tag `v*`.
+- **Ký Release APK & Tái lập build**: Sao chép [`keystore.properties.example`](keystore.properties.example) thành `keystore.properties` khi build local và khai báo đủ 4 secret `XACHANDGO_KEYSTORE_*` cho tag `v*`. Build `fdroid` / unsigned không cần secret (lưu ý: `libadb-android:3.1.1` và `spake2-android:2.2.1` hiện tải từ `jitpack.io` có giới hạn `includeGroup`).
 
 ---
 
 ## 9. Đóng góp, Tài liệu & Bảo mật
 
+- [`PRIVACY.md`](PRIVACY.md) — Chính sách quyền riêng tư (không theo dõi, danh sách host mạng, mã hóa Keystore, ẩn danh log)
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — Quy trình tạo PR và tiêu chuẩn mã nguồn
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — Kiến trúc chi tiết các module
 - [`docs/DRIVER_GUIDE.md`](docs/DRIVER_GUIDE.md) — Hướng dẫn viết Driver OEM + ví dụ thực tế
-- [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md) — Playbook phân phối, QA 5 hãng, `latest.json` & kịch bản B2B
+- [`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md) — Playbook sideload, Obtainium/IzzyOnDroid/F-Droid, QA 5 hãng & kịch bản B2B
 - [`PLAN.md`](PLAN.md) — Đánh giá kỹ thuật và lộ trình cải tiến
 - [`CHANGELOG.md`](CHANGELOG.md) — Nhật ký phiên bản
 - [`SECURITY.md`](SECURITY.md) • [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) • [`LICENSE`](LICENSE)

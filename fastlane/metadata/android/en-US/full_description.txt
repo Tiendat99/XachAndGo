@@ -1,0 +1,13 @@
+Xach & Go is an open-source (MIT) Android optimizer for official and imported devices running Android 10+ (first_api_level >= 29).
+
+Key features:
+- Standalone Wireless ADB: Pair once using the 6-digit code right from the notification shade. No PC or Shizuku needed after pairing.
+- Fail-closed safety: Validates ADB connection, OS eligibility, protected system packages, Vietnamese banking/wallet apps, keyboards, and strict command allowlists before executing anything.
+- Single OEM driver fetch: Detects brand, ROM region, form factor, and GMS status, then downloads only 1 SHA-256-verified JSON profile (15 profiles available) with verified offline cache fallback.
+- Smart device audit: Scans cross-OEM bloatware, telemetry suspects, background battery hogs, and hardware capabilities (display Hz, blurs, virtual RAM, storage). User-facing Android features such as printing, Digital Wellbeing, Google Meet, live wallpapers, and screensavers are never auto-disabled.
+- 1-tap snapshot rollback: Saves previous state before changes across 11 reversible snapshot types and removes snapshots if a command fails.
+- Privacy first: Zero telemetry, zero analytics, zero ads, and no developer-owned backend server. Private DNS (e.g. AdGuard) is strictly opt-in. Your RSA-2048 ADB key is encrypted at rest via Android Keystore (AES-256-GCM) and excluded from backups.
+- Two distribution flavors: The GitHub build includes optional in-app update checks via static latest.json; the F-Droid build disables self-updating and removes REQUEST_INSTALL_PACKAGES.
+
+Banking & VNeID notice:
+The Close ADB & Finish action turns off Developer Options and ADB. It does not guarantee bypassing checks for active VPN, Accessibility services, Mock Location, unlocked bootloader, or root status. Use the built-in read-only Pre-flight Check in Settings before opening sensitive apps.

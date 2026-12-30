@@ -358,6 +358,7 @@ class MainViewModelTest {
     fun `applyAllRecommended runs 1-tap optimization to 100 percent and handles partial failure cleanly`() {
         var dnsMode = "opportunistic"
         var dnsHost = ""
+        var dnsSetAttempted = false
         var animScale = "1.0"
         var locale = "zh-CN"
         var whitelisted = false
@@ -374,13 +375,17 @@ class MainViewModelTest {
                     0,
                     if (whitelisted) "user,com.google.android.gms,1000\nuser,com.zing.zalo,1001" else ""
                 )
-                cmd.contains("private_dns_specifier dns.adguard-dns.com") -> {
-                    dnsMode = "hostname"
-                    dnsHost = "dns.adguard-dns.com"
-                    ShellResult(0, "")
+                cmd.contains("private_dns_specifier") || cmd.contains("dns.adguard-dns.com") -> {
+                    if (cmd.startsWith("settings put ") || cmd.contains("dns.adguard-dns.com")) {
+                        dnsSetAttempted = true
+                        dnsMode = "hostname"
+                        dnsHost = "dns.adguard-dns.com"
+                        ShellResult(0, "")
+                    } else {
+                        ShellResult(0, dnsHost)
+                    }
                 }
                 cmd == "settings get global private_dns_mode" -> ShellResult(0, dnsMode)
-                cmd == "settings get global private_dns_specifier" -> ShellResult(0, dnsHost)
                 cmd.contains("window_animation_scale 0.5") -> {
                     animScale = "0.5"
                     ShellResult(0, "")
@@ -408,23 +413,27 @@ class MainViewModelTest {
             autoLoadDriver = true
         )
         awaitCondition { vm.uiState.value.driver != null }
+        assertFalse(FeatureId.PRIVATE_DNS in vm.uiState.value.coreOptimizeFeatures)
         assertEquals(0, vm.uiState.value.appliedPercent)
 
-        // Partial failure on locale keeps the other 3 features APPLIED (75%) and shows activeError
+        // Partial failure on locale keeps the other 2 core features APPLIED ((2 * 100) / 3 == 66%) and shows activeError
         failLocale = true
         vm.applyPreset(vm.uiState.value.selectedPreset, listOf("com.zing.zalo"))
-        awaitCondition { !vm.uiState.value.isBusy && vm.uiState.value.operationProgress == null && vm.uiState.value.appliedPercent == 75 }
+        awaitCondition { !vm.uiState.value.isBusy && vm.uiState.value.operationProgress == null && vm.uiState.value.appliedPercent == 66 }
         assertEquals(ApplyPhase.APPLIED, vm.uiState.value.featureStatuses[FeatureId.NOTIFICATIONS]?.phase)
-        assertEquals(ApplyPhase.APPLIED, vm.uiState.value.featureStatuses[FeatureId.PRIVATE_DNS]?.phase)
         assertEquals(ApplyPhase.APPLIED, vm.uiState.value.featureStatuses[FeatureId.ANIMATION_SCALE]?.phase)
         assertEquals(ApplyPhase.FAILED, vm.uiState.value.featureStatuses[FeatureId.FORCE_LOCALE_VI]?.phase)
+        assertFalse("applyPreset must not auto-apply AdGuard Private DNS", dnsSetAttempted)
+        assertFalse(vm.uiState.value.featureStatuses[FeatureId.PRIVATE_DNS]?.phase == ApplyPhase.APPLIED)
         assertNotNull(vm.uiState.value.activeError)
 
-        // Retry 1-tap when locale succeeds -> reaches 100%
+        // Retry 1-tap when locale succeeds -> reaches 100% without touching Private DNS
         failLocale = false
         vm.applyPreset(vm.uiState.value.selectedPreset, listOf("com.zing.zalo"))
         awaitCondition { !vm.uiState.value.isBusy && vm.uiState.value.appliedPercent == 100 }
         assertEquals(100, vm.uiState.value.appliedPercent)
+        assertFalse("applyPreset must not auto-apply AdGuard Private DNS", dnsSetAttempted)
+        assertFalse(vm.uiState.value.featureStatuses[FeatureId.PRIVATE_DNS]?.phase == ApplyPhase.APPLIED)
         assertNull(vm.uiState.value.activeError)
     }
 
@@ -534,12 +543,13 @@ class MainViewModelTest {
         vm.refreshDeviceStatus()
         awaitCondition { !vm.uiState.value.isBusy && vm.uiState.value.installedPackages.isNotEmpty() }
 
-        // Global ROM must exclude NOTIFICATIONS & FORCE_LOCALE_VI
+        // Global ROM must exclude NOTIFICATIONS, FORCE_LOCALE_VI, and opt-in PRIVATE_DNS
         assertFalse(FeatureId.NOTIFICATIONS in vm.uiState.value.coreOptimizeFeatures)
         assertFalse(FeatureId.FORCE_LOCALE_VI in vm.uiState.value.coreOptimizeFeatures)
+        assertFalse(FeatureId.PRIVATE_DNS in vm.uiState.value.coreOptimizeFeatures)
         assertEquals(0, vm.uiState.value.appliedPercent)
 
-        // 1-Tap applies DNS + Anim + BLE tweak + Samsung Tips debloat -> 100%
+        // 1-Tap applies Anim + BLE tweak + Samsung Tips debloat -> 100% (Private DNS stays opt-in)
         vm.applyPreset(vm.uiState.value.selectedPreset, emptyList())
         awaitCondition { !vm.uiState.value.isBusy && vm.uiState.value.appliedPercent == 100 }
         assertEquals(100, vm.uiState.value.appliedPercent)
