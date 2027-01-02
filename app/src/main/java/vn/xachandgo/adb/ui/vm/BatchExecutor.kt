@@ -300,201 +300,201 @@ internal class BatchExecutor(
         onSuccessMark: (() -> Unit)? = null,
         block: suspend () -> ShellResult
     ) {
-        if (!operationMutex.tryLock()) return
-        try {
-            val cur = uiState.value
-            val lang = cur.language
-            if (!requireReadyForMutation(cur, lang, source, requireYear2020)) return
-            uiState.update { state ->
-                val nextFeatures = if (featureId != null) {
-                    state.featureStatuses.toMutableMap().apply {
-                        this[featureId] = FeatureStatus(ApplyPhase.APPLYING, "", updatedAtMs = System.currentTimeMillis())
-                    }
-                } else state.featureStatuses
-                val nextTweaks = if (tweakId != null) {
-                    state.tweakStatuses.toMutableMap().apply {
-                        this[tweakId] = FeatureStatus(ApplyPhase.APPLYING, "", updatedAtMs = System.currentTimeMillis())
-                    }
-                } else state.tweakStatuses
-                state.copy(
-                    isBusy = true,
-                    operationProgress = OperationProgress(
-                        title = label,
-                        currentStepLabel = if (lang == AppLanguage.VI) "1/2 • Đang thực thi qua ADB..." else "1/2 • Executing via ADB...",
-                        completedSteps = 0,
-                        totalSteps = 2
-                    ),
-                    activeError = null,
-                    lastSuccessBanner = null,
-                    featureStatuses = nextFeatures,
-                    tweakStatuses = nextTweaks
-                )
-            }
-
-            val res = block()
-            if (res.isSuccess) onSuccessMark?.invoke()
-
-            val fallbackErr = if (lang == AppLanguage.VI) "Lỗi thực thi lệnh ADB" else "ADB command failed"
-            val errMsg = res.error.ifBlank { res.output.ifBlank { fallbackErr } }
-
-            if (res.isSuccess && skipVerificationAfterSuccess) {
+        operationMutex.withLock {
+            try {
+                val cur = uiState.value
+                val lang = cur.language
+                if (!requireReadyForMutation(cur, lang, source, requireYear2020)) return@withLock
                 uiState.update { state ->
+                    val nextFeatures = if (featureId != null) {
+                        state.featureStatuses.toMutableMap().apply {
+                            this[featureId] = FeatureStatus(ApplyPhase.APPLYING, "", updatedAtMs = System.currentTimeMillis())
+                        }
+                    } else state.featureStatuses
+                    val nextTweaks = if (tweakId != null) {
+                        state.tweakStatuses.toMutableMap().apply {
+                            this[tweakId] = FeatureStatus(ApplyPhase.APPLYING, "", updatedAtMs = System.currentTimeMillis())
+                        }
+                    } else state.tweakStatuses
                     state.copy(
+                        isBusy = true,
+                        operationProgress = OperationProgress(
+                            title = label,
+                            currentStepLabel = if (lang == AppLanguage.VI) "1/2 • Đang thực thi qua ADB..." else "1/2 • Executing via ADB...",
+                            completedSteps = 0,
+                            totalSteps = 2
+                        ),
+                        activeError = null,
+                        lastSuccessBanner = null,
+                        featureStatuses = nextFeatures,
+                        tweakStatuses = nextTweaks
+                    )
+                }
+
+                val res = block()
+                if (res.isSuccess) onSuccessMark?.invoke()
+
+                val fallbackErr = if (lang == AppLanguage.VI) "Lỗi thực thi lệnh ADB" else "ADB command failed"
+                val errMsg = res.error.ifBlank { res.output.ifBlank { fallbackErr } }
+
+                if (res.isSuccess && skipVerificationAfterSuccess) {
+                    uiState.update { state ->
+                        state.copy(
+                            isBusy = false,
+                            operationProgress = null,
+                            activeError = null,
+                            lastSuccessBanner = if (featureId == FeatureId.BANKING_HIDE_ADB) {
+                                if (state.language == AppLanguage.VI) {
+                                    "Đã tắt ADB & Tùy chọn nhà phát triển. Nếu Ngân hàng / VNeID vẫn cảnh báo, hãy kiểm tra thêm Trợ năng, VPN, vị trí giả, bootloader hoặc root."
+                                } else {
+                                    "ADB & Developer Options turned off. Banking / VNeID apps may also check Accessibility, VPN, Mock Location, bootloader, or root status."
+                                }
+                            } else {
+                                if (state.language == AppLanguage.VI) "Đã áp dụng thành công: $label" else "Applied successfully: $label"
+                            }
+                        )
+                    }
+                    appendLog(LogSeverity.SUCCESS, "[OK] $label")
+                    return@withLock
+                }
+
+                uiState.update {
+                    it.copy(
+                        operationProgress = it.operationProgress?.copy(
+                            currentStepLabel = if (lang == AppLanguage.VI) "2/2 • Xác minh trạng thái..." else "2/2 • Verifying device state...",
+                            completedSteps = 1
+                        )
+                    )
+                }
+
+                val connectedNow = adb.isSessionConnected
+                val synced = if (connectedNow) {
+                    fetchSyncedState(
+                        refreshInventory = false,
+                        inspectFeatures = true,
+                        readDiagnostics = featureId != null,
+                        explicitNotifTargets = explicitNotifTargets
+                    )
+                } else {
+                    val snaps = withContext(Dispatchers.IO) { snapshotManager.loadAll() }
+                    val (frozen, restricted, uninstalledU0) = OptimizationStateMapper.extractSnapshotSets(snaps)
+                    SyncedDeviceSnapshot(
+                        inventory = null,
+                        mergedNotifPackages = uiState.value.selectedNotifPackages,
+                        inspection = null,
+                        diagnostics = null,
+                        snapshots = snaps,
+                        frozenPackages = frozen,
+                        restrictedPackages = restricted,
+                        uninstalledUser0Packages = uninstalledU0,
+                        capabilities = uiState.value.deviceCapabilities,
+                        unrestrictedHogs = uiState.value.unrestrictedHogPackages
+                    )
+                }
+
+                val auditPreview = uiState.value.let { st ->
+                    OptimizationStateMapper.applySyncedState(engine, sessionFlags, st, synced, connectedNow = connectedNow).copy(isAdbConnected = connectedNow)
+                }
+                val nextAudit = if (connectedNow) {
+                    withContext(Dispatchers.Default) { OptimizationStateMapper.computeAuditReport(auditPreview) }
+                } else null
+
+                uiState.update { state ->
+                    val base = OptimizationStateMapper.applySyncedState(engine, sessionFlags, state, synced, connectedNow = connectedNow)
+                    val nextMap = base.featureStatuses.toMutableMap()
+                    val nextTweaks = base.tweakStatuses.toMutableMap()
+                    var resolvedPhase: ApplyPhase? = null
+                    if (featureId != null) {
+                        val inspected = nextMap[featureId]
+                        val resolved = OptimizationStateMapper.resolveTrackedStatus(
+                            res = res,
+                            targetPhaseOnSuccess = targetPhaseOnSuccess,
+                            inspectedEntry = inspected,
+                            verificationRan = synced.inspection != null && inspected != null,
+                            featureId = featureId,
+                            tweakId = null,
+                            successDetail = successDetail,
+                            errMsg = errMsg,
+                            driver = state.driver,
+                            lang = lang
+                        )
+                        nextMap[featureId] = resolved
+                        resolvedPhase = resolved.phase
+                    }
+                    if (tweakId != null) {
+                        val inspected = nextTweaks[tweakId]
+                        val resolved = OptimizationStateMapper.resolveTrackedStatus(
+                            res = res,
+                            targetPhaseOnSuccess = targetPhaseOnSuccess,
+                            inspectedEntry = inspected,
+                            verificationRan = synced.inspection != null && inspected != null,
+                            featureId = null,
+                            tweakId = tweakId,
+                            successDetail = successDetail,
+                            errMsg = errMsg,
+                            driver = state.driver,
+                            lang = lang
+                        )
+                        nextTweaks[tweakId] = resolved
+                        resolvedPhase = resolved.phase
+                    }
+
+                    val verificationDisagreed = res.isSuccess &&
+                        resolvedPhase != null &&
+                        resolvedPhase != targetPhaseOnSuccess &&
+                        featureId != FeatureId.BANKING_HIDE_ADB
+
+                    base.copy(
                         isBusy = false,
                         operationProgress = null,
-                        activeError = null,
-                        lastSuccessBanner = if (featureId == FeatureId.BANKING_HIDE_ADB) {
-                            if (state.language == AppLanguage.VI) {
-                                "Đã tắt ADB & Tùy chọn nhà phát triển. Nếu Ngân hàng / VNeID vẫn cảnh báo, hãy kiểm tra thêm Trợ năng, VPN, vị trí giả, bootloader hoặc root."
+                        isAdbConnected = connectedNow,
+                        adbConnectionPhase = if (connectedNow) AdbConnectionPhase.CONNECTED else AdbConnectionPhase.DISCONNECTED,
+                        featureStatuses = nextMap,
+                        tweakStatuses = nextTweaks,
+                        auditReport = nextAudit,
+                        activeError = when {
+                            !res.isSuccess -> UiErrorFormatter.buildFriendlyError(
+                                title = if (state.language == AppLanguage.VI) "Không áp dụng được: $label" else "Failed: $label",
+                                rawDetail = errMsg,
+                                driver = state.driver,
+                                lang = state.language,
+                                source = source
+                            )
+                            verificationDisagreed -> AppErrorInfo(
+                                title = if (state.language == AppLanguage.VI) "Chưa xác nhận được: $label" else "Could not verify: $label",
+                                message = if (state.language == AppLanguage.VI) {
+                                    "Lệnh ADB trả về thành công nhưng kiểm tra lại trên máy chưa khớp trạng thái mong muốn (có thể bị hãng/ROM chặn)."
+                                } else {
+                                    "The ADB command exited 0, but re-checking the device did not confirm the expected state (it may be overridden by the ROM)."
+                                },
+                                source = source
+                            )
+                            else -> null
+                        },
+                        lastSuccessBanner = if (res.isSuccess && !verificationDisagreed) {
+                            if (featureId == FeatureId.BANKING_HIDE_ADB) {
+                                if (state.language == AppLanguage.VI) {
+                                    "Đã tắt ADB & Tùy chọn nhà phát triển. Nếu Ngân hàng / VNeID vẫn cảnh báo, hãy kiểm tra thêm Trợ năng, VPN, vị trí giả, bootloader hoặc root."
+                                } else {
+                                    "ADB & Developer Options turned off. Banking / VNeID apps may also check Accessibility, VPN, Mock Location, bootloader, or root status."
+                                }
                             } else {
-                                "ADB & Developer Options turned off. Banking / VNeID apps may also check Accessibility, VPN, Mock Location, bootloader, or root status."
+                                if (state.language == AppLanguage.VI) "Đã áp dụng thành công: $label" else "Applied successfully: $label"
                             }
-                        } else {
-                            if (state.language == AppLanguage.VI) "Đã áp dụng thành công: $label" else "Applied successfully: $label"
-                        }
+                        } else null
                     )
                 }
-                appendLog(LogSeverity.SUCCESS, "[OK] $label")
-                return
-            }
-
-            uiState.update {
-                it.copy(
-                    operationProgress = it.operationProgress?.copy(
-                        currentStepLabel = if (lang == AppLanguage.VI) "2/2 • Xác minh trạng thái..." else "2/2 • Verifying device state...",
-                        completedSteps = 1
-                    )
+                appendLog(
+                    if (res.isSuccess) LogSeverity.SUCCESS else LogSeverity.ERROR,
+                    if (res.isSuccess) "[OK] $label" else "[ERR] $label: $errMsg"
                 )
-            }
-
-            val connectedNow = adb.isSessionConnected
-            val synced = if (connectedNow) {
-                fetchSyncedState(
-                    refreshInventory = false,
-                    inspectFeatures = true,
-                    readDiagnostics = featureId != null,
-                    explicitNotifTargets = explicitNotifTargets
-                )
-            } else {
-                val snaps = withContext(Dispatchers.IO) { snapshotManager.loadAll() }
-                val (frozen, restricted, uninstalledU0) = OptimizationStateMapper.extractSnapshotSets(snaps)
-                SyncedDeviceSnapshot(
-                    inventory = null,
-                    mergedNotifPackages = uiState.value.selectedNotifPackages,
-                    inspection = null,
-                    diagnostics = null,
-                    snapshots = snaps,
-                    frozenPackages = frozen,
-                    restrictedPackages = restricted,
-                    uninstalledUser0Packages = uninstalledU0,
-                    capabilities = uiState.value.deviceCapabilities,
-                    unrestrictedHogs = uiState.value.unrestrictedHogPackages
-                )
-            }
-
-            val auditPreview = uiState.value.let { st ->
-                OptimizationStateMapper.applySyncedState(engine, sessionFlags, st, synced, connectedNow = connectedNow).copy(isAdbConnected = connectedNow)
-            }
-            val nextAudit = if (connectedNow) {
-                withContext(Dispatchers.Default) { OptimizationStateMapper.computeAuditReport(auditPreview) }
-            } else null
-
-            uiState.update { state ->
-                val base = OptimizationStateMapper.applySyncedState(engine, sessionFlags, state, synced, connectedNow = connectedNow)
-                val nextMap = base.featureStatuses.toMutableMap()
-                val nextTweaks = base.tweakStatuses.toMutableMap()
-                var resolvedPhase: ApplyPhase? = null
-                if (featureId != null) {
-                    val inspected = nextMap[featureId]
-                    val resolved = OptimizationStateMapper.resolveTrackedStatus(
-                        res = res,
-                        targetPhaseOnSuccess = targetPhaseOnSuccess,
-                        inspectedEntry = inspected,
-                        verificationRan = synced.inspection != null && inspected != null,
-                        featureId = featureId,
-                        tweakId = null,
-                        successDetail = successDetail,
-                        errMsg = errMsg,
-                        driver = state.driver,
-                        lang = lang
-                    )
-                    nextMap[featureId] = resolved
-                    resolvedPhase = resolved.phase
+            } finally {
+                uiState.update { st ->
+                    if (st.isBusy || st.operationProgress != null) {
+                        st.copy(isBusy = false, operationProgress = null)
+                    } else st
                 }
-                if (tweakId != null) {
-                    val inspected = nextTweaks[tweakId]
-                    val resolved = OptimizationStateMapper.resolveTrackedStatus(
-                        res = res,
-                        targetPhaseOnSuccess = targetPhaseOnSuccess,
-                        inspectedEntry = inspected,
-                        verificationRan = synced.inspection != null && inspected != null,
-                        featureId = null,
-                        tweakId = tweakId,
-                        successDetail = successDetail,
-                        errMsg = errMsg,
-                        driver = state.driver,
-                        lang = lang
-                    )
-                    nextTweaks[tweakId] = resolved
-                    resolvedPhase = resolved.phase
-                }
-
-                val verificationDisagreed = res.isSuccess &&
-                    resolvedPhase != null &&
-                    resolvedPhase != targetPhaseOnSuccess &&
-                    featureId != FeatureId.BANKING_HIDE_ADB
-
-                base.copy(
-                    isBusy = false,
-                    operationProgress = null,
-                    isAdbConnected = connectedNow,
-                    adbConnectionPhase = if (connectedNow) AdbConnectionPhase.CONNECTED else AdbConnectionPhase.DISCONNECTED,
-                    featureStatuses = nextMap,
-                    tweakStatuses = nextTweaks,
-                    auditReport = nextAudit,
-                    activeError = when {
-                        !res.isSuccess -> UiErrorFormatter.buildFriendlyError(
-                            title = if (state.language == AppLanguage.VI) "Không áp dụng được: $label" else "Failed: $label",
-                            rawDetail = errMsg,
-                            driver = state.driver,
-                            lang = state.language,
-                            source = source
-                        )
-                        verificationDisagreed -> AppErrorInfo(
-                            title = if (state.language == AppLanguage.VI) "Chưa xác nhận được: $label" else "Could not verify: $label",
-                            message = if (state.language == AppLanguage.VI) {
-                                "Lệnh ADB trả về thành công nhưng kiểm tra lại trên máy chưa khớp trạng thái mong muốn (có thể bị hãng/ROM chặn)."
-                            } else {
-                                "The ADB command exited 0, but re-checking the device did not confirm the expected state (it may be overridden by the ROM)."
-                            },
-                            source = source
-                        )
-                        else -> null
-                    },
-                    lastSuccessBanner = if (res.isSuccess && !verificationDisagreed) {
-                        if (featureId == FeatureId.BANKING_HIDE_ADB) {
-                            if (state.language == AppLanguage.VI) {
-                                "Đã tắt ADB & Tùy chọn nhà phát triển. Nếu Ngân hàng / VNeID vẫn cảnh báo, hãy kiểm tra thêm Trợ năng, VPN, vị trí giả, bootloader hoặc root."
-                            } else {
-                                "ADB & Developer Options turned off. Banking / VNeID apps may also check Accessibility, VPN, Mock Location, bootloader, or root status."
-                            }
-                        } else {
-                            if (state.language == AppLanguage.VI) "Đã áp dụng thành công: $label" else "Applied successfully: $label"
-                        }
-                    } else null
-                )
             }
-            appendLog(
-                if (res.isSuccess) LogSeverity.SUCCESS else LogSeverity.ERROR,
-                if (res.isSuccess) "[OK] $label" else "[ERR] $label: $errMsg"
-            )
-        } finally {
-            uiState.update { st ->
-                if (st.isBusy || st.operationProgress != null) {
-                    st.copy(isBusy = false, operationProgress = null)
-                } else st
-            }
-            operationMutex.unlock()
         }
     }
 
@@ -504,65 +504,65 @@ internal class BatchExecutor(
         requireYear2020: Boolean = true,
         block: suspend () -> ShellResult
     ) {
-        if (!operationMutex.tryLock()) return
-        try {
-            val cur = uiState.value
-            val lang = cur.language
-            if (!requireReadyForMutation(cur, lang, "PackageAction", requireYear2020)) return
-            uiState.update {
-                it.copy(
-                    isBusy = true,
-                    operationProgress = OperationProgress(
-                        title = label,
-                        currentStepLabel = if (lang == AppLanguage.VI) "1/2 • Đang áp dụng qua ADB..." else "1/2 • Applying via ADB...",
-                        completedSteps = 0,
-                        totalSteps = 2
-                    ),
-                    activeError = null,
-                    lastSuccessBanner = null
-                )
-            }
-            val res = block()
-            uiState.update {
-                it.copy(
-                    operationProgress = it.operationProgress?.copy(
-                        currentStepLabel = if (lang == AppLanguage.VI) "2/2 • Đồng bộ danh sách gói..." else "2/2 • Refreshing app state...",
-                        completedSteps = 1
+        operationMutex.withLock {
+            try {
+                val cur = uiState.value
+                val lang = cur.language
+                if (!requireReadyForMutation(cur, lang, "PackageAction", requireYear2020)) return@withLock
+                uiState.update {
+                    it.copy(
+                        isBusy = true,
+                        operationProgress = OperationProgress(
+                            title = label,
+                            currentStepLabel = if (lang == AppLanguage.VI) "1/2 • Đang áp dụng qua ADB..." else "1/2 • Applying via ADB...",
+                            completedSteps = 0,
+                            totalSteps = 2
+                        ),
+                        activeError = null,
+                        lastSuccessBanner = null
                     )
+                }
+                val res = block()
+                uiState.update {
+                    it.copy(
+                        operationProgress = it.operationProgress?.copy(
+                            currentStepLabel = if (lang == AppLanguage.VI) "2/2 • Đồng bộ danh sách gói..." else "2/2 • Refreshing app state...",
+                            completedSteps = 1
+                        )
+                    )
+                }
+
+                val connectedNow = adb.isSessionConnected
+                val synced = fetchSyncedState(
+                    refreshInventory = res.isSuccess && refreshInventoryOnSuccess && connectedNow,
+                    inspectFeatures = res.isSuccess && connectedNow,
+                    readDiagnostics = false,
+                    probeHogs = res.isSuccess && connectedNow && refreshInventoryOnSuccess
                 )
-            }
+                val fallbackErr = if (lang == AppLanguage.VI) "Không thể thực thi thao tác." else "Could not execute action."
+                val errMsg = res.error.ifBlank { res.output.ifBlank { fallbackErr } }
 
-            val connectedNow = adb.isSessionConnected
-            val synced = fetchSyncedState(
-                refreshInventory = res.isSuccess && refreshInventoryOnSuccess && connectedNow,
-                inspectFeatures = res.isSuccess && connectedNow,
-                readDiagnostics = false,
-                probeHogs = res.isSuccess && connectedNow && refreshInventoryOnSuccess
-            )
-            val fallbackErr = if (lang == AppLanguage.VI) "Không thể thực thi thao tác." else "Could not execute action."
-            val errMsg = res.error.ifBlank { res.output.ifBlank { fallbackErr } }
+                val previewState = uiState.value.let { st ->
+                    OptimizationStateMapper.applySyncedState(engine, sessionFlags, st, synced, connectedNow = connectedNow).copy(isAdbConnected = connectedNow)
+                }
+                val nextAudit = if (connectedNow) {
+                    withContext(Dispatchers.Default) { OptimizationStateMapper.computeAuditReport(previewState) }
+                } else null
 
-            val previewState = uiState.value.let { st ->
-                OptimizationStateMapper.applySyncedState(engine, sessionFlags, st, synced, connectedNow = connectedNow).copy(isAdbConnected = connectedNow)
+                uiState.update { state ->
+                    applySyncedStateAndFinishPackageAction(state, synced, connectedNow, nextAudit, res, label, errMsg)
+                }
+                appendLog(
+                    if (res.isSuccess) LogSeverity.SUCCESS else LogSeverity.ERROR,
+                    if (res.isSuccess) "[OK] $label" else "[ERR] $label: $errMsg"
+                )
+            } finally {
+                uiState.update { st ->
+                    if (st.isBusy || st.operationProgress != null) {
+                        st.copy(isBusy = false, operationProgress = null)
+                    } else st
+                }
             }
-            val nextAudit = if (connectedNow) {
-                withContext(Dispatchers.Default) { OptimizationStateMapper.computeAuditReport(previewState) }
-            } else null
-
-            uiState.update { state ->
-                applySyncedStateAndFinishPackageAction(state, synced, connectedNow, nextAudit, res, label, errMsg)
-            }
-            appendLog(
-                if (res.isSuccess) LogSeverity.SUCCESS else LogSeverity.ERROR,
-                if (res.isSuccess) "[OK] $label" else "[ERR] $label: $errMsg"
-            )
-        } finally {
-            uiState.update { st ->
-                if (st.isBusy || st.operationProgress != null) {
-                    st.copy(isBusy = false, operationProgress = null)
-                } else st
-            }
-            operationMutex.unlock()
         }
     }
 

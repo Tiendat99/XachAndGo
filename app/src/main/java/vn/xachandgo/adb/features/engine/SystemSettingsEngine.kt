@@ -146,8 +146,11 @@ internal class SystemSettingsEngine(
         for (s in tweak.settings) {
             val ns = s.namespace.trim()
             val key = s.key.trim()
-            val liveRead = EngineShellHelpers.execSettingOrNull(adb, "settings get $ns $key")
-                ?: return ShellResult(-1, "", "Không đọc được giá trị hiện tại của $ns/$key để lưu Snapshot hoàn tác.")
+            val readRes = EngineShellHelpers.normalizeShellFailure(adb.exec("settings get $ns $key"))
+            if (!readRes.isSuccess) {
+                return readRes
+            }
+            val liveRead = EngineShellHelpers.normalizeSettingValue(readRes.output)
             val sanitized = liveRead.replace(";", ",").replace("|", "/")
             val safePrev = when {
                 sanitized.isBlank() -> ""

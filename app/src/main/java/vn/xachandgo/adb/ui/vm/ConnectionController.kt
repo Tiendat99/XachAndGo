@@ -181,94 +181,88 @@ internal class ConnectionController(
     }
 
     suspend fun pairAndConnect(valid: PairingParseResult.Valid) {
-        if (!operationMutex.tryLock()) return
-        try {
-            val lang = uiState.value.language
-            uiState.update {
-                it.copy(
-                    isBusy = true,
-                    adbConnectionPhase = AdbConnectionPhase.PAIRING,
-                    operationProgress = OperationProgress(
-                        title = if (lang == AppLanguage.VI) "Đang ghép đôi & kết nối ADB" else "Pairing & Connecting ADB",
-                        currentStepLabel = if (lang == AppLanguage.VI) {
-                            "Bước 1/3 • Xác thực mã ghép đôi cổng ${valid.port}..."
-                        } else {
-                            "Step 1/3 • Pairing on port ${valid.port}..."
-                        },
-                        completedSteps = 0,
-                        totalSteps = 3
-                    ),
-                    activeError = null
-                )
-            }
-            val res = adb.pairLocal(valid.port, valid.code, valid.host)
-            if (res.isSuccess && res.getOrDefault(false)) {
-                clearBankingSafeLock()
-                appendLog(
-                    LogSeverity.SUCCESS,
-                    if (lang == AppLanguage.VI) {
-                        "Ghép đôi cổng ${valid.port} thành công. Đang tự động kết nối..."
-                    } else {
-                        "Paired on port ${valid.port}. Auto-connecting..."
-                    }
-                )
-                uiState.update { it.copy(hasPairedPreviously = true, bankingApplied = false) }
-                performConnectInternal(portText = "", startStep = 1, totalSteps = 3)
-            } else {
-                val errDetail = res.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }
-                    ?: if (lang == AppLanguage.VI) {
-                        "Không xác nhận được ghép đôi. Hãy kiểm tra lại Cổng và Mã 6 số đang hiển thị."
-                    } else {
-                        "Could not confirm pairing. Verify the displayed port and 6-digit code."
-                    }
+        operationMutex.withLock {
+            try {
+                val lang = uiState.value.language
                 uiState.update {
-                    OptimizationStateMapper.clearLiveDeviceState(it).copy(
-                        isBusy = false,
-                        isAdbConnected = false,
-                        adbConnectionPhase = AdbConnectionPhase.ERROR,
-                        operationProgress = null,
-                        adbStatusMessage = buildAdbStatusText(false, 0, it.language),
-                        activeError = AppErrorInfo(
-                            title = if (lang == AppLanguage.VI) "Ghép đôi ADB thất bại" else "ADB Pairing Failed",
-                            message = errDetail,
-                            source = "WirelessADB"
-                        )
+                    it.copy(
+                        isBusy = true,
+                        adbConnectionPhase = AdbConnectionPhase.PAIRING,
+                        operationProgress = OperationProgress(
+                            title = if (lang == AppLanguage.VI) "Đang ghép đôi & kết nối ADB" else "Pairing & Connecting ADB",
+                            currentStepLabel = if (lang == AppLanguage.VI) {
+                                "Bước 1/3 • Xác thực mã ghép đôi cổng ${valid.port}..."
+                            } else {
+                                "Step 1/3 • Pairing on port ${valid.port}..."
+                            },
+                            completedSteps = 0,
+                            totalSteps = 3
+                        ),
+                        activeError = null
                     )
                 }
-                appendLog(
-                    LogSeverity.ERROR,
-                    if (lang == AppLanguage.VI) {
-                        "Ghép đôi thất bại (cổng ${valid.port}): $errDetail"
-                    } else {
-                        "Pairing failed (port ${valid.port}): $errDetail"
+                val res = adb.pairLocal(valid.port, valid.code, valid.host)
+                if (res.isSuccess && res.getOrDefault(false)) {
+                    clearBankingSafeLock()
+                    appendLog(
+                        LogSeverity.SUCCESS,
+                        if (lang == AppLanguage.VI) {
+                            "Ghép đôi cổng ${valid.port} thành công. Đang tự động kết nối..."
+                        } else {
+                            "Paired on port ${valid.port}. Auto-connecting..."
+                        }
+                    )
+                    uiState.update { it.copy(hasPairedPreviously = true, bankingApplied = false) }
+                    performConnectInternal(portText = "", startStep = 1, totalSteps = 3)
+                } else {
+                    val errDetail = res.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }
+                        ?: if (lang == AppLanguage.VI) {
+                            "Không xác nhận được ghép đôi. Hãy kiểm tra lại Cổng và Mã 6 số đang hiển thị."
+                        } else {
+                            "Could not confirm pairing. Verify the displayed port and 6-digit code."
+                        }
+                    uiState.update {
+                        OptimizationStateMapper.clearLiveDeviceState(it).copy(
+                            isBusy = false,
+                            isAdbConnected = false,
+                            adbConnectionPhase = AdbConnectionPhase.ERROR,
+                            operationProgress = null,
+                            adbStatusMessage = buildAdbStatusText(false, 0, it.language),
+                            activeError = AppErrorInfo(
+                                title = if (lang == AppLanguage.VI) "Ghép đôi ADB thất bại" else "ADB Pairing Failed",
+                                message = errDetail,
+                                source = "WirelessADB"
+                            )
+                        )
                     }
-                )
+                    appendLog(
+                        LogSeverity.ERROR,
+                        if (lang == AppLanguage.VI) {
+                            "Ghép đôi thất bại (cổng ${valid.port}): $errDetail"
+                        } else {
+                            "Pairing failed (port ${valid.port}): $errDetail"
+                        }
+                    )
+                }
+            } finally {
+                uiState.update { st ->
+                    if (st.isBusy || st.operationProgress != null) {
+                        st.copy(isBusy = false, operationProgress = null)
+                    } else st
+                }
             }
-        } finally {
-            uiState.update { st ->
-                if (st.isBusy || st.operationProgress != null) {
-                    st.copy(isBusy = false, operationProgress = null)
-                } else st
-            }
-            operationMutex.unlock()
         }
     }
 
     suspend fun connectWirelessAdb(portText: String) {
-        if (!operationMutex.tryLock()) return
-        try {
+        operationMutex.withLock {
             performConnectInternal(portText = portText, startStep = 0, totalSteps = 2)
-        } finally {
-            operationMutex.unlock()
         }
     }
 
     suspend fun refreshDeviceStatus() {
-        if (!operationMutex.tryLock()) return
-        try {
+        operationMutex.withLock {
             refreshDeviceStatusInternal()
-        } finally {
-            operationMutex.unlock()
         }
     }
 
