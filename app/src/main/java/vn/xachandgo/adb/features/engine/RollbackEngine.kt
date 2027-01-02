@@ -59,12 +59,11 @@ internal class RollbackEngine(
                         mode !in EngineShellHelpers.VALID_PRIVATE_DNS_MODES -> {
                             ShellResult(-1, "", "Chế độ DNS riêng tư hoàn tác không hợp lệ ($mode).")
                         }
-                        !SafetyGate.isValidDnsHostname(host) -> {
-                            ShellResult(-1, "", "Tên miền DNS riêng tư hoàn tác không hợp lệ ($host).")
-                        }
                         mode == "hostname" -> {
                             if (host.isBlank()) {
                                 ShellResult(-1, "", "Thiếu tên miền DNS riêng tư để hoàn tác chế độ hostname.")
+                            } else if (!SafetyGate.isValidDnsHostname(host)) {
+                                ShellResult(-1, "", "Tên miền DNS riêng tư hoàn tác không hợp lệ ($host).")
                             } else {
                                 EngineShellHelpers.normalizeShellFailure(
                                     adb.execBatch(
@@ -214,12 +213,16 @@ internal class RollbackEngine(
             "device_config_doze" -> {
                 val keys = listOf("light_after_inactive_to", "inactive_to", "sensing_to", "locating_to")
                 val prevParts = entry.previousValue.split("|", limit = 4)
-                val cmds = keys.mapIndexed { idx, key ->
+                val cmds = mutableListOf<String>()
+                keys.forEachIndexed { idx, key ->
                     val prev = prevParts.getOrNull(idx)?.trim().orEmpty()
-                    if (prev.isNotBlank() && !prev.equals("null", ignoreCase = true) && SafetyGate.isValidDozeConfig(key, prev)) {
-                        "cmd device_config put device_idle $key $prev"
-                    } else {
-                        "cmd device_config delete device_idle $key"
+                    when {
+                        prev.isBlank() || prev.equals("null", ignoreCase = true) ->
+                            cmds += "cmd device_config delete device_idle $key"
+                        SafetyGate.isValidDozeConfig(key, prev) ->
+                            cmds += "cmd device_config put device_idle $key $prev"
+                        else ->
+                            return ShellResult(-1, "", "Giá trị Doze hoàn tác không hợp lệ ($key=$prev).")
                     }
                 }
                 EngineShellHelpers.execIndependentCommands(adb, cmds)

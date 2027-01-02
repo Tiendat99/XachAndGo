@@ -111,6 +111,7 @@ internal class OptimizationRunner(
         source: String,
         explicitNotifTargets: List<String>? = null,
         requireYear2020: Boolean = true,
+        skipVerificationAfterSuccess: Boolean = false,
         onSuccessMark: (() -> Unit)? = null,
         block: suspend () -> ShellResult
     ) = executor.runSingleTrackedAction(
@@ -122,6 +123,7 @@ internal class OptimizationRunner(
         source = source,
         explicitNotifTargets = explicitNotifTargets,
         requireYear2020 = requireYear2020,
+        skipVerificationAfterSuccess = skipVerificationAfterSuccess,
         onSuccessMark = onSuccessMark,
         block = block
     )
@@ -143,11 +145,12 @@ internal class OptimizationRunner(
         extraNotifPackages: List<String>,
         includeArt: Boolean
     ) {
-        operationMutex.withLock {
+        if (!operationMutex.tryLock()) return
+        try {
             val snapshotState = uiState.value
             val lang = snapshotState.language
             val driver = snapshotState.driver
-            if (!requireReadyForMutation(snapshotState, lang, "ApplyAll", true)) return@withLock
+            if (!requireReadyForMutation(snapshotState, lang, "ApplyAll", true)) return
 
             val notifTargets = OptimizationStateMapper.resolveNotificationTargets(snapshotState, extraNotifPackages)
             val debloatTargets = PresetStepBuilder.collectDebloatTargets(snapshotState)
@@ -162,7 +165,7 @@ internal class OptimizationRunner(
                     "All available optimizations are already 100% applied!"
                 }
                 uiState.update { it.copy(lastSuccessBanner = msg, activeError = null) }
-                return@withLock
+                return
             }
 
             executeBatchSteps(
@@ -184,14 +187,17 @@ internal class OptimizationRunner(
                     }
                 }
             )
+        } finally {
+            operationMutex.unlock()
         }
     }
 
     suspend fun applyAuditRecommendations(extraNotifPackages: List<String>) {
-        operationMutex.withLock {
+        if (!operationMutex.tryLock()) return
+        try {
             val curState = uiState.value
             val lang = curState.language
-            if (!requireReadyForMutation(curState, lang, "ApplyAudit", true)) return@withLock
+            if (!requireReadyForMutation(curState, lang, "ApplyAudit", true)) return
 
             val notifTargets = OptimizationStateMapper.resolveNotificationTargets(curState, extraNotifPackages)
             val todo = curState.effectiveSelectedRecommendations
@@ -202,7 +208,7 @@ internal class OptimizationRunner(
                     "All selected optimizations are already applied!"
                 }
                 uiState.update { it.copy(lastSuccessBanner = msg, activeError = null) }
-                return@withLock
+                return
             }
 
             val steps = OptimizationStepBuilders.buildAuditBatchSteps(engine, curState, todo, notifTargets)
@@ -221,14 +227,17 @@ internal class OptimizationRunner(
                     if (lang == AppLanguage.VI) "Đã tối ưu hoàn tất $ok/$total mục!" else "Applied $ok/$total recommended items!"
                 }
             )
+        } finally {
+            operationMutex.unlock()
         }
     }
 
     suspend fun debloatAllRecommended() {
-        operationMutex.withLock {
+        if (!operationMutex.tryLock()) return
+        try {
             val state = uiState.value
             val lang = state.language
-            if (!requireReadyForMutation(state, lang, "DebloatAll", true)) return@withLock
+            if (!requireReadyForMutation(state, lang, "DebloatAll", true)) return
             val driver = state.driver
             val targets = OptimizationStateMapper.collectBatchDebloatTargets(state)
             if (targets.isEmpty()) {
@@ -246,7 +255,7 @@ internal class OptimizationRunner(
                     }
                 }
                 uiState.update { it.copy(lastSuccessBanner = msg) }
-                return@withLock
+                return
             }
 
             val steps = targets.map { entry ->
@@ -272,14 +281,17 @@ internal class OptimizationRunner(
                     if (lang == AppLanguage.VI) "Đã tắt an toàn $ok/$total ứng dụng rác!" else "Safely disabled $ok/$total recommended apps!"
                 }
             )
+        } finally {
+            operationMutex.unlock()
         }
     }
 
     suspend fun restrictAllBatteryHogs() {
-        operationMutex.withLock {
+        if (!operationMutex.tryLock()) return
+        try {
             val state = uiState.value
             val lang = state.language
-            if (!requireReadyForMutation(state, lang, "RestrictHogs", true)) return@withLock
+            if (!requireReadyForMutation(state, lang, "RestrictHogs", true)) return
             val hogs = state.auditReport?.batteryHogs ?: SmartJunkCatalog.scanBatteryHogs(
                 installedPackages = state.installedPackages,
                 disabledPackages = state.disabledPackages,
@@ -287,7 +299,7 @@ internal class OptimizationRunner(
                 restrictedPackages = state.restrictedPackages,
                 unrestrictedConfirmed = state.unrestrictedHogPackages
             )
-            if (hogs.isEmpty()) return@withLock
+            if (hogs.isEmpty()) return
 
             val steps = hogs.map { hog ->
                 BatchStep(
@@ -312,17 +324,20 @@ internal class OptimizationRunner(
                     if (lang == AppLanguage.VI) "Đã hạn chế chạy nền $ok app tốn pin!" else "Restricted $ok background battery hogs!"
                 }
             )
+        } finally {
+            operationMutex.unlock()
         }
     }
 
     suspend fun restoreAllManagedApps() {
-        operationMutex.withLock {
+        if (!operationMutex.tryLock()) return
+        try {
             val state = uiState.value
             val lang = state.language
-            if (!requireReadyForMutation(state, lang, "RestoreApps", false)) return@withLock
+            if (!requireReadyForMutation(state, lang, "RestoreApps", false)) return
 
             val snapEntries = OptimizationStateMapper.collectManagedAppSnapshots(state)
-            if (snapEntries.isEmpty()) return@withLock
+            if (snapEntries.isEmpty()) return
             val steps = OptimizationStepBuilders.buildRestoreManagedAppsSteps(engine, snapEntries)
             executeBatchSteps(
                 steps = steps,
@@ -339,16 +354,19 @@ internal class OptimizationRunner(
                     if (lang == AppLanguage.VI) "Đã khôi phục nhanh $ok/$total ứng dụng!" else "Quickly restored $ok/$total apps!"
                 }
             )
+        } finally {
+            operationMutex.unlock()
         }
     }
 
     suspend fun rollbackAll() {
-        operationMutex.withLock {
+        if (!operationMutex.tryLock()) return
+        try {
             val state = uiState.value
             val lang = state.language
             val targets = state.snapshots.toList()
-            if (targets.isEmpty()) return@withLock
-            if (!requireReadyForMutation(state, lang, "RollbackAll", false)) return@withLock
+            if (targets.isEmpty()) return
+            if (!requireReadyForMutation(state, lang, "RollbackAll", false)) return
 
             val steps = OptimizationStepBuilders.buildRollbackAllSteps(engine, sessionFlags, targets)
             executeBatchSteps(
@@ -365,6 +383,8 @@ internal class OptimizationRunner(
                     if (lang == AppLanguage.VI) "Đã khôi phục sạch sẽ $ok/$total thay đổi!" else "Restored $ok/$total changes!"
                 }
             )
+        } finally {
+            operationMutex.unlock()
         }
     }
 }

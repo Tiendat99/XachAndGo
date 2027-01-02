@@ -214,13 +214,6 @@ class WirelessPairingController(
         hostOverride: String? = null
     ): Boolean {
         if (!submitMutex.tryLock()) {
-            bridge.emitProgress(
-                if (language == AppLanguage.VI) {
-                    "Đang xử lý yêu cầu ghép đôi trước đó..."
-                } else {
-                    "Another pairing attempt is already in progress..."
-                }
-            )
             return false
         }
         return try {
@@ -243,13 +236,6 @@ class WirelessPairingController(
         language: AppLanguage = AppLanguage.VI
     ): Boolean {
         if (!submitMutex.tryLock()) {
-            bridge.emitProgress(
-                if (language == AppLanguage.VI) {
-                    "Đang xử lý yêu cầu ghép đôi trước đó..."
-                } else {
-                    "Another pairing attempt is already in progress..."
-                }
-            )
             return false
         }
         return try {

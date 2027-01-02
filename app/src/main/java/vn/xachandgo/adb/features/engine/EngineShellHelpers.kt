@@ -10,7 +10,22 @@ internal object EngineShellHelpers {
     val SAFE_LOCALE_LIST_REGEX = Regex(
         "^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*(,[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*)*$"
     )
-    val VI_LOCALE_REGEX = Regex("(?:^|,)\\s*vi(?:[-_,]|$)", RegexOption.IGNORE_CASE)
+    val VI_LOCALE_REGEX = Regex("^\\s*vi(?:[-_,]|$)", RegexOption.IGNORE_CASE)
+    private val PHYS_DENSITY_REGEX = Regex("Physical density:\\s*(\\d+)")
+    private val OVR_DENSITY_REGEX = Regex("Override density:\\s*(\\d+)")
+
+    fun parseSettingsList(output: String): Map<String, String> = buildMap {
+        output.lineSequence().forEach { line ->
+            val eqIdx = line.indexOf('=')
+            if (eqIdx > 0) {
+                val key = line.substring(0, eqIdx).trim()
+                val rawVal = line.substring(eqIdx + 1)
+                if (key.isNotEmpty()) {
+                    put(key, normalizeSettingValue(rawVal))
+                }
+            }
+        }
+    }
 
     suspend fun execSettingOrNull(adb: AdbShellGateway, command: String): String? {
         val res = adb.exec(command)
@@ -52,8 +67,8 @@ internal object EngineShellHelpers {
     }
 
     fun parseWmDensity(raw: String): Pair<Int?, Int?> {
-        val phys = Regex("Physical density:\\s*(\\d+)").find(raw)?.groupValues?.getOrNull(1)?.toIntOrNull()
-        val ovr = Regex("Override density:\\s*(\\d+)").find(raw)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        val phys = PHYS_DENSITY_REGEX.find(raw)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        val ovr = OVR_DENSITY_REGEX.find(raw)?.groupValues?.getOrNull(1)?.toIntOrNull()
         return phys to ovr
     }
 
@@ -109,7 +124,7 @@ internal object EngineShellHelpers {
                         .map { it.trim() }
                         .firstOrNull { it.isNotBlank() }
                         .orEmpty()
-                    if (firstErrorLine == bestLine) {
+                    if (firstErrorLine == bestLine || trimmedError.contains(bestLine)) {
                         result
                     } else if (
                         trimmedError.startsWith("Exception occurred", ignoreCase = true) ||

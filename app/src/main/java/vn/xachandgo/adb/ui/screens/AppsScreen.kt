@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +43,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -105,20 +108,21 @@ fun AppsScreen(
 
     val ext = LocalAppColors.current
     val isVi = strings.language == AppLanguage.VI
-    var filterMode by remember { mutableStateOf(AppsFilterMode.RECOMMENDED) }
-    var searchQuery by remember { mutableStateOf("") }
-    var expandedAppPkg by remember { mutableStateOf<String?>(null) }
-    var expandedDriverPkg by remember { mutableStateOf<String?>(null) }
-    var showAllJunk by remember { mutableStateOf(false) }
-    var showRestrictHogsConfirm by remember { mutableStateOf(false) }
+    var filterMode by rememberSaveable { mutableStateOf(AppsFilterMode.RECOMMENDED) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var expandedAppPkg by rememberSaveable { mutableStateOf<String?>(null) }
+    var expandedDriverPkg by rememberSaveable { mutableStateOf<String?>(null) }
+    var showAllJunk by rememberSaveable { mutableStateOf(false) }
+    var showRestrictHogsConfirm by rememberSaveable { mutableStateOf(false) }
+    var showDebloatAllConfirm by rememberSaveable { mutableStateOf(false) }
     var pendingDeleteGroup by remember { mutableStateOf<SavedAppGroup?>(null) }
-    var showAppGroups by remember { mutableStateOf(false) }
-    var groupNameInput by remember { mutableStateOf("") }
-    var groupPkgsInput by remember { mutableStateOf("") }
-    var groupContext by remember { mutableStateOf(AppGroupContext.NOTIFY_KEEP_ALIVE) }
+    var showAppGroups by rememberSaveable { mutableStateOf(false) }
+    var groupNameInput by rememberSaveable { mutableStateOf("") }
+    var groupPkgsInput by rememberSaveable { mutableStateOf("") }
+    var groupContext by rememberSaveable { mutableStateOf(AppGroupContext.NOTIFY_KEEP_ALIVE) }
 
     val canMutate = state.device.isYear2020OrNewer && !state.isBusy
-    val q = searchQuery.trim().lowercase()
+    val q = searchQuery.trim().lowercase(java.util.Locale.ROOT)
     val expandedLabel = if (isVi) "Đang mở rộng" else "Expanded"
     val collapsedLabel = if (isVi) "Đang thu gọn" else "Collapsed"
 
@@ -305,8 +309,8 @@ fun AppsScreen(
                         viewModel.restrictAllBatteryHogs()
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = ext.accentGreen,
-                        contentColor = Color.White
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
                     ),
                     modifier = Modifier.testTag("btn_confirm_restrict_hogs")
                 ) {
@@ -315,6 +319,69 @@ fun AppsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showRestrictHogsConfirm = false }) {
+                    Text(if (isVi) "Hủy" else "Cancel")
+                }
+            }
+        )
+    }
+
+    if (showDebloatAllConfirm) {
+        val debloatTargets = remember(state) {
+            vn.xachandgo.adb.ui.OptimizationStateMapper.collectBatchDebloatTargets(state)
+        }
+        AlertDialog(
+            onDismissRequest = { showDebloatAllConfirm = false },
+            modifier = Modifier.testTag("confirm_debloat_all_dialog"),
+            title = {
+                Text(
+                    text = if (isVi) {
+                        "Tắt ${debloatTargets.size} ứng dụng rác khuyên dùng?"
+                    } else {
+                        "Disable ${debloatTargets.size} recommended bloat apps?"
+                    },
+                    style = MaterialTheme.typography.titleMedium
+                )
+            },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        text = if (isVi) {
+                            "Các ứng dụng sau sẽ được tắt/gỡ an toàn cho người dùng hiện tại (có thể khôi phục):"
+                        } else {
+                            "The following apps will be safely disabled/removed for the current user (reversible):"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    debloatTargets.forEach { entry ->
+                        Text(
+                            text = "• ${entry.label} (${entry.pkg})",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDebloatAllConfirm = false
+                        viewModel.debloatAllRecommended()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
+                    modifier = Modifier.testTag("btn_confirm_debloat_all")
+                ) {
+                    Text(if (isVi) "Xác nhận" else "Confirm")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDebloatAllConfirm = false }) {
                     Text(if (isVi) "Hủy" else "Cancel")
                 }
             }
@@ -349,8 +416,8 @@ fun AppsScreen(
                         pendingDeleteGroup = null
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = ext.errorContent,
-                        contentColor = Color.White
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
                     ),
                     modifier = Modifier.testTag("btn_confirm_delete_group")
                 ) {
@@ -481,7 +548,7 @@ fun AppsScreen(
                                 PillActionButton(
                                     text = strings.btnDebloatAllRecommended(state.recommendedDebloatCandidatesCount),
                                     enabled = canMutate,
-                                    onClick = { viewModel.debloatAllRecommended() },
+                                    onClick = { showDebloatAllConfirm = true },
                                     modifier = Modifier.testTag("btn_debloat_all_rec")
                                 )
                             }
@@ -555,10 +622,11 @@ fun AppsScreen(
                                                 )
                                                 .testTag("btn_delete_app_group_${group.id}")
                                         ) {
-                                            CloseIcon(
-                                                size = 16.dp,
+                                            androidx.compose.material3.Icon(
+                                                imageVector = vn.xachandgo.adb.ui.components.AppIcons.Delete,
+                                                contentDescription = if (isVi) "Xóa nhóm ${group.name}" else "Delete group ${group.name}",
                                                 tint = if (canMutate) ext.errorContent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                                                contentDescription = if (isVi) "Xóa nhóm ${group.name}" else "Delete group ${group.name}"
+                                                modifier = Modifier.size(18.dp)
                                             )
                                         }
                                     }
@@ -883,7 +951,15 @@ private fun DriverBloatRow(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(role = Role.Button, onClick = onToggleExpand),
+                    .heightIn(min = 48.dp)
+                    .clickable(role = Role.Button, onClick = onToggleExpand)
+                    .semantics {
+                        stateDescription = if (expanded) {
+                            if (isVi) "Đang mở rộng" else "Expanded"
+                        } else {
+                            if (isVi) "Đang thu gọn" else "Collapsed"
+                        }
+                    },
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {

@@ -24,6 +24,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import vn.xachandgo.adb.core.AppReleaseInfo
@@ -81,6 +83,7 @@ fun AppUpdateBanner(
             Surface(
                 modifier = modifier
                     .fillMaxWidth()
+                    .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite }
                     .testTag("update_banner"),
                 shape = MaterialTheme.shapes.medium,
                 color = ext.successContainer,
@@ -119,6 +122,7 @@ fun AppUpdateBanner(
             Surface(
                 modifier = modifier
                     .fillMaxWidth()
+                    .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Assertive }
                     .testTag("update_banner"),
                 shape = MaterialTheme.shapes.medium,
                 color = ext.errorContainer,

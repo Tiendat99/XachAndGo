@@ -121,6 +121,14 @@ class PersistentAdbShellSession(
             target = stream,
             onTimeout = onTimeout
         )
+        val cancelHandle = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]?.invokeOnCompletion { cause ->
+            if (cause is kotlinx.coroutines.CancellationException) {
+                abortExecutor.execute {
+                    resetIfSame(stream)
+                    runCatching { stream.close() }
+                }
+            }
+        }
 
         try {
             try {
@@ -207,6 +215,7 @@ class PersistentAdbShellSession(
 
             return@withLock ShellResult(resolvedCode, accumulator.buildOutput())
         } finally {
+            cancelHandle?.dispose()
             abortTimer?.cancel(false)
         }
     }
@@ -448,15 +457,16 @@ class PersistentAdbShellSession(
         private val abortExecutor: ExecutorService by lazy {
             ThreadPoolExecutor(
                 4,
-                4,
+                16,
                 60L,
                 TimeUnit.SECONDS,
-                LinkedBlockingQueue(),
+                LinkedBlockingQueue(32),
                 { runnable ->
                     Thread(runnable, "xg-adb-abort-${abortThreadId.incrementAndGet()}").apply {
                         isDaemon = true
                     }
-                }
+                },
+                ThreadPoolExecutor.DiscardOldestPolicy()
             ).apply {
                 allowCoreThreadTimeOut(true)
             }

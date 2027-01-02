@@ -258,7 +258,8 @@ class MainViewModelTest {
         updater.downloadResult = ApkDownloadResult.Error("SHA-256 mismatch")
         vm.downloadUpdate(release)
         awaitCondition { vm.uiState.value.updateState is UpdateUiState.Error }
-        assertNotNull(vm.uiState.value.activeError)
+        assertNull(vm.uiState.value.activeError)
+        assertEquals("SHA-256 mismatch", (vm.uiState.value.updateState as UpdateUiState.Error).message)
 
         vm.dismissUpdateBanner()
         assertEquals(UpdateUiState.Idle, vm.uiState.value.updateState)
@@ -565,7 +566,10 @@ class MainViewModelTest {
         var blur = "0"
         var minHz = ""
         var peakHz = ""
+        var dozeLight = ""
         var dozeInactive = ""
+        var dozeSensing = ""
+        var dozeLocating = ""
         val disabled = mutableSetOf<String>()
 
         adb.isSessionConnected = true
@@ -593,9 +597,21 @@ class MainViewModelTest {
                 cmd == "settings get system peak_refresh_rate" -> ShellResult(0, peakHz)
                 cmd.contains("peak_refresh_rate 120.0") -> { minHz = "120.0"; peakHz = "120.0"; ShellResult(0, "") }
                 cmd.contains("delete system peak_refresh_rate") -> { minHz = ""; peakHz = ""; ShellResult(0, "") }
+                cmd == "cmd device_config get device_idle light_after_inactive_to" -> ShellResult(0, dozeLight)
                 cmd == "cmd device_config get device_idle inactive_to" -> ShellResult(0, dozeInactive)
-                cmd.contains("inactive_to 300000") -> { dozeInactive = "300000"; ShellResult(0, "") }
+                cmd == "cmd device_config get device_idle sensing_to" -> ShellResult(0, dozeSensing)
+                cmd == "cmd device_config get device_idle locating_to" -> ShellResult(0, dozeLocating)
+                cmd.contains("inactive_to 300000") -> {
+                    dozeLight = "60000"
+                    dozeInactive = "300000"
+                    dozeSensing = "0"
+                    dozeLocating = "0"
+                    ShellResult(0, "")
+                }
+                cmd.contains("delete device_idle light_after_inactive_to") -> { dozeLight = ""; ShellResult(0, "") }
                 cmd.contains("delete device_idle inactive_to") -> { dozeInactive = ""; ShellResult(0, "") }
+                cmd.contains("delete device_idle sensing_to") -> { dozeSensing = ""; ShellResult(0, "") }
+                cmd.contains("delete device_idle locating_to") -> { dozeLocating = ""; ShellResult(0, "") }
                 cmd == "dumpsys battery" -> ShellResult(0, "level: 90\ntemperature: 320")
                 else -> ShellResult(0, "")
             }

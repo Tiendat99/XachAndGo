@@ -9,6 +9,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -102,7 +106,11 @@ jobs:
           XACHANDGO_DRIVER_BASE_URL: ${{ vars.DRIVER_BASE_URL || format('https://raw.githubusercontent.com/{0}/main/drivers/', github.repository) }}
         run: |
           chmod +x gradlew
-          ./gradlew testGithubDebugUnitTest assembleGithubRelease --no-daemon -PXACHANDGO_DRIVER_BASE_URL="$XACHANDGO_DRIVER_BASE_URL"
+          STRICT_ARG=""
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            STRICT_ARG="-PXACHANDGO_STRICT_SIGNING=true"
+          fi
+          ./gradlew testGithubDebugUnitTest lintGithubRelease assembleGithubRelease assembleFdroidRelease --no-daemon -PXACHANDGO_DRIVER_BASE_URL="$XACHANDGO_DRIVER_BASE_URL" $STRICT_ARG
           RELEASE_APK=$(find app/build/outputs/apk/github/release -maxdepth 1 -name "*.apk" | head -n 1)
           test -f "$RELEASE_APK"
           SIZE_BYTES=$(stat -c%s "$RELEASE_APK")

@@ -49,7 +49,7 @@ private val DarkAvatarPalette = listOf(
 private val LightAvatarPalette = listOf(
     Color(0xFFE6F4EA) to Color(0xFF137333),
     Color(0xFFE8F0FE) to Color(0xFF1967D2),
-    Color(0xFFFEF7E0) to Color(0xFFB06000),
+    Color(0xFFFEF7E0) to Color(0xFF9A5B00),
     Color(0xFFEFF3F0) to Color(0xFF445448)
 )
 
@@ -276,7 +276,9 @@ fun <T> MinimalSegmentedControl(
                         }
                 ) {
                     Box(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(

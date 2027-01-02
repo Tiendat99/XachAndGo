@@ -92,7 +92,7 @@ class GitHubDriverLoader(
                 )
             }
             val normalizedBase = if (trimmedBase.endsWith("/")) trimmedBase else "$trimmedBase/"
-            if (enforceHostAllowlist && !isAllowedDriverUrl(normalizedBase)) {
+            if (enforceHostAllowlist && (!isAllowedDriverUrl(normalizedBase) || !isDefaultPinnedRepoUrl(normalizedBase))) {
                 return@withContext DriverLoadResult.Error(
                     "Lỗi bảo mật: Máy chủ nguồn hồ sơ máy không nằm trong danh sách tin cậy."
                 )
@@ -129,7 +129,7 @@ class GitHubDriverLoader(
             }
 
             val driverUrl = "$normalizedBase$fileName"
-            if (enforceHostAllowlist && !isAllowedDriverUrl(driverUrl)) {
+            if (enforceHostAllowlist && (!isAllowedDriverUrl(driverUrl) || !isDefaultPinnedRepoUrl(driverUrl))) {
                 return@withContext DriverLoadResult.Error(
                     "Lỗi bảo mật: Đường dẫn hồ sơ $fileName không nằm trong máy chủ tin cậy."
                 )
@@ -321,6 +321,7 @@ class GitHubDriverLoader(
         internal fun isSafeFileName(fileName: String): Boolean {
             if (!MANIFEST_FILE_REGEX.matches(fileName)) return false
             if (fileName.contains("..")) return false
+            if (fileName.equals("manifest.json", ignoreCase = true)) return false
             return true
         }
 
@@ -426,7 +427,9 @@ class GitHubDriverLoader(
                 if (tempFile.renameTo(target)) {
                     true
                 } else {
-                    false
+                    tempFile.copyTo(target, overwrite = true)
+                    tempFile.delete()
+                    true
                 }
             } catch (_: Throwable) {
                 false
@@ -445,7 +448,9 @@ private object DefaultDriverHttpFetcher : DriverHttpFetcher {
     override fun fetchText(urlString: String): String? = runCatching {
         var currentUrl = urlString
         for (hop in 0..MAX_REDIRECTS) {
-            if (!GitHubDriverLoader.isAllowedDriverUrl(currentUrl)) return@runCatching null
+            if (!GitHubDriverLoader.isAllowedDriverUrl(currentUrl) ||
+                !GitHubDriverLoader.isDefaultPinnedRepoUrl(currentUrl)
+            ) return@runCatching null
             val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 8000
                 readTimeout = 8000

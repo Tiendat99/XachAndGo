@@ -198,6 +198,18 @@ internal class ProfileController(
 
         val cur = uiState.value
         val steps = buildProfileBatchSteps(profile, cur, engine)
+        if (steps.isEmpty()) {
+            uiState.update {
+                it.copy(
+                    lastSuccessBanner = if (activeLang == AppLanguage.VI) {
+                        "Đã nhập preset & nhóm app từ \"${profile.profileName}\"$warningSuffix (không có mục nào cần thay đổi trên máy)."
+                    } else {
+                        "Imported presets & app lists from \"${profile.profileName}\"$warningSuffix (no device settings needed changes)."
+                    }
+                )
+            }
+            return
+        }
         optimizationRunner.executeBatchSteps(
             steps = steps,
             lang = activeLang,

@@ -88,7 +88,7 @@ internal object OptimizationStateMapper {
         extraPackages: Collection<String> = emptyList()
     ): List<String> = buildList {
         if (state.device.hasGms) add("com.google.android.gms")
-        val selected = extraPackages.ifEmpty { state.selectedNotifPackages }
+        val selected = state.selectedNotifPackages + extraPackages
         val customPkgs = state.customNotifInput.split(",")
             .map { it.trim() }
             .filter { SafetyGate.isValidPackageName(it) }

@@ -22,7 +22,8 @@ object DiagnosticReportBuilder {
         "(?i)(?<![\\p{L}\\d_])(pair(?:ing)?|ghép\\s*(?:đôi|nối))([^\\n\\r]{0,32}?)(?<![\\p{L}\\d_])(?:\\d{6}|\\d{3}[\\s-]\\d{3})(?![\\p{L}\\d_])"
     )
     private val LOCAL_IP_PORT_REGEX = Regex(
-        "\\b(?:192\\.168\\.\\d{1,3}\\.\\d{1,3}|10\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}|172\\.(?:1[6-9]|2\\d|3[01])\\.\\d{1,3}\\.\\d{1,3}|127\\.0\\.0\\.1)(?::\\d{1,5})?\\b"
+        "\\b(?:localhost|192\\.168\\.\\d{1,3}\\.\\d{1,3}|10\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}|172\\.(?:1[6-9]|2\\d|3[01])\\.\\d{1,3}\\.\\d{1,3}|127\\.0\\.0\\.1)(?::\\d{1,5})?\\b",
+        RegexOption.IGNORE_CASE
     )
     private const val IPV4_OCTET = "(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)"
     private val PUBLIC_IPV4_PORT_REGEX = Regex(
@@ -167,7 +168,12 @@ object DiagnosticReportBuilder {
         stepsToReproduce: String = "",
         githubRepo: String = BuildConfig.GITHUB_REPO
     ): String {
-        val cleanRepo = githubRepo.trim().trim('/').ifBlank { "Tiendat99/XachAndGo" }
+        val candidateRepo = githubRepo.trim().trim('/')
+        val cleanRepo = if (GitHubUpdateChecker.isValidGithubRepo(candidateRepo)) {
+            candidateRepo
+        } else {
+            "Tiendat99/XachAndGo"
+        }
         val errorTitle = state.activeError?.title?.takeIf { it.isNotBlank() }
             ?: "Báo lỗi trên ${state.device.manufacturer} ${state.device.model}".trim()
         val title = "[Bug]: ${sanitizeText(errorTitle).take(90)}"

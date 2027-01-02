@@ -89,6 +89,25 @@ class MainViewModel(
     )
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
+    @Volatile
+    private var pendingSaveProfileJson: String? = null
+    private val _importedProfileJsonDraft = MutableStateFlow("")
+    val importedProfileJsonDraft: StateFlow<String> = _importedProfileJsonDraft.asStateFlow()
+
+    fun setPendingSaveProfileJson(json: String?) {
+        pendingSaveProfileJson = json
+    }
+
+    fun consumePendingSaveProfileJson(): String? {
+        val current = pendingSaveProfileJson
+        pendingSaveProfileJson = null
+        return current
+    }
+
+    fun setImportedProfileJsonDraft(draft: String) {
+        _importedProfileJsonDraft.value = draft
+    }
+
     private val updateController = UpdateController(
         updateChecker = updateChecker,
         uiState = _uiState,
@@ -275,7 +294,10 @@ class MainViewModel(
             _uiState.update { cur ->
                 if (cur.customNotifInput == snapshot.customNotifInput &&
                     cur.installedPackages === snapshot.installedPackages &&
-                    cur.selectedPreset == snapshot.selectedPreset
+                    cur.selectedPreset == snapshot.selectedPreset &&
+                    cur.driver === snapshot.driver &&
+                    cur.featureStatuses === snapshot.featureStatuses &&
+                    cur.tweakStatuses === snapshot.tweakStatuses
                 ) cur.copy(auditReport = report) else cur
             }
         }
@@ -599,6 +621,7 @@ class MainViewModel(
             if (isVi) "Tự đóng ADB & Kết thúc" else "Close ADB & Finish",
             detail,
             requireYear2020 = false,
+            skipVerificationAfterSuccess = true,
             onSuccessMark = {
                 setBankingSafeLock(true)
                 connectionController.autoConnectAttemptedThisResume = true
@@ -783,11 +806,12 @@ class MainViewModel(
         targetPhaseOnSuccess: ApplyPhase = ApplyPhase.APPLIED,
         explicitNotifTargets: List<String>? = null,
         requireYear2020: Boolean = true,
+        skipVerificationAfterSuccess: Boolean = false,
         onSuccessMark: (() -> Unit)? = null,
         block: suspend () -> ShellResult
     ) = runSingleTrackedAction(
         featureId, null, label, successDetail, targetPhaseOnSuccess,
-        featureId.name, explicitNotifTargets, requireYear2020, onSuccessMark, block
+        featureId.name, explicitNotifTargets, requireYear2020, skipVerificationAfterSuccess, onSuccessMark, block
     )
 
     private fun runSingleTrackedAction(
@@ -799,6 +823,7 @@ class MainViewModel(
         source: String,
         explicitNotifTargets: List<String>? = null,
         requireYear2020: Boolean = true,
+        skipVerificationAfterSuccess: Boolean = false,
         onSuccessMark: (() -> Unit)? = null,
         block: suspend () -> ShellResult
     ) {
@@ -806,7 +831,7 @@ class MainViewModel(
         viewModelScope.launch {
             optimizationRunner.runSingleTrackedAction(
                 featureId, tweakId, label, successDetail, targetPhaseOnSuccess,
-                source, explicitNotifTargets, requireYear2020, onSuccessMark, block
+                source, explicitNotifTargets, requireYear2020, skipVerificationAfterSuccess, onSuccessMark, block
             )
         }
     }

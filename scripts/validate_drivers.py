@@ -22,6 +22,8 @@ MANIFEST_PATH = DRIVERS_DIR / "manifest.json"
 COMMON_PATH = DRIVERS_DIR / "_common.json"
 
 PACKAGE_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z0-9_]+)+$")
+SCALE_RE = re.compile(r"^\d+(\.\d{1,2})?$")
+SAFETY_GATE_PATH = ROOT / "app/src/main/java/vn/xachandgo/adb/core/SafetyGate.kt"
 CORE_SYSTEM_PACKAGES = {
     "android",
     "com.android.systemui",
@@ -37,6 +39,11 @@ CORE_SYSTEM_PACKAGES = {
     "com.google.android.gsf",
     "com.android.vending",
 }
+if SAFETY_GATE_PATH.exists():
+    _sg_text = SAFETY_GATE_PATH.read_text(encoding="utf-8")
+    _m = re.search(r"val ESSENTIAL_PROTECTED[^{]*setOf\((.*?)\)\s*\n\}", _sg_text, re.DOTALL)
+    if _m:
+        CORE_SYSTEM_PACKAGES.update(re.findall(r'"([a-zA-Z][a-zA-Z0-9_.]*)"', _m.group(1)))
 TWEAK_ID_RE = re.compile(r"^[a-z][a-z0-9_]{1,47}$")
 VALID_TWEAK_CATEGORIES = {"battery", "performance", "privacy", "system", "display"}
 ALLOWED_TWEAK_SETTINGS: dict[tuple[str, str], set[str] | tuple[int, int] | tuple[float, float]] = {
@@ -102,21 +109,20 @@ def validate_tweak(fname: str, tw: dict, seen_tweak_ids: set[str], errors: list[
     for s in settings:
         ns = s.get("namespace", "")
         key = s.get("key", "")
-        val = str(s.get("value", ""))
+        val = str(s.get("value", "")).strip()
         rule = ALLOWED_TWEAK_SETTINGS.get((ns, key))
         if rule is None:
             errors.append(f"{fname} tweak '{tid}' uses non-allowlisted setting {ns}/{key}")
         elif isinstance(rule, tuple):
             lo, hi = rule
             if isinstance(lo, float) or isinstance(hi, float):
-                try:
-                    fval = float(val)
-                except ValueError:
+                if not SCALE_RE.match(val):
                     errors.append(f"{fname} tweak '{tid}' invalid float value '{val}' for {ns}/{key}")
                 else:
+                    fval = float(val)
                     if not (lo <= fval <= hi):
                         errors.append(f"{fname} tweak '{tid}' out-of-range float '{val}' for {ns}/{key}")
-            elif not val.isdigit() or not (lo <= int(val) <= hi):
+            elif not (val.isascii() and val.isdigit()) or not (lo <= int(val) <= hi):
                 errors.append(f"{fname} tweak '{tid}' invalid int value '{val}' for {ns}/{key}")
         elif val not in rule:
             errors.append(f"{fname} tweak '{tid}' invalid value '{val}' for {ns}/{key}")

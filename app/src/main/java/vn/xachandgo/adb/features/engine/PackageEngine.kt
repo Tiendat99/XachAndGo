@@ -18,13 +18,17 @@ internal class PackageEngine(
     suspend fun queryPackageInventory(): PackageInventory {
         val allRes = adb.exec("pm list packages")
         if (!allRes.isSuccess) return PackageInventory()
+        val disabledRes = adb.exec("pm list packages -d")
+        val thirdPartyRes = adb.exec("pm list packages -3")
+        if (!disabledRes.isSuccess || !thirdPartyRes.isSuccess) {
+            return PackageInventory()
+        }
         val all = EngineShellHelpers.parsePackageList(allRes)
-        val enabled = EngineShellHelpers.parsePackageList(adb.exec("pm list packages -e"))
-        val disabled = EngineShellHelpers.parsePackageList(adb.exec("pm list packages -d"))
-        val thirdParty = EngineShellHelpers.parsePackageList(adb.exec("pm list packages -3"))
+        val disabled = EngineShellHelpers.parsePackageList(disabledRes)
+        val thirdParty = EngineShellHelpers.parsePackageList(thirdPartyRes)
         return PackageInventory(
             allPackages = all,
-            enabledPackages = enabled,
+            enabledPackages = all - disabled,
             disabledPackages = disabled,
             thirdPartyPackages = thirdParty
         )
@@ -54,8 +58,11 @@ internal class PackageEngine(
                 val standbyPart = payload.substringBefore("|").trim().lowercase()
                 val appOpsPart = payload.substringAfter("|", "").trim().lowercase()
                 if (pkg.isNotBlank()) {
-                    val bucketRestricted = Regex("\\b(restricted|rare|40|45)\\b").containsMatchIn(standbyPart)
-                    val appOpsRestricted = Regex("\\b(ignore|deny)\\b").containsMatchIn(appOpsPart)
+                    val bucketKnown = BUCKET_KNOWN_REGEX.containsMatchIn(standbyPart)
+                    val appOpsMode = APPOP_MODE_REGEX.find(appOpsPart)?.groupValues?.getOrNull(1)
+                    if (!bucketKnown && appOpsMode == null) return@forEach
+                    val bucketRestricted = BUCKET_RESTRICTED_REGEX.containsMatchIn(standbyPart)
+                    val appOpsRestricted = appOpsMode == "ignore" || appOpsMode == "deny"
                     if (!bucketRestricted && !appOpsRestricted) {
                         unrestricted += pkg
                     }
@@ -97,18 +104,12 @@ internal class PackageEngine(
                 "cmd appops set $pkg WAKE_LOCK allow",
                 "am set-standby-bucket $pkg active"
             )
-            var pkgError: String? = null
-            for (cmd in pkgCmds) {
-                val res = EngineShellHelpers.normalizeShellFailure(adb.exec(cmd))
-                if (res.output.isNotBlank()) outputs += res.output.trim()
-                if (!res.isSuccess && pkgError == null) {
-                    pkgError = res.error.ifBlank { "Lỗi lệnh: $cmd" }
-                }
-            }
-            if (pkgError == null) {
+            val res = EngineShellHelpers.normalizeShellFailure(adb.execBatch(pkgCmds))
+            if (res.output.isNotBlank()) outputs += res.output.trim()
+            if (res.isSuccess) {
                 succeededPackages += pkg
             } else {
-                failedPackages += pkg to pkgError
+                failedPackages += pkg to res.error.ifBlank { "Lỗi áp dụng lệnh thông báo" }
             }
         }
         val combinedOut = outputs.joinToString("\n")
@@ -175,15 +176,18 @@ internal class PackageEngine(
             snapshots.remove(snapUninstall)
             lastError = uninstallRes
 
-            // Fallback 2: If OEM hard-locks user-0 uninstall too, suspend the package non-destructively.
-            val snapSuspend = SnapshotEntry(
-                id = "suspend_$cleanPkg",
-                type = "package_suspend",
-                target = cleanPkg,
-                previousValue = "unsuspended",
-                timestamp = System.currentTimeMillis()
-            )
-            if (snapshots.record(snapSuspend)) {
+            // Fallback 2: Only if OEM hard-locks user-0 uninstall too, suspend non-destructively.
+            if (EngineShellHelpers.isDisableOrFreezeDenied(uninstallRes)) {
+                val snapSuspend = SnapshotEntry(
+                    id = "suspend_$cleanPkg",
+                    type = "package_suspend",
+                    target = cleanPkg,
+                    previousValue = "unsuspended",
+                    timestamp = System.currentTimeMillis()
+                )
+                if (!snapshots.record(snapSuspend)) {
+                    return ShellResult(-1, "", "Không thể lưu Snapshot hoàn tác. Đã hủy thao tác để đảm bảo an toàn.")
+                }
                 val suspendRes = EngineShellHelpers.normalizeShellFailure(adb.exec("pm suspend --user 0 $cleanPkg"))
                 if (suspendRes.isSuccess) {
                     return suspendRes
@@ -276,11 +280,17 @@ internal class PackageEngine(
             if (!res.isSuccess) snapshots.remove(snap)
             return res
         }
+        val saved = snapshots.loadAll().firstOrNull { it.id == "standby_$cleanPkg" && it.type == "app_standby" }
+        val savedParts = saved?.previousValue?.split("|", limit = 2)
+        val restoreBucket = savedParts?.getOrNull(0)?.trim()?.lowercase()
+            ?.takeIf { SafetyGate.isValidStandbyBucket(it) } ?: bucket
+        val restoreAppOp = savedParts?.getOrNull(1)?.trim()?.lowercase()
+            ?.takeIf { it in EngineShellHelpers.VALID_APP_OPS_MODES } ?: appOpsMode
         val restoreRes = EngineShellHelpers.normalizeShellFailure(
             adb.execBatch(
                 listOf(
-                    "am set-standby-bucket $cleanPkg $bucket",
-                    "cmd appops set $cleanPkg RUN_ANY_IN_BACKGROUND $appOpsMode"
+                    "am set-standby-bucket $cleanPkg $restoreBucket",
+                    "cmd appops set $cleanPkg RUN_ANY_IN_BACKGROUND $restoreAppOp"
                 )
             )
         )
@@ -323,12 +333,13 @@ internal class PackageEngine(
         val res = adb.exec("cmd appops get $pkg RUN_ANY_IN_BACKGROUND")
         if (!res.isSuccess) return null
         val raw = res.output.lowercase()
-        return when {
-            raw.contains("ignore") -> "ignore"
-            raw.contains("deny") -> "deny"
-            raw.contains("allow") -> "allow"
-            raw.contains("default") -> "default"
-            else -> null
-        }
+        if (raw.contains("no operations")) return "default"
+        return APPOP_MODE_REGEX.find(raw)?.groupValues?.getOrNull(1)
+    }
+
+    companion object {
+        private val BUCKET_KNOWN_REGEX = Regex("\\b(exempted|active|working_set|frequent|rare|restricted|never|5|10|20|30|40|45|50)\\b")
+        private val BUCKET_RESTRICTED_REGEX = Regex("\\b(restricted|rare|never|40|45|50)\\b")
+        private val APPOP_MODE_REGEX = Regex("run_any_in_background:\\s*(allow|ignore|deny|default)\\b")
     }
 }

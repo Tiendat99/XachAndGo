@@ -363,7 +363,10 @@ class OptimizationEngineTest {
         var minHz = "null"
         var peakHz = "null"
         var ovrDpi: String? = null
+        var dozeLight = "null"
         var inactiveTo = "null"
+        var dozeSensing = "null"
+        var dozeLocating = "null"
         adb.handler = { cmd ->
             when {
                 cmd == "settings get system min_refresh_rate" -> ShellResult(0, minHz)
@@ -373,9 +376,21 @@ class OptimizationEngineTest {
                 cmd == "wm density" -> ShellResult(0, if (ovrDpi == null) "Physical density: 440" else "Physical density: 440\nOverride density: $ovrDpi")
                 cmd.startsWith("wm density 400") -> { ovrDpi = "400"; ShellResult(0, "") }
                 cmd == "wm density reset" -> { ovrDpi = null; ShellResult(0, "") }
+                cmd == "cmd device_config get device_idle light_after_inactive_to" -> ShellResult(0, dozeLight)
                 cmd == "cmd device_config get device_idle inactive_to" -> ShellResult(0, inactiveTo)
-                cmd.contains("inactive_to 300000") -> { inactiveTo = "300000"; ShellResult(0, "") }
+                cmd == "cmd device_config get device_idle sensing_to" -> ShellResult(0, dozeSensing)
+                cmd == "cmd device_config get device_idle locating_to" -> ShellResult(0, dozeLocating)
+                cmd.contains("inactive_to 300000") -> {
+                    dozeLight = "60000"
+                    inactiveTo = "300000"
+                    dozeSensing = "0"
+                    dozeLocating = "0"
+                    ShellResult(0, "")
+                }
+                cmd.contains("device_config delete device_idle light_after_inactive_to") -> { dozeLight = ""; ShellResult(0, "") }
                 cmd.contains("device_config delete device_idle inactive_to") -> { inactiveTo = ""; ShellResult(0, "") }
+                cmd.contains("device_config delete device_idle sensing_to") -> { dozeSensing = ""; ShellResult(0, "") }
+                cmd.contains("device_config delete device_idle locating_to") -> { dozeLocating = ""; ShellResult(0, "") }
                 else -> ShellResult(0, "")
             }
         }

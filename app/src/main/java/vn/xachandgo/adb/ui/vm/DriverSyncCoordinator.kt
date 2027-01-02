@@ -85,9 +85,20 @@ internal class DriverSyncCoordinator(
                     } else it.operationProgress
                 )
             }
-            when (val res = driverLoader.loadForDevice(dev, urlToUse)) {
-                is DriverLoadResult.Success -> handleDriverSuccess(res.driver, lang, progressTitle)
-                is DriverLoadResult.Error -> handleDriverError(res.message, lang, progressTitle)
+            try {
+                when (val res = driverLoader.loadForDevice(dev, urlToUse)) {
+                    is DriverLoadResult.Success -> handleDriverSuccess(res.driver, lang, progressTitle)
+                    is DriverLoadResult.Error -> handleDriverError(res.message, lang, progressTitle)
+                }
+            } finally {
+                uiState.update { st ->
+                    if (st.isDriverLoading || st.operationProgress?.title == progressTitle) {
+                        st.copy(
+                            isDriverLoading = false,
+                            operationProgress = if (st.operationProgress?.title == progressTitle) null else st.operationProgress
+                        )
+                    } else st
+                }
             }
         }
     }
@@ -152,7 +163,12 @@ internal class DriverSyncCoordinator(
             optimizationRunner.computeAuditReport(auditSnap)
         }
         uiState.update { cur ->
-            if (cur.driver === auditSnap.driver && cur.installedPackages === auditSnap.installedPackages) {
+            if (cur.driver === auditSnap.driver &&
+                cur.installedPackages === auditSnap.installedPackages &&
+                cur.featureStatuses === auditSnap.featureStatuses &&
+                cur.tweakStatuses === auditSnap.tweakStatuses &&
+                cur.selectedPreset == auditSnap.selectedPreset
+            ) {
                 cur.copy(auditReport = report)
             } else cur
         }
