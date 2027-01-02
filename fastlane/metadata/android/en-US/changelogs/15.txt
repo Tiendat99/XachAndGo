@@ -1,0 +1,6 @@
+v3.1.1 (versionCode 15) - Security, ADB & Reliability Audit
+- Fail-closed APK signature checks, pinned driver repo URL & safer KeyStore handling.
+- Batched settings/notification reads, Doze/standby restore & clearer ADB errors.
+- Fixed ViewModel/mutex races, double-tap guard & lifecycle-aware Compose state.
+- Improved dark-mode contrast, TalkBack, 48dp targets, debloat confirmation & CI.
+- Same v3.1.0+ RSA-4096 signing key for seamless updates.

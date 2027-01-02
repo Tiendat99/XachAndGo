@@ -1,0 +1,6 @@
+v3.1.1 (versionCode 15) - Vá bảo mật, ADB & tối ưu toàn diện
+- Siết xác minh chữ ký APK, khóa repo driver & xử lý KeyStore an toàn.
+- Gộp đọc settings/thông báo, khôi phục Doze/standby & rõ lỗi ADB gốc.
+- Sửa race ViewModel/mutex, chặn bấm đúp & collectAsStateWithLifecycle.
+- Cải thiện contrast dark mode, TalkBack, vùng chạm 48dp & hộp thoại debloat.
+- Dùng chung khóa RSA-4096 từ v3.1.0+ (cập nhật đè trực tiếp).

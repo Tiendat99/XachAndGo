@@ -2,6 +2,27 @@
 
 All notable changes to **Xach & Go** (`vn.xachandgo.adb`) are documented in this file.
 
+## [3.1.1] - 2027-01-02
+
+### Security, ADB & Updater Hardening
+- Enforced fail-closed APK signature verification on temporary download files before publishing to `FileProvider` cache, rejected blank archive package names, and pinned `owner/repo` on GitHub download hosts (`AppUpdateChecker`).
+- Enforced `isDefaultPinnedRepoUrl()`, rejected `manifest.json` filename collisions, and added copy+delete fallback in `GitHubDriverLoader`.
+- Validated local hosts in `pairLocal`/`connectWithCandidates`, preserved encrypted ADB keys across transient KeyStore errors (regenerating only on permanent key loss including `AEADBadTagException`), and separated `SocketTimeoutException` from silent reconnect (`LocalAdbManager`).
+- Added cancellation stream-abort hooks with a bounded `abortExecutor` (`PersistentAdbShellSession`), API 34+ `hostAddresses` with legacy fallback (`WirelessAdbDiscovery`), contention-safe status updates (`WirelessPairingBridge`), sanitized notification errors (`WirelessPairingNotificationService`), and stricter `localhost`/`githubRepo` redaction (`DiagnosticReportBuilder`).
+
+### Engine, ViewModel & Reliability Fixes
+- Batched `settings list global/secure/system` reads with `settings get` fallback, checked all 4 Doze keys and `dumpsys power` for `FIXED_PERFORMANCE`, fixed banking/refresh-rate verification, and hoisted hot-path regexes (`DiagnosticsEngine`, `EngineShellHelpers`, `DeviceAuditScanner`).
+- Batched `fixGmsNotifications()`, fixed partial `queryPackageInventory()` failures (`enabled = all - disabled`), eliminated `probeUnrestrictedPackages()` false positives, gated Fallback 2 (`pm suspend`), and restored standby/Doze snapshots on toggle-off (`PackageEngine`, `SystemSettingsEngine`, `RollbackEngine`).
+- Fixed `setRefreshRate("0","120")`, `wm density` read checks, `hideAdbForBanking()` disconnect/rollback handling, fail-closed tweak snapshots while preserving real ADB errors (`normalizeShellFailure` promotes buried exception lines past `Error:` and stack frames).
+- Hardened `MainViewModel` and `ui/vm/*` controllers: `try/finally` around `isBusy`/`isDriverLoading`/`operationProgress`, `operationMutex.withLock` with synchronous `AtomicBoolean` double-tap guard (`launchExclusiveUserOperation`), `selectedNotifPackages + extraPackages` merge, verified success banners, `AtomicLong` update generation, `CancellationException` rethrow, `collectAsStateWithLifecycle()`, and `LaunchedEffect(isDark)` for `enableEdgeToEdge`.
+
+### UI, Accessibility, i18n & CI
+- Fixed dark-mode WCAG contrast (`primary/onPrimary`, `error/onError`, avatar palette), added confirmation dialog for bulk recommended debloat, preserved drafts with `rememberSaveable` (keeping `pairCodeInput` in `remember`), enforced `48.dp` min touch targets, improved TalkBack `stateDescription`/`liveRegion` and icon semantics, added `drawWithCache` `ChevronIcon`, switched to `Locale.ROOT`, and fixed English plural grammar and localized labels.
+- Synced `CORE_SYSTEM_PACKAGES` and strict numeric checks in `scripts/validate_drivers.py`; hardened CI workflows (`permissions:`, `concurrency:`, `lintGithubRelease`, `-PXACHANDGO_STRICT_SIGNING=true`, and `assembleFdroidRelease` on tags); stabilized `MainViewModelTest`, `OptimizationEngineTest`, and `AppUpdateCheckerTest`.
+
+### Release Metadata
+- Bumped `versionCode = 15`, `versionName = "3.1.1"` (same `v3.1.0+` RSA-4096 signing certificate for seamless in-place updates).
+
 ## [3.1.0] - 2027-01-02
 
 ### Breaking Change — Signing Key Rotation
