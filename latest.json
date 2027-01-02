@@ -1,12 +1,12 @@
 {
-  "versionTag": "v3.1.0",
-  "versionName": "3.1.0",
-  "title": "Xach & Go 3.1.0",
-  "releaseNotes": "### Verification & Signing Info\n- **Package ID**: `vn.xachandgo.adb`\n- **APK SHA-256**: `840c66cbb714070c93e9a2a7888f3289b22c13fd2579a80c70b5c945c25671b5`\n- **Signing Certificate SHA-256**: `93f7ccc922b14e5ec180ab67240ae9e18aeb6d2aeff5728c3b8ac7ae49267422`\n\n> **Upgrading from `v2.0.0–v3.0.1`?** Signing key was rotated at `v3.1.0` (new permanent RSA-4096 cert valid until 2054) after losing the previous keystore. Uninstall the older build once, then install this APK; all `v3.1.0+` releases share this certificate for seamless updates.",
-  "htmlUrl": "https://github.com/Tiendat99/XachAndGo/releases/tag/v3.1.0",
-  "apkDownloadUrl": "https://github.com/Tiendat99/XachAndGo/releases/download/v3.1.0/XachAndGo.apk",
+  "versionTag": "v3.1.1",
+  "versionName": "3.1.1",
+  "title": "Xach & Go 3.1.1",
+  "releaseNotes": "### Verification & Signing Info\n- **Package ID**: `vn.xachandgo.adb`\n- **APK SHA-256**: `29d170b0ef5b07109c69dfaff122c5bf1272b62d50c8bb388c7fee3e62f74341`\n- **Signing Certificate SHA-256**: `93f7ccc922b14e5ec180ab67240ae9e18aeb6d2aeff5728c3b8ac7ae49267422`\n\n> **Upgrading from `v2.0.0–v3.0.1`?** Signing key was rotated at `v3.1.0` (new permanent RSA-4096 cert valid until 2054) after losing the previous keystore. Uninstall the older build once, then install this APK; all `v3.1.0+` releases share this certificate for seamless updates.",
+  "htmlUrl": "https://github.com/Tiendat99/XachAndGo/releases/tag/v3.1.1",
+  "apkDownloadUrl": "https://github.com/Tiendat99/XachAndGo/releases/download/v3.1.1/XachAndGo.apk",
   "apkFileName": "XachAndGo.apk",
-  "apkSizeBytes": 12783506,
-  "sha256Url": "https://github.com/Tiendat99/XachAndGo/releases/download/v3.1.0/XachAndGo.apk.sha256",
-  "publishedAt": "2027-01-02T05:01:32Z"
+  "apkSizeBytes": 12816270,
+  "sha256Url": "https://github.com/Tiendat99/XachAndGo/releases/download/v3.1.1/XachAndGo.apk.sha256",
+  "publishedAt": "2027-01-02T12:22:54Z"
 }
