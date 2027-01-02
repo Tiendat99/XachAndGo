@@ -362,19 +362,20 @@ class MainViewModelTest {
         var dnsSetAttempted = false
         var animScale = "1.0"
         var locale = "zh-CN"
-        var whitelisted = false
+        val whitelistedPkgs = mutableSetOf<String>()
         var failLocale = false
 
         adb.isSessionConnected = true
         adb.handler = { cmd ->
             when {
                 cmd.contains("dumpsys deviceidle whitelist +") -> {
-                    whitelisted = true
+                    Regex("dumpsys deviceidle whitelist \\+([\\w.]+)").findAll(cmd)
+                        .forEach { whitelistedPkgs += it.groupValues[1] }
                     ShellResult(0, "")
                 }
                 cmd == "dumpsys deviceidle whitelist" -> ShellResult(
                     0,
-                    if (whitelisted) "user,com.google.android.gms,1000\nuser,com.zing.zalo,1001" else ""
+                    whitelistedPkgs.joinToString("\n") { "user,$it,1000" }
                 )
                 cmd.contains("private_dns_specifier") || cmd.contains("dns.adguard-dns.com") -> {
                     if (cmd.startsWith("settings put ") || cmd.contains("dns.adguard-dns.com")) {
@@ -1395,7 +1396,7 @@ class MainViewModelTest {
             initialDevice = TestFixtures.device(),
             autoLoadDriver = true
         )
-        awaitCondition { vm.uiState.value.driver != null }
+        awaitCondition { vm.uiState.value.driver != null && !vm.uiState.value.isDriverLoading }
 
         vm.syncConnectionState()
         awaitCondition { vm.uiState.value.isAdbConnected && "com.android.settings" in vm.uiState.value.installedPackages }

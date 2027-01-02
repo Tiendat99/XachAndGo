@@ -124,14 +124,18 @@ internal object EngineShellHelpers {
                         .map { it.trim() }
                         .firstOrNull { it.isNotBlank() }
                         .orEmpty()
-                    if (firstErrorLine == bestLine || trimmedError.contains(bestLine)) {
+                    if (firstErrorLine == bestLine) {
                         result
                     } else if (
                         trimmedError.startsWith("Exception occurred", ignoreCase = true) ||
                         firstErrorLine.endsWith(":") ||
                         trimmedError.lines().size > 1
                     ) {
-                        result.copy(error = "$bestLine\n$trimmedError")
+                        val remaining = trimmedError.lineSequence()
+                            .filter { it.trim() != bestLine }
+                            .joinToString("\n")
+                        val promoted = if (remaining.isBlank()) bestLine else "$bestLine\n$remaining"
+                        result.copy(error = promoted)
                     } else {
                         result
                     }
