@@ -364,13 +364,13 @@ data class AppStrings(
     fun btnApplySelectedAudit(count: Int): String = if (language == AppLanguage.VI) {
         "Áp dụng đề xuất ($count mục)"
     } else {
-        "Apply Recommended ($count items)"
+        "Apply Recommended ($count ${if (count == 1) "item" else "items"})"
     }
 
     fun btnRestrictAllHogs(count: Int): String = if (language == AppLanguage.VI) {
         "Hạn chế chạy nền ($count app)"
     } else {
-        "Restrict Background ($count apps)"
+        "Restrict Background ($count ${if (count == 1) "app" else "apps"})"
     }
     val btnRefresh144: String
         get() = if (language == AppLanguage.VI) "144Hz Siêu mượt" else "144Hz Ultra"
@@ -400,7 +400,7 @@ data class AppStrings(
     fun btnRestoreAllApps(count: Int): String = if (language == AppLanguage.VI) {
         "Khôi phục nhanh tất cả ($count app)"
     } else {
-        "Quick Restore All ($count apps)"
+        "Quick Restore All ($count ${if (count == 1) "app" else "apps"})"
     }
 
     fun notifAutoDetectedLabel(count: Int): String = if (language == AppLanguage.VI) {
@@ -412,7 +412,7 @@ data class AppStrings(
     fun btnReoptimizeNotif(count: Int): String = if (language == AppLanguage.VI) {
         if (count > 0) "Tối ưu lại ($count app)" else "Tối ưu lại thông báo"
     } else {
-        if (count > 0) "Re-optimize ($count apps)" else "Re-optimize Alerts"
+        if (count > 0) "Re-optimize ($count ${if (count == 1) "app" else "apps"})" else "Re-optimize Alerts"
     }
 
     val sectionAppContextGroupsTitle: String

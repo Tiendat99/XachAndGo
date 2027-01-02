@@ -142,15 +142,28 @@ internal class SystemSettingsEngine(
     }
 
     private suspend fun persistAndRunTweakSettings(tweak: DriverTweak): ShellResult {
-        val previousEncoded = tweak.settings.map { s ->
+        val records = mutableListOf<String>()
+        for (s in tweak.settings) {
             val ns = s.namespace.trim()
             val key = s.key.trim()
-            val rawPrev = EngineShellHelpers.execSettingOrNull(adb, "settings get $ns $key").orEmpty()
-                .replace(";", ",")
-                .replace("|", "/")
-            val safePrev = if (rawPrev.isNotBlank() && SafetyGate.isValidRollbackSettingValue(rawPrev)) rawPrev else ""
-            "$ns|$key|$safePrev"
-        }.joinToString(";;")
+            val readRes = EngineShellHelpers.normalizeShellFailure(adb.exec("settings get $ns $key"))
+            if (!readRes.isSuccess) {
+                return readRes
+            }
+            val liveRead = EngineShellHelpers.normalizeSettingValue(readRes.output)
+            val sanitized = liveRead.replace(";", ",").replace("|", "/")
+            val safePrev = when {
+                sanitized.isBlank() -> ""
+                SafetyGate.isValidRollbackSettingValue(sanitized) -> sanitized
+                else -> return ShellResult(
+                    -1,
+                    "",
+                    "Giá trị hiện tại của $ns/$key không thể lưu an toàn để hoàn tác."
+                )
+            }
+            records += "$ns|$key|$safePrev"
+        }
+        val previousEncoded = records.joinToString(";;")
 
         val snap = SnapshotEntry(
             id = "tweak_${tweak.id}",
@@ -199,11 +212,18 @@ internal class SystemSettingsEngine(
             adb.exec("settings put global adb_enabled 0")
         )
         if (!adbRes.isSuccess) {
+            // Turning off adb_enabled can immediately kill adbd before returning a response.
+            if (!adb.isSessionConnected) {
+                adb.disconnectSession()
+                return ShellResult(0, "")
+            }
+            // Genuine failure while still connected: best-effort restore of Developer Options.
+            adb.exec("settings put global development_settings_enabled 1")
             val detail = adbRes.error.ifBlank { adbRes.output }.ifBlank { "exit ${adbRes.exitCode}" }
             return ShellResult(
                 adbRes.exitCode,
                 adbRes.output,
-                "Đã tắt Tùy chọn nhà phát triển nhưng tắt adb_enabled thất bại: $detail"
+                "Tắt adb_enabled thất bại (đã cố gắng khôi phục Tùy chọn nhà phát triển): $detail"
             )
         }
 
@@ -326,23 +346,11 @@ internal class SystemSettingsEngine(
             return ShellResult(-1, "", "Không thể lưu Snapshot hoàn tác.")
         }
 
-        val isReset = cleanMin.isEmpty() ||
-            cleanMin.equals("default", ignoreCase = true) ||
-            cleanPeak.equals("default", ignoreCase = true) ||
-            cleanMin == "0" ||
-            cleanMin == "0.0" ||
-            cleanPeak == "0" ||
-            cleanPeak == "0.0"
-        val cmds = if (isReset) {
-            listOf(
-                "settings delete system min_refresh_rate",
-                "settings delete system peak_refresh_rate"
-            )
-        } else {
-            listOf(
-                "settings put system min_refresh_rate $cleanMin",
-                "settings put system peak_refresh_rate $cleanPeak"
-            )
+        val isMinReset = cleanMin.isEmpty() || cleanMin.equals("default", ignoreCase = true) || cleanMin == "0" || cleanMin == "0.0"
+        val isPeakReset = cleanPeak.isEmpty() || cleanPeak.equals("default", ignoreCase = true) || cleanPeak == "0" || cleanPeak == "0.0"
+        val cmds = buildList {
+            add(if (isMinReset) "settings delete system min_refresh_rate" else "settings put system min_refresh_rate $cleanMin")
+            add(if (isPeakReset) "settings delete system peak_refresh_rate" else "settings put system peak_refresh_rate $cleanPeak")
         }
         val res = EngineShellHelpers.normalizeShellFailure(adb.execBatch(cmds))
         if (!res.isSuccess) snapshots.remove(snap)
@@ -361,7 +369,11 @@ internal class SystemSettingsEngine(
             is SafetyDecision.Blocked -> return ShellResult(-1, "", check.reason)
             SafetyDecision.Allowed -> Unit
         }
-        val (_, ovrDensity) = EngineShellHelpers.parseWmDensity(adb.exec("wm density").output)
+        val densityRes = adb.exec("wm density")
+        if (!densityRes.isSuccess) {
+            return ShellResult(-1, "", "Không đọc được mật độ hiển thị hiện tại (wm density) để lưu Snapshot hoàn tác.")
+        }
+        val (_, ovrDensity) = EngineShellHelpers.parseWmDensity(densityRes.output)
         val snap = SnapshotEntry(
             id = "wm_density",
             type = "wm_density",
@@ -393,7 +405,7 @@ internal class SystemSettingsEngine(
         if (enabled) {
             val powerRes = adb.exec("dumpsys power")
             val prevFixed = if (powerRes.isSuccess) {
-                Regex("mFixedPerformanceModeEnabled\\s*=\\s*(true|false)", RegexOption.IGNORE_CASE)
+                FIXED_PERF_REGEX
                     .find(powerRes.output)
                     ?.groupValues?.getOrNull(1)
                     ?.lowercase()
@@ -471,18 +483,25 @@ internal class SystemSettingsEngine(
             if (!res.isSuccess) snapshots.remove(snap)
             return res
         }
-        val deleteRes = EngineShellHelpers.execIndependentCommands(
-            adb,
-            listOf(
-                "cmd device_config delete device_idle light_after_inactive_to",
-                "cmd device_config delete device_idle inactive_to",
-                "cmd device_config delete device_idle sensing_to",
-                "cmd device_config delete device_idle locating_to"
-            )
-        )
+        val saved = snapshots.loadAll().firstOrNull { it.id == "device_config_doze" && it.type == "device_config_doze" }
+        val keys = listOf("light_after_inactive_to", "inactive_to", "sensing_to", "locating_to")
+        val prevParts = saved?.previousValue?.split("|", limit = 4)
+        val restoreCmds = keys.mapIndexed { idx, key ->
+            val prev = prevParts?.getOrNull(idx)?.trim().orEmpty()
+            if (prev.isNotBlank() && !prev.equals("null", ignoreCase = true) && SafetyGate.isValidDozeConfig(key, prev)) {
+                "cmd device_config put device_idle $key $prev"
+            } else {
+                "cmd device_config delete device_idle $key"
+            }
+        }
+        val deleteRes = EngineShellHelpers.execIndependentCommands(adb, restoreCmds)
         if (deleteRes.isSuccess) {
             snapshots.remove(SnapshotEntry("device_config_doze", "device_config_doze", "aggressive_doze", "", 0L))
         }
         return deleteRes
+    }
+
+    companion object {
+        private val FIXED_PERF_REGEX = Regex("mFixedPerformanceModeEnabled\\s*=\\s*(true|false)", RegexOption.IGNORE_CASE)
     }
 }

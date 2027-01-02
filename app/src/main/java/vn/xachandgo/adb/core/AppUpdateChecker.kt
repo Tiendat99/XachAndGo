@@ -95,10 +95,11 @@ interface AppUpdateRepository {
  * Lightweight GitHub Releases update checker and SHA-256-verified APK downloader.
  * Zero extra dependencies: uses HttpURLConnection and org.json to keep APK size minimal.
  */
-class GitHubUpdateChecker(
+class GitHubUpdateChecker internal constructor(
     context: Context,
     private val httpClient: UpdateHttpClient = DefaultUpdateHttpClient,
-    private val enforceHostAllowlist: Boolean = (httpClient === DefaultUpdateHttpClient)
+    private val enforceHostAllowlist: Boolean = (httpClient === DefaultUpdateHttpClient),
+    private val signingInspector: (Context, File) -> ApkSigningComparison = ::inspectInstalledAndArchiveSigning
 ) : AppUpdateRepository {
 
     private val appContext = context.applicationContext
@@ -147,7 +148,7 @@ class GitHubUpdateChecker(
         when (resp.code) {
             200 -> {
                 val raw = resp.body.orEmpty()
-                val release = runCatching { parseLatestRelease(raw) }.getOrNull()
+                val release = runCatching { parseLatestRelease(raw, enforceHostAllowlist = enforceHostAllowlist) }.getOrNull()
                     ?: return@withContext UpdateCheckResult.Error(
                         "Không đọc được thông tin bản phát hành hoặc chưa có file APK hợp lệ."
                     )
@@ -254,6 +255,32 @@ class GitHubUpdateChecker(
             verified = true
         }
 
+        val signingCheck = runCatching {
+            signingInspector(appContext, tempFile)
+        }.getOrDefault(ApkSigningComparison(matches = false))
+        if (signingCheck.packageMismatch) {
+            tempFile.delete()
+            return@withContext ApkDownloadResult.Error(
+                "Lỗi bảo mật: File APK tải về không đúng mã gói ứng dụng (${appContext.packageName})."
+            )
+        }
+        if (signingCheck.isDowngrade) {
+            tempFile.delete()
+            return@withContext ApkDownloadResult.Error(
+                "Lỗi bảo mật: Từ chối hạ cấp phiên bản ứng dụng (versionCode ${signingCheck.archiveVersionCode} < ${signingCheck.installedVersionCode})."
+            )
+        }
+        if (!signingCheck.matches) {
+            tempFile.delete()
+            return@withContext ApkDownloadResult.Error(
+                if (!verified) {
+                    "Lỗi bảo mật: Bản cập nhật thiếu mã kiểm tra SHA-256 và không xác minh được chữ ký APK."
+                } else {
+                    "Lỗi bảo mật: Chữ ký APK tải về không khớp với ứng dụng đang cài (hoặc không đọc được thông tin chữ ký)."
+                }
+            )
+        }
+
         if (targetFile.exists()) targetFile.delete()
         if (!tempFile.renameTo(targetFile)) {
             val moved = runCatching {
@@ -266,33 +293,12 @@ class GitHubUpdateChecker(
                 return@withContext ApkDownloadResult.Error("Không lưu được file APK cập nhật vào bộ nhớ đệm.")
             }
         }
-        val signingCheck = runCatching {
-            inspectInstalledAndArchiveSigning(appContext, targetFile)
-        }.getOrDefault(ApkSigningComparison(matches = false))
-        if (signingCheck.packageMismatch) {
-            targetFile.delete()
-            return@withContext ApkDownloadResult.Error(
-                "Lỗi bảo mật: File APK tải về không đúng mã gói ứng dụng (${appContext.packageName})."
-            )
-        }
-        if (signingCheck.isDowngrade) {
-            targetFile.delete()
-            return@withContext ApkDownloadResult.Error(
-                "Lỗi bảo mật: Từ chối hạ cấp phiên bản ứng dụng (versionCode ${signingCheck.archiveVersionCode} < ${signingCheck.installedVersionCode})."
-            )
-        }
-        if (!verified && !signingCheck.matches) {
-            targetFile.delete()
-            return@withContext ApkDownloadResult.Error(
-                "Lỗi bảo mật: Bản cập nhật thiếu mã kiểm tra SHA-256 và không xác minh được chữ ký APK."
-            )
-        }
         onProgress(1f)
         ApkDownloadResult.Success(
             apkFile = targetFile,
             sha256Verified = verified,
             sha256Hex = actualSha,
-            signatureMatchesInstalled = signingCheck.matches,
+            signatureMatchesInstalled = true,
             installedCertSha256 = signingCheck.installedCertSha256,
             downloadedCertSha256 = signingCheck.downloadedCertSha256
         )
@@ -347,13 +353,25 @@ class GitHubUpdateChecker(
 
         internal fun isAllowedUpdateUrl(
             urlString: String,
-            allowedHosts: Set<String> = ALLOWED_UPDATE_HOSTS
+            allowedHosts: Set<String> = ALLOWED_UPDATE_HOSTS,
+            expectedRepo: String = BuildConfig.GITHUB_REPO
         ): Boolean = runCatching {
             val uri = URI(urlString.trim())
             val host = uri.host?.lowercase(Locale.ROOT) ?: return@runCatching false
-            uri.scheme.equals("https", ignoreCase = true) &&
-                uri.userInfo == null &&
-                host in allowedHosts
+            if (!uri.scheme.equals("https", ignoreCase = true) || uri.userInfo != null || host !in allowedHosts) {
+                return@runCatching false
+            }
+            val cleanRepo = expectedRepo.trim().trim('/')
+            if (!isValidGithubRepo(cleanRepo)) return@runCatching true
+            val normalizedPath = uri.normalize().path.orEmpty().lowercase(Locale.ROOT)
+            val repoLower = cleanRepo.lowercase(Locale.ROOT)
+            when (host) {
+                "github.com", "raw.githubusercontent.com" ->
+                    normalizedPath.startsWith("/$repoLower/")
+                "api.github.com" ->
+                    normalizedPath.startsWith("/repos/$repoLower/")
+                else -> true // CDN hosts (objects.githubusercontent.com, release-assets.githubusercontent.com)
+            }
         }.getOrDefault(false)
 
         private fun pruneStaleUpdates(updatesDir: File, keepFileName: String) {
@@ -405,7 +423,10 @@ class GitHubUpdateChecker(
             )
         }
 
-        internal fun parseLatestRelease(rawJson: String): AppReleaseInfo? {
+        internal fun parseLatestRelease(
+            rawJson: String,
+            enforceHostAllowlist: Boolean = false
+        ): AppReleaseInfo? {
             val obj = JSONObject(rawJson)
             if (obj.optBoolean("draft", false)) return null
             val tag = obj.optString("tag_name").trim()
@@ -425,7 +446,8 @@ class GitHubUpdateChecker(
                 val name = asset.optString("name").trim()
                 val downloadUrl = asset.optString("browser_download_url").trim()
                 val size = asset.optLong("size", 0L)
-                if (name.isBlank() || downloadUrl.isBlank()) continue
+                if (name.isBlank() || downloadUrl.isBlank() || !isHttpsUrl(downloadUrl)) continue
+                if (enforceHostAllowlist && !isAllowedUpdateUrl(downloadUrl)) continue
 
                 val lowerName = name.lowercase(Locale.ROOT)
                 if (lowerName.endsWith(".apk")) {
@@ -575,7 +597,7 @@ class GitHubUpdateChecker(
             installedVersionCode: Long? = null,
             archiveVersionCode: Long? = null
         ): ApkSigningComparison {
-            if (!archivePackage.isNullOrBlank() && archivePackage != installedPackage) {
+            if (archivePackage.isNullOrBlank() || archivePackage != installedPackage) {
                 return ApkSigningComparison(
                     matches = false,
                     packageMismatch = true,

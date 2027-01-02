@@ -137,7 +137,13 @@ internal class ConnectionController(
                 readiness.wirelessDebuggingEnabled != false
             ) {
                 autoConnectAttemptedThisResume = true
-                val res = runCatching { adb.connectLocal(null) }.getOrNull()
+                val res = try {
+                    adb.connectLocal(null)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    null
+                }
                 if (res?.getOrDefault(false) == true && adb.isSessionConnected) {
                     uiState.update {
                         it.copy(
@@ -176,66 +182,74 @@ internal class ConnectionController(
 
     suspend fun pairAndConnect(valid: PairingParseResult.Valid) {
         operationMutex.withLock {
-            val lang = uiState.value.language
-            uiState.update {
-                it.copy(
-                    isBusy = true,
-                    adbConnectionPhase = AdbConnectionPhase.PAIRING,
-                    operationProgress = OperationProgress(
-                        title = if (lang == AppLanguage.VI) "Đang ghép đôi & kết nối ADB" else "Pairing & Connecting ADB",
-                        currentStepLabel = if (lang == AppLanguage.VI) {
-                            "Bước 1/3 • Xác thực mã ghép đôi cổng ${valid.port}..."
-                        } else {
-                            "Step 1/3 • Pairing on port ${valid.port}..."
-                        },
-                        completedSteps = 0,
-                        totalSteps = 3
-                    ),
-                    activeError = null
-                )
-            }
-            val res = adb.pairLocal(valid.port, valid.code, valid.host)
-            if (res.isSuccess && res.getOrDefault(false)) {
-                clearBankingSafeLock()
-                appendLog(
-                    LogSeverity.SUCCESS,
-                    if (lang == AppLanguage.VI) {
-                        "Ghép đôi cổng ${valid.port} thành công. Đang tự động kết nối..."
-                    } else {
-                        "Paired on port ${valid.port}. Auto-connecting..."
-                    }
-                )
-                uiState.update { it.copy(hasPairedPreviously = true, bankingApplied = false) }
-                performConnectInternal(portText = "", startStep = 1, totalSteps = 3)
-            } else {
-                val errDetail = res.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }
-                    ?: if (lang == AppLanguage.VI) {
-                        "Không xác nhận được ghép đôi. Hãy kiểm tra lại Cổng và Mã 6 số đang hiển thị."
-                    } else {
-                        "Could not confirm pairing. Verify the displayed port and 6-digit code."
-                    }
+            try {
+                val lang = uiState.value.language
                 uiState.update {
-                    OptimizationStateMapper.clearLiveDeviceState(it).copy(
-                        isBusy = false,
-                        isAdbConnected = false,
-                        adbConnectionPhase = AdbConnectionPhase.ERROR,
-                        operationProgress = null,
-                        adbStatusMessage = buildAdbStatusText(false, 0, it.language),
-                        activeError = AppErrorInfo(
-                            title = if (lang == AppLanguage.VI) "Ghép đôi ADB thất bại" else "ADB Pairing Failed",
-                            message = errDetail,
-                            source = "WirelessADB"
-                        )
+                    it.copy(
+                        isBusy = true,
+                        adbConnectionPhase = AdbConnectionPhase.PAIRING,
+                        operationProgress = OperationProgress(
+                            title = if (lang == AppLanguage.VI) "Đang ghép đôi & kết nối ADB" else "Pairing & Connecting ADB",
+                            currentStepLabel = if (lang == AppLanguage.VI) {
+                                "Bước 1/3 • Xác thực mã ghép đôi cổng ${valid.port}..."
+                            } else {
+                                "Step 1/3 • Pairing on port ${valid.port}..."
+                            },
+                            completedSteps = 0,
+                            totalSteps = 3
+                        ),
+                        activeError = null
                     )
                 }
-                appendLog(
-                    LogSeverity.ERROR,
-                    if (lang == AppLanguage.VI) {
-                        "Ghép đôi thất bại (cổng ${valid.port}): $errDetail"
-                    } else {
-                        "Pairing failed (port ${valid.port}): $errDetail"
+                val res = adb.pairLocal(valid.port, valid.code, valid.host)
+                if (res.isSuccess && res.getOrDefault(false)) {
+                    clearBankingSafeLock()
+                    appendLog(
+                        LogSeverity.SUCCESS,
+                        if (lang == AppLanguage.VI) {
+                            "Ghép đôi cổng ${valid.port} thành công. Đang tự động kết nối..."
+                        } else {
+                            "Paired on port ${valid.port}. Auto-connecting..."
+                        }
+                    )
+                    uiState.update { it.copy(hasPairedPreviously = true, bankingApplied = false) }
+                    performConnectInternal(portText = "", startStep = 1, totalSteps = 3)
+                } else {
+                    val errDetail = res.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }
+                        ?: if (lang == AppLanguage.VI) {
+                            "Không xác nhận được ghép đôi. Hãy kiểm tra lại Cổng và Mã 6 số đang hiển thị."
+                        } else {
+                            "Could not confirm pairing. Verify the displayed port and 6-digit code."
+                        }
+                    uiState.update {
+                        OptimizationStateMapper.clearLiveDeviceState(it).copy(
+                            isBusy = false,
+                            isAdbConnected = false,
+                            adbConnectionPhase = AdbConnectionPhase.ERROR,
+                            operationProgress = null,
+                            adbStatusMessage = buildAdbStatusText(false, 0, it.language),
+                            activeError = AppErrorInfo(
+                                title = if (lang == AppLanguage.VI) "Ghép đôi ADB thất bại" else "ADB Pairing Failed",
+                                message = errDetail,
+                                source = "WirelessADB"
+                            )
+                        )
                     }
-                )
+                    appendLog(
+                        LogSeverity.ERROR,
+                        if (lang == AppLanguage.VI) {
+                            "Ghép đôi thất bại (cổng ${valid.port}): $errDetail"
+                        } else {
+                            "Pairing failed (port ${valid.port}): $errDetail"
+                        }
+                    )
+                }
+            } finally {
+                uiState.update { st ->
+                    if (st.isBusy || st.operationProgress != null) {
+                        st.copy(isBusy = false, operationProgress = null)
+                    } else st
+                }
             }
         }
     }
@@ -273,97 +287,105 @@ internal class ConnectionController(
             )
         }
 
-        val port = portText.trim().toIntOrNull()
-        val res = adb.connectLocal(port)
-        val connected = res.getOrDefault(false) && adb.isSessionConnected
+        try {
+            val port = portText.trim().toIntOrNull()
+            val res = adb.connectLocal(port)
+            val connected = res.getOrDefault(false) && adb.isSessionConnected
 
-        if (connected) {
-            clearBankingSafeLock()
-            uiState.update {
-                it.copy(
-                    bankingApplied = false,
-                    adbConnectionPhase = AdbConnectionPhase.VERIFYING,
-                    operationProgress = OperationProgress(
-                        title = if (lang == AppLanguage.VI) "Đang đồng bộ thiết bị" else "Syncing Device State",
-                        currentStepLabel = if (lang == AppLanguage.VI) "Đang đọc danh sách ứng dụng..." else "Reading installed package inventory...",
-                        completedSteps = (startStep + 1).coerceAtMost(effectiveTotal - 1),
-                        totalSteps = effectiveTotal
+            if (connected) {
+                clearBankingSafeLock()
+                uiState.update {
+                    it.copy(
+                        bankingApplied = false,
+                        adbConnectionPhase = AdbConnectionPhase.VERIFYING,
+                        operationProgress = OperationProgress(
+                            title = if (lang == AppLanguage.VI) "Đang đồng bộ thiết bị" else "Syncing Device State",
+                            currentStepLabel = if (lang == AppLanguage.VI) "Đang đọc danh sách ứng dụng..." else "Reading installed package inventory...",
+                            completedSteps = (startStep + 1).coerceAtMost(effectiveTotal - 1),
+                            totalSteps = effectiveTotal
+                        )
                     )
+                }
+            }
+
+            val synced = if (connected) {
+                optimizationRunner.fetchSyncedState(
+                    refreshInventory = true,
+                    readDiagnostics = true,
+                    probeHogs = true,
+                    onInspectProgress = { done, total, label ->
+                        val ratio = if (total > 0) done.toFloat() / total.toFloat() else 0.5f
+                        val mappedStep = (startStep + 2 + (ratio * (effectiveTotal - startStep - 2)).toInt())
+                            .coerceIn(0, effectiveTotal - 1)
+                        uiState.update { st ->
+                            st.copy(
+                                operationProgress = st.operationProgress?.copy(
+                                    currentStepLabel = if (lang == AppLanguage.VI) "Kiểm tra: $label" else "Checking: $label",
+                                    completedSteps = mappedStep
+                                )
+                            )
+                        }
+                    }
+                )
+            } else {
+                null
+            }
+
+            val (nextPhase, errMsg, suggestedFix) = mapConnectionResult(connected, res, lang)
+            val auditReport = if (connected && synced != null) {
+                val preview = optimizationRunner.applySyncedState(uiState.value, synced, connectedNow = true)
+                    .copy(isAdbConnected = true)
+                withContext(Dispatchers.Default) { optimizationRunner.computeAuditReport(preview) }
+            } else null
+
+            uiState.update { state ->
+                val base = if (connected && synced != null) {
+                    optimizationRunner.applySyncedState(state, synced, connectedNow = true)
+                } else {
+                    OptimizationStateMapper.clearLiveDeviceState(state)
+                }
+                base.copy(
+                    isBusy = false,
+                    isAdbConnected = connected,
+                    adbConnectionPhase = nextPhase,
+                    hasPairedPreviously = state.hasPairedPreviously || connected || adb.hasPairedPreviously,
+                    operationProgress = null,
+                    auditReport = if (connected) auditReport else null,
+                    adbStatusMessage = buildAdbStatusText(connected, synced?.inventory?.allPackages?.size ?: 0, state.language),
+                    activeError = if (connected) null else UiErrorFormatter.buildFriendlyError(
+                        title = if (lang == AppLanguage.VI) "Kết nối ADB thất bại" else "ADB Connection Failed",
+                        rawDetail = errMsg,
+                        driver = state.driver,
+                        lang = lang,
+                        source = "WirelessADB",
+                        defaultAction = suggestedFix
+                    ),
+                    lastSuccessBanner = if (connected) {
+                        if (lang == AppLanguage.VI) "Đã kết nối ADB cục bộ thành công." else "Connected to local Wireless ADB."
+                    } else null
                 )
             }
-        }
-
-        val synced = if (connected) {
-            optimizationRunner.fetchSyncedState(
-                refreshInventory = true,
-                readDiagnostics = true,
-                probeHogs = true,
-                onInspectProgress = { done, total, label ->
-                    val ratio = if (total > 0) done.toFloat() / total.toFloat() else 0.5f
-                    val mappedStep = (startStep + 2 + (ratio * (effectiveTotal - startStep - 2)).toInt())
-                        .coerceIn(0, effectiveTotal - 1)
-                    uiState.update { st ->
-                        st.copy(
-                            operationProgress = st.operationProgress?.copy(
-                                currentStepLabel = if (lang == AppLanguage.VI) "Kiểm tra: $label" else "Checking: $label",
-                                completedSteps = mappedStep
-                            )
-                        )
+            if (connected) {
+                appendLog(
+                    LogSeverity.SUCCESS,
+                    if (lang == AppLanguage.VI) {
+                        "Đã kết nối Gỡ lỗi không dây (đọc ${synced?.inventory?.allPackages?.size ?: 0} gói)."
+                    } else {
+                        "Connected to Wireless ADB (${synced?.inventory?.allPackages?.size ?: 0} packages)."
                     }
-                }
-            )
-        } else {
-            null
-        }
-
-        val (nextPhase, errMsg, suggestedFix) = mapConnectionResult(connected, res, lang)
-        val auditReport = if (connected && synced != null) {
-            val preview = optimizationRunner.applySyncedState(uiState.value, synced, connectedNow = true)
-                .copy(isAdbConnected = true)
-            withContext(Dispatchers.Default) { optimizationRunner.computeAuditReport(preview) }
-        } else null
-
-        uiState.update { state ->
-            val base = if (connected && synced != null) {
-                optimizationRunner.applySyncedState(state, synced, connectedNow = true)
+                )
             } else {
-                OptimizationStateMapper.clearLiveDeviceState(state)
+                appendLog(
+                    LogSeverity.ERROR,
+                    if (lang == AppLanguage.VI) "Kết nối ADB thất bại: $errMsg" else "ADB connection failed: $errMsg"
+                )
             }
-            base.copy(
-                isBusy = false,
-                isAdbConnected = connected,
-                adbConnectionPhase = nextPhase,
-                hasPairedPreviously = state.hasPairedPreviously || connected || adb.hasPairedPreviously,
-                operationProgress = null,
-                auditReport = if (connected) auditReport else null,
-                adbStatusMessage = buildAdbStatusText(connected, synced?.inventory?.allPackages?.size ?: 0, state.language),
-                activeError = if (connected) null else UiErrorFormatter.buildFriendlyError(
-                    title = if (lang == AppLanguage.VI) "Kết nối ADB thất bại" else "ADB Connection Failed",
-                    rawDetail = errMsg,
-                    driver = state.driver,
-                    lang = lang,
-                    source = "WirelessADB",
-                    defaultAction = suggestedFix
-                ),
-                lastSuccessBanner = if (connected) {
-                    if (lang == AppLanguage.VI) "Đã kết nối ADB cục bộ thành công." else "Connected to local Wireless ADB."
-                } else null
-            )
-        }
-        if (connected) {
-            appendLog(
-                LogSeverity.SUCCESS,
-                if (lang == AppLanguage.VI) {
-                    "Đã kết nối Gỡ lỗi không dây (đọc ${synced?.inventory?.allPackages?.size ?: 0} gói)."
-                } else {
-                    "Connected to Wireless ADB (${synced?.inventory?.allPackages?.size ?: 0} packages)."
-                }
-            )
-        } else {
-            appendLog(
-                LogSeverity.ERROR,
-                if (lang == AppLanguage.VI) "Kết nối ADB thất bại: $errMsg" else "ADB connection failed: $errMsg"
-            )
+        } finally {
+            uiState.update { st ->
+                if (st.isBusy || st.operationProgress != null) {
+                    st.copy(isBusy = false, operationProgress = null)
+                } else st
+            }
         }
     }
 
@@ -392,56 +414,64 @@ internal class ConnectionController(
                 )
             )
         }
-        val synced = optimizationRunner.fetchSyncedState(
-            refreshInventory = true,
-            readDiagnostics = true,
-            probeHogs = true,
-            onInspectProgress = { done, total, _ ->
-                if (done >= total / 2) {
-                    uiState.update { st ->
-                        st.copy(
-                            operationProgress = st.operationProgress?.copy(
-                                currentStepLabel = if (lang == AppLanguage.VI) "2/2 • Đọc thông số pin, RAM & bộ nhớ..." else "2/2 • Reading battery, RAM & storage...",
-                                completedSteps = 1
+        try {
+            val synced = optimizationRunner.fetchSyncedState(
+                refreshInventory = true,
+                readDiagnostics = true,
+                probeHogs = true,
+                onInspectProgress = { done, total, _ ->
+                    if (done >= total / 2) {
+                        uiState.update { st ->
+                            st.copy(
+                                operationProgress = st.operationProgress?.copy(
+                                    currentStepLabel = if (lang == AppLanguage.VI) "2/2 • Đọc thông số pin, RAM & bộ nhớ..." else "2/2 • Reading battery, RAM & storage...",
+                                    completedSteps = 1
+                                )
                             )
-                        )
+                        }
                     }
                 }
-            }
-        )
-        val connectedNow = adb.isSessionConnected
-        val auditReport = if (connectedNow) {
-            val preview = optimizationRunner.applySyncedState(uiState.value, synced, connectedNow = true)
-                .copy(isAdbConnected = true)
-            withContext(Dispatchers.Default) { optimizationRunner.computeAuditReport(preview) }
-        } else null
-        uiState.update { state ->
-            val base = if (connectedNow) {
-                optimizationRunner.applySyncedState(state, synced, connectedNow = true)
-            } else {
-                OptimizationStateMapper.clearLiveDeviceState(state)
-            }
-            base.copy(
-                isBusy = false,
-                isAdbConnected = connectedNow,
-                adbConnectionPhase = if (connectedNow) AdbConnectionPhase.CONNECTED else AdbConnectionPhase.DISCONNECTED,
-                operationProgress = null,
-                auditReport = auditReport,
-                adbStatusMessage = buildAdbStatusText(
-                    connectedNow,
-                    if (connectedNow) synced.inventory?.allPackages?.size ?: state.installedPackages.size else 0,
-                    state.language
-                )
             )
-        }
-        appendLog(
-            LogSeverity.INFO,
-            if (lang == AppLanguage.VI) {
-                "Đã đồng bộ trạng thái thiết bị (${synced.inventory?.allPackages?.size ?: 0} gói)."
-            } else {
-                "Synced device state (${synced.inventory?.allPackages?.size ?: 0} packages)."
+            val connectedNow = adb.isSessionConnected
+            val auditReport = if (connectedNow) {
+                val preview = optimizationRunner.applySyncedState(uiState.value, synced, connectedNow = true)
+                    .copy(isAdbConnected = true)
+                withContext(Dispatchers.Default) { optimizationRunner.computeAuditReport(preview) }
+            } else null
+            uiState.update { state ->
+                val base = if (connectedNow) {
+                    optimizationRunner.applySyncedState(state, synced, connectedNow = true)
+                } else {
+                    OptimizationStateMapper.clearLiveDeviceState(state)
+                }
+                base.copy(
+                    isBusy = false,
+                    isAdbConnected = connectedNow,
+                    adbConnectionPhase = if (connectedNow) AdbConnectionPhase.CONNECTED else AdbConnectionPhase.DISCONNECTED,
+                    operationProgress = null,
+                    auditReport = auditReport,
+                    adbStatusMessage = buildAdbStatusText(
+                        connectedNow,
+                        if (connectedNow) synced.inventory?.allPackages?.size ?: state.installedPackages.size else 0,
+                        state.language
+                    )
+                )
             }
-        )
+            appendLog(
+                LogSeverity.INFO,
+                if (lang == AppLanguage.VI) {
+                    "Đã đồng bộ trạng thái thiết bị (${synced.inventory?.allPackages?.size ?: 0} gói)."
+                } else {
+                    "Synced device state (${synced.inventory?.allPackages?.size ?: 0} packages)."
+                }
+            )
+        } finally {
+            uiState.update { st ->
+                if (st.isBusy || st.operationProgress != null) {
+                    st.copy(isBusy = false, operationProgress = null)
+                } else st
+            }
+        }
     }
 
     companion object {

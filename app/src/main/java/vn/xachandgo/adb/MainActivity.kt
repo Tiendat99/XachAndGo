@@ -53,14 +53,13 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -120,13 +119,13 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {
-            val state by viewModel.uiState.collectAsState()
+            val state by viewModel.uiState.collectAsStateWithLifecycle()
             val isDark = when (state.themeMode) {
                 ThemeMode.DARK -> true
                 ThemeMode.LIGHT -> false
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
             }
-            SideEffect {
+            LaunchedEffect(isDark) {
                 val barStyle = if (isDark) {
                     SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
                 } else {
@@ -160,7 +159,7 @@ fun XachAndGoApp(
     notificationPermissionChecker: (Context) -> Boolean = ::hasNotificationPermission,
     onToggleNotificationPairing: ((Context, Boolean, AppLanguage) -> Unit)? = null
 ) {
-    val state by viewModel.uiState.collectAsState()
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
     val resolvedDark = isDarkTheme ?: when (state.themeMode) {
         ThemeMode.DARK -> true
         ThemeMode.LIGHT -> false
@@ -196,9 +195,8 @@ private fun XachAndGoAppContent(
     val ext = LocalAppColors.current
 
     var selectedTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
-    var showBugDialog by remember { mutableStateOf(false) }
-    var pendingSaveProfileJson by remember { mutableStateOf<String?>(null) }
-    var importedProfileJsonDraft by remember { mutableStateOf("") }
+    var showBugDialog by rememberSaveable { mutableStateOf(false) }
+    val importedProfileJsonDraft by viewModel.importedProfileJsonDraft.collectAsStateWithLifecycle()
     val saveableStateHolder = rememberSaveableStateHolder()
 
     DisposableEffect(lifecycleOwner) {
@@ -219,8 +217,7 @@ private fun XachAndGoAppContent(
     val saveProfileLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
-        val json = pendingSaveProfileJson
-        pendingSaveProfileJson = null
+        val json = viewModel.consumePendingSaveProfileJson()
         if (uri != null && !json.isNullOrBlank()) {
             val appContext = context.applicationContext
             val savedMsg = strings.profileSavedToast
@@ -262,7 +259,7 @@ private fun XachAndGoAppContent(
                         Toast.makeText(appContext, tooLargeMsg, Toast.LENGTH_SHORT).show()
                     }
                     !readResult.content.isNullOrBlank() -> {
-                        importedProfileJsonDraft = readResult.content
+                        viewModel.setImportedProfileJsonDraft(readResult.content)
                     }
                     else -> {
                         Toast.makeText(appContext, failedMsg, Toast.LENGTH_SHORT).show()
@@ -323,7 +320,7 @@ private fun XachAndGoAppContent(
         }
     }
 
-    LaunchedEffect(state.lastSuccessBanner, state.logEntries.size) {
+    LaunchedEffect(state.lastSuccessBanner) {
         if (state.lastSuccessBanner != null) {
             delay(3600)
             viewModel.clearSuccessBanner()
@@ -661,7 +658,7 @@ private fun XachAndGoAppContent(
                                 strings = strings,
                                 viewModel = viewModel,
                                 importedProfileJsonDraft = importedProfileJsonDraft,
-                                onImportedProfileJsonDraftChange = { importedProfileJsonDraft = it },
+                                onImportedProfileJsonDraftChange = { viewModel.setImportedProfileJsonDraft(it) },
                                 onPickProfileFile = {
                                     pickProfileLauncher.launch(arrayOf("application/json", "text/plain"))
                                 },
@@ -671,7 +668,7 @@ private fun XachAndGoAppContent(
                                 },
                                 onSaveProfileJson = {
                                     val json = viewModel.exportConfigProfileJson()
-                                    pendingSaveProfileJson = json
+                                    viewModel.setPendingSaveProfileJson(json)
                                     val safeModel = state.device.model.ifBlank { "device" }
                                         .replace(Regex("[^A-Za-z0-9_-]"), "_")
                                     saveProfileLauncher.launch("xachandgo_profile_${safeModel}.json")
@@ -679,8 +676,9 @@ private fun XachAndGoAppContent(
                                 onShareProfileJson = {
                                     val json = viewModel.exportConfigProfileJson()
                                     val model = state.device.model
+                                    val appContext = context.applicationContext
                                     lifecycleOwner.lifecycleScope.launch {
-                                        shareProfileJson(context, json, model)
+                                        shareProfileJson(appContext, json, model)
                                     }
                                 },
                                 onCopyLogs = {
@@ -688,8 +686,9 @@ private fun XachAndGoAppContent(
                                 },
                                 onShareLogs = {
                                     val report = DiagnosticReportBuilder.buildFullReport(state, "")
+                                    val appContext = context.applicationContext
                                     lifecycleOwner.lifecycleScope.launch {
-                                        shareDiagnosticReport(context, report)
+                                        shareDiagnosticReport(appContext, report)
                                     }
                                 },
                                 onOpenBugDialog = { showBugDialog = true },
@@ -786,7 +785,10 @@ private suspend fun shareProfileJson(context: Context, json: String, model: Stri
                 putExtra(Intent.EXTRA_SUBJECT, "Xach & Go Profile - $model")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(Intent.createChooser(shareIntent, "Share JSON Profile"))
+            context.startActivity(
+                Intent.createChooser(shareIntent, "Share JSON Profile")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
         }.onFailure {
             copyToClipboard(context, json)
         }
@@ -817,14 +819,22 @@ private suspend fun shareDiagnosticReport(context: Context, report: String) {
                 putExtra(Intent.EXTRA_SUBJECT, "Xach & Go Diagnostic Report")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(Intent.createChooser(shareIntent, "Share Log"))
+            context.startActivity(
+                Intent.createChooser(shareIntent, "Share Log")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
         }.onFailure {
             val textIntent = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_TEXT, report.take(8000))
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            runCatching { context.startActivity(Intent.createChooser(textIntent, "Share Log")) }
+            runCatching {
+                context.startActivity(
+                    Intent.createChooser(textIntent, "Share Log")
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
         }
     }.onFailure {
         val textIntent = Intent(Intent.ACTION_SEND).apply {

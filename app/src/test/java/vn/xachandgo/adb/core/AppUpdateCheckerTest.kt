@@ -143,7 +143,16 @@ class AppUpdateCheckerTest {
             FakeUpdateHttpClient(
                 textResponse = HttpTextResponse(200, "$goodSha  XachAndGo.apk\n"),
                 downloadBytes = apkBytes
-            )
+            ),
+            signingInspector = { _, _ ->
+                GitHubUpdateChecker.Companion.ApkSigningComparison(
+                    matches = true,
+                    installedVersionCode = 12L,
+                    archiveVersionCode = 13L,
+                    installedCertSha256 = "certa",
+                    downloadedCertSha256 = "certa"
+                )
+            }
         )
         assertTrue(checker.downloadAndVerifyApk(insecureRelease) is ApkDownloadResult.Error)
 
@@ -258,12 +267,22 @@ class AppUpdateCheckerTest {
         val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
         val staleFile = File(updatesDir, "old-1.0.0.apk").apply { writeText("stale") }
 
+        val matchingInspector: (android.content.Context, File) -> GitHubUpdateChecker.Companion.ApkSigningComparison = { _, _ ->
+            GitHubUpdateChecker.Companion.ApkSigningComparison(
+                matches = true,
+                installedVersionCode = 12L,
+                archiveVersionCode = 13L,
+                installedCertSha256 = "certa",
+                downloadedCertSha256 = "certa"
+            )
+        }
         val checker = GitHubUpdateChecker(
             context,
             FakeUpdateHttpClient(
                 textResponse = HttpTextResponse(200, "$goodSha  XachAndGo.apk\n"),
                 downloadBytes = apkBytes
-            )
+            ),
+            signingInspector = matchingInspector
         )
 
         assertTrue(checker.checkForUpdate("1.0.0", "../evil") is UpdateCheckResult.Error)
@@ -288,8 +307,34 @@ class AppUpdateCheckerTest {
         assertTrue(savedFile.canonicalPath.startsWith(updatesDir.canonicalPath + File.separator))
         assertFalse(staleFile.exists())
 
+        // Even when SHA-256 matches, a signing mismatch must fail closed and never land in updates/.
+        val mismatchChecker = GitHubUpdateChecker(
+            context = context,
+            httpClient = FakeUpdateHttpClient(
+                textResponse = HttpTextResponse(200, "$goodSha  XachAndGo.apk\n"),
+                downloadBytes = apkBytes
+            ),
+            signingInspector = { _, _ ->
+                GitHubUpdateChecker.Companion.ApkSigningComparison(
+                    matches = false,
+                    installedCertSha256 = "certa",
+                    downloadedCertSha256 = "evilcert"
+                )
+            }
+        )
+        val mismatchRes = mismatchChecker.downloadAndVerifyApk(traversalRelease.copy(versionName = "1.2.6"))
+        assertTrue(mismatchRes is ApkDownloadResult.Error)
+        assertFalse(File(updatesDir, "1.2.6-_XachAndGo.apk").exists())
+
         val unverifiedRelease = traversalRelease.copy(versionName = "1.2.4", sha256Url = null)
-        val unverifiedRes = checker.downloadAndVerifyApk(unverifiedRelease)
+        val unverifiedChecker = GitHubUpdateChecker(
+            context,
+            FakeUpdateHttpClient(
+                textResponse = HttpTextResponse(200, "$goodSha  XachAndGo.apk\n"),
+                downloadBytes = apkBytes
+            )
+        )
+        val unverifiedRes = unverifiedChecker.downloadAndVerifyApk(unverifiedRelease)
         assertTrue(unverifiedRes is ApkDownloadResult.Error)
 
         val progressEvents = mutableListOf<Float>()
@@ -310,7 +355,11 @@ class AppUpdateCheckerTest {
                 return true
             }
         }
-        val throttledRes = GitHubUpdateChecker(context, chattyClient).downloadAndVerifyApk(
+        val throttledRes = GitHubUpdateChecker(
+            context,
+            chattyClient,
+            signingInspector = matchingInspector
+        ).downloadAndVerifyApk(
             traversalRelease.copy(versionName = "1.2.5")
         ) { progressEvents += it }
         assertTrue(throttledRes is ApkDownloadResult.Success)
@@ -319,12 +368,17 @@ class AppUpdateCheckerTest {
         val strictHostChecker = GitHubUpdateChecker(
             context = context,
             httpClient = FakeUpdateHttpClient(HttpTextResponse(200, "$goodSha"), apkBytes),
-            enforceHostAllowlist = true
+            enforceHostAllowlist = true,
+            signingInspector = matchingInspector
         )
         val badHostRes = strictHostChecker.downloadAndVerifyApk(
             traversalRelease.copy(apkDownloadUrl = "https://evil.example/XachAndGo.apk")
         )
         assertTrue(badHostRes is ApkDownloadResult.Error)
+        val otherRepoRes = strictHostChecker.downloadAndVerifyApk(
+            traversalRelease.copy(apkDownloadUrl = "https://github.com/attacker/fake/releases/download/v1.2.3/XachAndGo.apk")
+        )
+        assertTrue(otherRepoRes is ApkDownloadResult.Error)
     }
 
     private class FakeUpdateHttpClient(

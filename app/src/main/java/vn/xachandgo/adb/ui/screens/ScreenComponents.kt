@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -52,7 +53,7 @@ fun ChevronIcon(
         targetValue = if (expanded) 180f else 0f,
         label = "chevron_rotation"
     )
-    Canvas(
+    androidx.compose.foundation.layout.Spacer(
         modifier = modifier
             .size(size)
             .graphicsLayer { rotationZ = rotation }
@@ -63,25 +64,25 @@ fun ChevronIcon(
                     base
                 }
             }
-    ) {
-        val strokeWidth = 1.8.dp.toPx()
-        val w = this.size.width
-        val h = this.size.height
-        val path = Path().apply {
-            moveTo(w * 0.24f, h * 0.36f)
-            lineTo(w * 0.50f, h * 0.64f)
-            lineTo(w * 0.76f, h * 0.36f)
-        }
-        drawPath(
-            path = path,
-            color = tint,
-            style = Stroke(
-                width = strokeWidth,
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round
-            )
-        )
-    }
+            .drawWithCache {
+                val strokeWidth = 1.8.dp.toPx()
+                val w = this.size.width
+                val h = this.size.height
+                val path = Path().apply {
+                    moveTo(w * 0.24f, h * 0.36f)
+                    lineTo(w * 0.50f, h * 0.64f)
+                    lineTo(w * 0.76f, h * 0.36f)
+                }
+                val stroke = Stroke(
+                    width = strokeWidth,
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round
+                )
+                onDrawBehind {
+                    drawPath(path = path, color = tint, style = stroke)
+                }
+            }
+    )
 }
 
 /**
@@ -178,7 +179,7 @@ fun ExpandableSectionCard(
                 }
                 ChevronIcon(
                     expanded = expanded,
-                    contentDescription = if (expanded) expandedStateLabel else collapsedStateLabel
+                    contentDescription = null
                 )
             }
 

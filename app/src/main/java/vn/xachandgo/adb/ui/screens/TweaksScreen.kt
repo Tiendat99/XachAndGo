@@ -30,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -118,12 +119,12 @@ fun TweaksScreen(
     val ext = LocalAppColors.current
     val isVi = strings.language == AppLanguage.VI
     val listState = rememberLazyListState()
-    var searchQuery by remember { mutableStateOf("") }
-    var selectedCategory by remember { mutableStateOf(TweakCategoryFilter.ALL) }
-    var showCustomNotifInput by remember { mutableStateOf(false) }
-    var showCustomDnsInput by remember { mutableStateOf(false) }
-    var customDnsInput by remember { mutableStateOf("") }
-    var lastDensityChoice by remember { mutableStateOf<String?>(null) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var selectedCategory by rememberSaveable { mutableStateOf(TweakCategoryFilter.ALL) }
+    var showCustomNotifInput by rememberSaveable { mutableStateOf(false) }
+    var showCustomDnsInput by rememberSaveable { mutableStateOf(false) }
+    var customDnsInput by rememberSaveable { mutableStateOf("") }
+    var lastDensityChoice by rememberSaveable { mutableStateOf<String?>(null) }
 
     val canMutate = state.device.isYear2020OrNewer && !state.isBusy
     val showNotifFeature = state.driver?.needsNotificationFix ?: (state.device.romRegion == RomRegion.CN)
@@ -233,8 +234,7 @@ fun TweaksScreen(
     }
 
     val filteredDriverTweaks: List<DriverTweak> = remember(
-        state.driver,
-        state.device.sdkInt,
+        state.applicableTweaks,
         effectiveCategory,
         q
     ) {
@@ -244,11 +244,11 @@ fun TweaksScreen(
                 val mappedCat = mapDriverTweakCategory(tweak.category)
                 val catOk = effectiveCategory == TweakCategoryFilter.ALL || effectiveCategory == mappedCat
                 val qOk = q.isEmpty() ||
-                    tweak.titleVi.lowercase().contains(q) ||
-                    tweak.titleEn.lowercase().contains(q) ||
-                    tweak.descVi.lowercase().contains(q) ||
-                    tweak.descEn.lowercase().contains(q) ||
-                    tweak.id.lowercase().contains(q)
+                    tweak.titleVi.lowercase(java.util.Locale.ROOT).contains(q) ||
+                    tweak.titleEn.lowercase(java.util.Locale.ROOT).contains(q) ||
+                    tweak.descVi.lowercase(java.util.Locale.ROOT).contains(q) ||
+                    tweak.descEn.lowercase(java.util.Locale.ROOT).contains(q) ||
+                    tweak.id.lowercase(java.util.Locale.ROOT).contains(q)
                 catOk && qOk
             }
     }

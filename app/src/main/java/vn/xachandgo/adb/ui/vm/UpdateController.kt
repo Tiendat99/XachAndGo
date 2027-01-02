@@ -22,12 +22,12 @@ internal class UpdateController(
 ) {
 
     private var updateJob: Job? = null
-    private var updateGeneration: Long = 0L
+    private val updateGeneration = java.util.concurrent.atomic.AtomicLong(0L)
 
     fun dismissUpdateBanner() {
         updateJob?.cancel()
         updateJob = null
-        updateGeneration++
+        updateGeneration.incrementAndGet()
         uiState.update { it.copy(updateState = UpdateUiState.Idle) }
     }
 
@@ -37,12 +37,12 @@ internal class UpdateController(
             return
         }
         updateJob?.cancel()
-        val token = ++updateGeneration
+        val token = updateGeneration.incrementAndGet()
         updateJob = scope.launch {
             val lang = uiState.value.language
             uiState.update { it.copy(updateState = UpdateUiState.Checking) }
             val res = updateChecker.checkForUpdate(BuildConfig.VERSION_NAME, BuildConfig.GITHUB_REPO)
-            if (token != updateGeneration) return@launch
+            if (token != updateGeneration.get()) return@launch
             when (res) {
                 is UpdateCheckResult.UpdateAvailable -> {
                     uiState.update { it.copy(updateState = UpdateUiState.Available(res.release)) }
@@ -85,19 +85,19 @@ internal class UpdateController(
             return
         }
         updateJob?.cancel()
-        val token = ++updateGeneration
+        val token = updateGeneration.incrementAndGet()
         updateJob = scope.launch {
             val lang = uiState.value.language
             uiState.update { it.copy(updateState = UpdateUiState.Downloading(release, 0f)) }
             val result = updateChecker.downloadAndVerifyApk(release) { progress ->
-                if (token != updateGeneration) return@downloadAndVerifyApk
+                if (token != updateGeneration.get()) return@downloadAndVerifyApk
                 uiState.update { state ->
                     if (state.updateState is UpdateUiState.Downloading) {
                         state.copy(updateState = UpdateUiState.Downloading(release, progress))
                     } else state
                 }
             }
-            if (token != updateGeneration) return@launch
+            if (token != updateGeneration.get()) return@launch
             when (result) {
                 is ApkDownloadResult.Success -> {
                     uiState.update {
@@ -136,12 +136,7 @@ internal class UpdateController(
                 is ApkDownloadResult.Error -> {
                     uiState.update {
                         it.copy(
-                            updateState = UpdateUiState.Error(result.message),
-                            activeError = AppErrorInfo(
-                                title = if (lang == AppLanguage.VI) "Tải bản cập nhật thất bại" else "Update Download Failed",
-                                message = result.message,
-                                source = "Updater"
-                            )
+                            updateState = UpdateUiState.Error(result.message)
                         )
                     }
                     appendLog(

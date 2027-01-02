@@ -275,10 +275,11 @@ class WirelessPairingNotificationService : Service() {
                 }
             }
             isError && !statusOverride.isNullOrBlank() -> {
+                val safeStatus = vn.xachandgo.adb.core.DiagnosticReportBuilder.sanitizeText(statusOverride!!)
                 if (currentLanguage == AppLanguage.VI) {
-                    "Ghép đôi chưa thành công" to statusOverride!!
+                    "Ghép đôi chưa thành công" to safeStatus
                 } else {
-                    "Pairing Failed" to statusOverride!!
+                    "Pairing Failed" to safeStatus
                 }
             }
             pairingPort != null -> {

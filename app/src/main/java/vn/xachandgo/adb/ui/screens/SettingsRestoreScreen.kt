@@ -27,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -81,8 +82,8 @@ fun SettingsRestoreScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val isVi = strings.language == AppLanguage.VI
-    var showProfileBackup by remember { mutableStateOf(false) }
-    var showAdvancedDiagnostics by remember { mutableStateOf(false) }
+    var showProfileBackup by rememberSaveable { mutableStateOf(false) }
+    var showAdvancedDiagnostics by rememberSaveable { mutableStateOf(false) }
     var showLogsCopiedHint by remember { mutableStateOf(false) }
     var showProfileCopiedHint by remember { mutableStateOf(false) }
     var preflightReport by remember { mutableStateOf(SecurityPreflightInspector.inspect(context)) }
@@ -574,7 +575,11 @@ fun SettingsRestoreScreen(
             ) {
                 SpecRow(
                     label = strings.labelAndroidSdk,
-                    value = "API ${state.device.sdkInt} (first: API ${state.device.firstApiLevel})"
+                    value = if (isVi) {
+                        "API ${state.device.sdkInt} (gốc: API ${state.device.firstApiLevel})"
+                    } else {
+                        "API ${state.device.sdkInt} (first: API ${state.device.firstApiLevel})"
+                    }
                 )
                 SpecRow(
                     label = strings.labelDriverProfile,

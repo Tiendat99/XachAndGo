@@ -39,7 +39,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -203,9 +205,9 @@ private fun ConnectionHeroCard(
     onOpenAboutPhoneSettings: () -> Unit
 ) {
     val ext = LocalAppColors.current
-    var showManualPair by remember { mutableStateOf(false) }
-    var pairPortInput by remember { mutableStateOf(state.discoveredPairingPort?.toString().orEmpty()) }
-    var userEditedPort by remember { mutableStateOf(false) }
+    var showManualPair by rememberSaveable { mutableStateOf(false) }
+    var pairPortInput by rememberSaveable { mutableStateOf(state.discoveredPairingPort?.toString().orEmpty()) }
+    var userEditedPort by rememberSaveable { mutableStateOf(false) }
     var pairCodeInput by remember { mutableStateOf("") }
 
     // Only auto-fill mDNS discovered port if the user hasn't manually edited the field.
@@ -303,8 +305,8 @@ private fun ConnectionHeroCard(
                 },
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = ext.accentGreen,
-                    contentColor = Color.White
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
                 ),
                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
                 modifier = Modifier
@@ -415,8 +417,8 @@ private fun ConnectionHeroCard(
                         onClick = { viewModel.pairWirelessAdb(pairPortInput, pairCodeInput) },
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = ext.accentGreen,
-                            contentColor = Color.White
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -439,8 +441,8 @@ private fun OptimizationSummaryCard(
 ) {
     val ext = LocalAppColors.current
     val isVi = strings.language == AppLanguage.VI
-    var showAuditDetails by remember { mutableStateOf(false) }
-    var showAppliedAuditItems by remember { mutableStateOf(false) }
+    var showAuditDetails by rememberSaveable { mutableStateOf(false) }
+    var showAppliedAuditItems by rememberSaveable { mutableStateOf(false) }
 
     val audit = state.auditReport
     val selectedRecs = state.effectiveSelectedRecommendations
@@ -642,11 +644,7 @@ private fun OptimizationSummaryCard(
                         }
                         ChevronIcon(
                             expanded = showAuditDetails,
-                            contentDescription = if (showAuditDetails) {
-                                if (isVi) "Thu gọn danh sách đề xuất" else "Collapse recommendations"
-                            } else {
-                                if (isVi) "Mở rộng danh sách đề xuất" else "Expand recommendations"
-                            }
+                            contentDescription = null
                         )
                     }
 
@@ -738,7 +736,15 @@ private fun OptimizationSummaryCard(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
                                         .clickable(role = Role.Button) { showAppliedAuditItems = !showAppliedAuditItems }
+                                        .semantics {
+                                            stateDescription = if (showAppliedAuditItems) {
+                                                if (isVi) "Đang mở rộng" else "Expanded"
+                                            } else {
+                                                if (isVi) "Đang thu gọn" else "Collapsed"
+                                            }
+                                        }
                                         .padding(vertical = 8.dp)
                                         .testTag("btn_toggle_audit_done"),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -758,11 +764,7 @@ private fun OptimizationSummaryCard(
                                         expanded = showAppliedAuditItems,
                                         size = 16.dp,
                                         tint = ext.successContent,
-                                        contentDescription = if (showAppliedAuditItems) {
-                                            if (isVi) "Ẩn mục đã xong" else "Hide completed items"
-                                        } else {
-                                            if (isVi) "Hiện mục đã xong" else "Show completed items"
-                                        }
+                                        contentDescription = null
                                     )
                                 }
 
@@ -852,8 +854,8 @@ private fun OptimizationSummaryCard(
                 },
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = ext.accentGreen,
-                    contentColor = Color.White,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                     disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
                     disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
                 ),

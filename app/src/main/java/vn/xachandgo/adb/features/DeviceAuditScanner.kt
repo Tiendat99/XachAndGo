@@ -441,11 +441,15 @@ object DeviceAuditScanner {
         )
     }
 
+    private val REFRESH_RATE_REGEX = Regex(
+        "\\b(?:fps|refreshRate|vsyncRate|renderFrameRate)\\s*[=:]\\s*(\\d+(?:\\.\\d+)?)",
+        RegexOption.IGNORE_CASE
+    )
+
     fun parseSupportedRefreshRates(dumpsysDisplayOutput: String): List<Int> {
         if (dumpsysDisplayOutput.isBlank()) return emptyList()
         val found = sortedSetOf<Int>()
-        val regex = Regex("\\b(?:fps|refreshRate|vsyncRate|renderFrameRate)\\s*[=:]\\s*(\\d+(?:\\.\\d+)?)", RegexOption.IGNORE_CASE)
-        regex.findAll(dumpsysDisplayOutput).forEach { match ->
+        REFRESH_RATE_REGEX.findAll(dumpsysDisplayOutput).forEach { match ->
             val fps = match.groupValues[1].toDoubleOrNull() ?: return@forEach
             val snapped = when {
                 fps in 58.0..62.0 -> 60
@@ -455,6 +459,7 @@ object DeviceAuditScanner {
                 fps in 118.0..122.0 -> 120
                 fps in 140.0..146.0 -> 144
                 fps in 162.0..168.0 -> 165
+                fps in 182.0..188.0 -> 185
                 else -> null
             }
             if (snapped != null) found += snapped

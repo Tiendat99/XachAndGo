@@ -111,6 +111,7 @@ internal class OptimizationRunner(
         source: String,
         explicitNotifTargets: List<String>? = null,
         requireYear2020: Boolean = true,
+        skipVerificationAfterSuccess: Boolean = false,
         onSuccessMark: (() -> Unit)? = null,
         block: suspend () -> ShellResult
     ) = executor.runSingleTrackedAction(
@@ -122,6 +123,7 @@ internal class OptimizationRunner(
         source = source,
         explicitNotifTargets = explicitNotifTargets,
         requireYear2020 = requireYear2020,
+        skipVerificationAfterSuccess = skipVerificationAfterSuccess,
         onSuccessMark = onSuccessMark,
         block = block
     )

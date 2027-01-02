@@ -7,6 +7,13 @@ on:
     branches: [ main, master, develop ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   validate-and-build:
     runs-on: ubuntu-latest
@@ -82,7 +89,7 @@ jobs:
       - name: Run unit, Robolectric & Compose tests + Lint
         run: |
           chmod +x gradlew
-          ./gradlew testGithubDebugUnitTest lintGithubDebug --no-daemon -PXACHANDGO_DRIVER_BASE_URL="$XACHANDGO_DRIVER_BASE_URL"
+          ./gradlew testGithubDebugUnitTest lintGithubDebug lintGithubRelease --no-daemon -PXACHANDGO_DRIVER_BASE_URL="$XACHANDGO_DRIVER_BASE_URL"
 
       - name: Build Debug, Release, AndroidTest & F-Droid APKs
         run: |

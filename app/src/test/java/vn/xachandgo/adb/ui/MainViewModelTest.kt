@@ -258,7 +258,8 @@ class MainViewModelTest {
         updater.downloadResult = ApkDownloadResult.Error("SHA-256 mismatch")
         vm.downloadUpdate(release)
         awaitCondition { vm.uiState.value.updateState is UpdateUiState.Error }
-        assertNotNull(vm.uiState.value.activeError)
+        assertNull(vm.uiState.value.activeError)
+        assertEquals("SHA-256 mismatch", (vm.uiState.value.updateState as UpdateUiState.Error).message)
 
         vm.dismissUpdateBanner()
         assertEquals(UpdateUiState.Idle, vm.uiState.value.updateState)
@@ -361,19 +362,20 @@ class MainViewModelTest {
         var dnsSetAttempted = false
         var animScale = "1.0"
         var locale = "zh-CN"
-        var whitelisted = false
+        val whitelistedPkgs = mutableSetOf<String>()
         var failLocale = false
 
         adb.isSessionConnected = true
         adb.handler = { cmd ->
             when {
                 cmd.contains("dumpsys deviceidle whitelist +") -> {
-                    whitelisted = true
+                    Regex("dumpsys deviceidle whitelist \\+([\\w.]+)").findAll(cmd)
+                        .forEach { whitelistedPkgs += it.groupValues[1] }
                     ShellResult(0, "")
                 }
                 cmd == "dumpsys deviceidle whitelist" -> ShellResult(
                     0,
-                    if (whitelisted) "user,com.google.android.gms,1000\nuser,com.zing.zalo,1001" else ""
+                    whitelistedPkgs.joinToString("\n") { "user,$it,1000" }
                 )
                 cmd.contains("private_dns_specifier") || cmd.contains("dns.adguard-dns.com") -> {
                     if (cmd.startsWith("settings put ") || cmd.contains("dns.adguard-dns.com")) {
@@ -565,7 +567,10 @@ class MainViewModelTest {
         var blur = "0"
         var minHz = ""
         var peakHz = ""
+        var dozeLight = ""
         var dozeInactive = ""
+        var dozeSensing = ""
+        var dozeLocating = ""
         val disabled = mutableSetOf<String>()
 
         adb.isSessionConnected = true
@@ -593,9 +598,21 @@ class MainViewModelTest {
                 cmd == "settings get system peak_refresh_rate" -> ShellResult(0, peakHz)
                 cmd.contains("peak_refresh_rate 120.0") -> { minHz = "120.0"; peakHz = "120.0"; ShellResult(0, "") }
                 cmd.contains("delete system peak_refresh_rate") -> { minHz = ""; peakHz = ""; ShellResult(0, "") }
+                cmd == "cmd device_config get device_idle light_after_inactive_to" -> ShellResult(0, dozeLight)
                 cmd == "cmd device_config get device_idle inactive_to" -> ShellResult(0, dozeInactive)
-                cmd.contains("inactive_to 300000") -> { dozeInactive = "300000"; ShellResult(0, "") }
+                cmd == "cmd device_config get device_idle sensing_to" -> ShellResult(0, dozeSensing)
+                cmd == "cmd device_config get device_idle locating_to" -> ShellResult(0, dozeLocating)
+                cmd.contains("inactive_to 300000") -> {
+                    dozeLight = "60000"
+                    dozeInactive = "300000"
+                    dozeSensing = "0"
+                    dozeLocating = "0"
+                    ShellResult(0, "")
+                }
+                cmd.contains("delete device_idle light_after_inactive_to") -> { dozeLight = ""; ShellResult(0, "") }
                 cmd.contains("delete device_idle inactive_to") -> { dozeInactive = ""; ShellResult(0, "") }
+                cmd.contains("delete device_idle sensing_to") -> { dozeSensing = ""; ShellResult(0, "") }
+                cmd.contains("delete device_idle locating_to") -> { dozeLocating = ""; ShellResult(0, "") }
                 cmd == "dumpsys battery" -> ShellResult(0, "level: 90\ntemperature: 320")
                 else -> ShellResult(0, "")
             }
@@ -1379,7 +1396,7 @@ class MainViewModelTest {
             initialDevice = TestFixtures.device(),
             autoLoadDriver = true
         )
-        awaitCondition { vm.uiState.value.driver != null }
+        awaitCondition { vm.uiState.value.driver != null && !vm.uiState.value.isDriverLoading }
 
         vm.syncConnectionState()
         awaitCondition { vm.uiState.value.isAdbConnected && "com.android.settings" in vm.uiState.value.installedPackages }

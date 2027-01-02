@@ -202,9 +202,19 @@ class LocalAdbManager internal constructor(
             ensureCredentialsLoaded()
             val cleanCode = pairingCode.trim()
             val discoveredHost = existingDiscoveryOrNull()?.state?.value?.pairingEndpoint?.host
+            val localSet = LocalEndpointSelector.collectLocalInterfaceAddresses()
+            val rawHost = host?.let { LocalEndpointSelector.stripIpv6Zone(it) }?.takeIf { it.isNotBlank() }
+            if (rawHost != null && !LocalEndpointSelector.isLocalHostAddress(rawHost, localSet)) {
+                return@withLock Result.failure(
+                    AdbFailureException(
+                        AdbErrorKind.UNKNOWN,
+                        "Từ chối ghép đôi với địa chỉ không phải thiết bị cục bộ ($rawHost)."
+                    )
+                )
+            }
             val candidates = listOfNotNull(
-                host?.let { LocalEndpointSelector.stripIpv6Zone(it) }?.takeIf { it.isNotBlank() },
-                discoveredHost?.takeIf { it.isNotBlank() },
+                rawHost,
+                discoveredHost?.takeIf { it.isNotBlank() && LocalEndpointSelector.isLocalHostAddress(it, localSet) },
                 "127.0.0.1"
             ).distinct()
 
@@ -346,6 +356,11 @@ class LocalAdbManager internal constructor(
                 "",
                 "Luồng ADB bị đóng (Stream closed): ${e.message ?: "Kết nối tới adbd bị ngắt"}"
             )
+        } catch (e: SocketTimeoutException) {
+            // Do not silently reconnect/retry on a slow command timeout.
+            ShellResult(-1, "", e.message ?: "Hết thời gian chờ lệnh ADB.")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Throwable) {
             if (e is InterruptedException) {
                 Thread.currentThread().interrupt()
@@ -376,7 +391,19 @@ class LocalAdbManager internal constructor(
     }
 
     private fun connectWithCandidates(hostHint: String?, port: Int): Boolean {
-        val candidates = LocalEndpointSelector.buildConnectCandidates(hostHint, preferLoopback = true)
+        val localSet = LocalEndpointSelector.collectLocalInterfaceAddresses()
+        val rawHint = hostHint?.let { LocalEndpointSelector.stripIpv6Zone(it) }?.takeIf { it.isNotBlank() }
+        if (rawHint != null && !LocalEndpointSelector.isLocalHostAddress(rawHint, localSet)) {
+            throw AdbFailureException(
+                AdbErrorKind.UNKNOWN,
+                "Từ chối kết nối tới địa chỉ không phải thiết bị cục bộ ($rawHint)."
+            )
+        }
+        val candidates = LocalEndpointSelector.buildConnectCandidates(rawHint, preferLoopback = true)
+            .filter { LocalEndpointSelector.isLocalHostAddress(it, localSet) }
+        if (candidates.isEmpty()) {
+            throw AdbFailureException(AdbErrorKind.UNKNOWN, "Không có địa chỉ cục bộ hợp lệ để kết nối ADB.")
+        }
         var lastError: Throwable? = null
         for (candidate in candidates) {
             resetConnectionAndShell()
@@ -632,7 +659,7 @@ class LocalAdbManager internal constructor(
     private fun loadOrCreateCredentials(): Pair<PrivateKey, Certificate> {
         var encryptedLoadFailed = false
         if (encryptedKeyFile.exists() && certFile.exists() && keyCipher.supportsEncryption) {
-            val loaded = runCatching {
+            val loaded = try {
                 val plainBytes = keyCipher.decrypt(encryptedKeyFile.readBytes())
                 try {
                     val kf = KeyFactory.getInstance("RSA")
@@ -643,15 +670,21 @@ class LocalAdbManager internal constructor(
                 } finally {
                     plainBytes.fill(0)
                 }
-            }.getOrNull()
+            } catch (e: Throwable) {
+                if (isPermanentKeyLoss(e)) {
+                    encryptedLoadFailed = true
+                    encryptedKeyFile.delete()
+                    null
+                } else {
+                    throw e
+                }
+            }
             if (loaded != null) {
                 if (keyFile.exists()) {
                     keyFile.delete()
                 }
                 return loaded
             }
-            encryptedLoadFailed = true
-            encryptedKeyFile.delete()
         }
 
         if (!encryptedLoadFailed && !encryptedKeyFile.exists() && keyFile.exists() && certFile.exists()) {
@@ -893,23 +926,25 @@ internal class AndroidKeystoreAdbKeyCipher(
 ) : AdbKeyCipher {
 
     @Volatile
-    private var keyStoreAvailable: Boolean? = null
+    private var keyStoreMissing: Boolean = false
 
     private fun resolveKeyStoreOrNull(): KeyStore? {
-        val cached = keyStoreAvailable
-        if (cached == false) return null
+        if (keyStoreMissing) return null
         return try {
-            KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }.also {
-                keyStoreAvailable = true
+            KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        } catch (e: java.security.KeyStoreException) {
+            // Only cache unavailability when the provider genuinely does not exist (JVM/Robolectric).
+            if (e.message?.contains("not found", ignoreCase = true) == true) {
+                keyStoreMissing = true
+                null
+            } else {
+                throw e
             }
-        } catch (_: Throwable) {
-            keyStoreAvailable = false
-            null
         }
     }
 
     override val supportsEncryption: Boolean
-        get() = resolveKeyStoreOrNull() != null
+        get() = runCatching { resolveKeyStoreOrNull() != null }.getOrDefault(false)
 
     override fun encrypt(plain: ByteArray): ByteArray {
         val ks = resolveKeyStoreOrNull() ?: return plain.copyOf()
@@ -921,7 +956,7 @@ internal class AndroidKeystoreAdbKeyCipher(
         val ks = resolveKeyStoreOrNull()
             ?: throw GeneralSecurityException("AndroidKeyStore unavailable to decrypt ADB key")
         val entry = ks.getEntry(alias, null) as? KeyStore.SecretKeyEntry
-            ?: throw GeneralSecurityException("AndroidKeyStore wrapping key missing for alias $alias")
+            ?: throw MissingKeyAliasException("AndroidKeyStore wrapping key missing for alias $alias")
         return AdbKeyEnvelope.decryptWithKey(entry.secretKey, blob)
     }
 
@@ -946,5 +981,21 @@ internal class AndroidKeystoreAdbKeyCipher(
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         const val KEY_ALIAS = "xachandgo_adb_key_wrap"
     }
+}
+
+internal class MissingKeyAliasException(message: String) : GeneralSecurityException(message)
+
+internal fun isPermanentKeyLoss(t: Throwable): Boolean {
+    var cur: Throwable? = t
+    while (cur != null) {
+        if (cur is MissingKeyAliasException ||
+            cur is android.security.keystore.KeyPermanentlyInvalidatedException ||
+            cur is javax.crypto.AEADBadTagException
+        ) {
+            return true
+        }
+        cur = cur.cause
+    }
+    return false
 }
 

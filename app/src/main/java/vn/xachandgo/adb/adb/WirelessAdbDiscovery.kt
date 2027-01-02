@@ -493,8 +493,13 @@ class WirelessAdbDiscovery(
 
         val port = serviceInfo.port
         if (port !in 1..65535) return
-        @Suppress("DEPRECATION")
-        val resolvedAddr: InetAddress? = serviceInfo.host
+        val resolvedAddr: InetAddress? = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val addrs = serviceInfo.hostAddresses
+            addrs.firstOrNull { it is Inet4Address } ?: addrs.firstOrNull() ?: @Suppress("DEPRECATION") serviceInfo.host
+        } else {
+            @Suppress("DEPRECATION")
+            serviceInfo.host
+        }
         val resolvedIp = resolvedAddr?.hostAddress?.let { LocalEndpointSelector.stripIpv6Zone(it) }
         val localSet = localAddressesProvider()
         if (!LocalEndpointSelector.isLocalHostAddress(resolvedIp, localSet)) {

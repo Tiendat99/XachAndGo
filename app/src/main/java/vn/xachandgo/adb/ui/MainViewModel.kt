@@ -66,6 +66,7 @@ class MainViewModel(
     private val engine = OptimizationEngine(adb, snapshotManager)
     private val operationMutex = Mutex()
     private val driverMutex = Mutex()
+    private val userOperationInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
     private var customNotifAuditJob: Job? = null
 
     private val sessionFlags = OptimizationSessionFlags(
@@ -88,6 +89,25 @@ class MainViewModel(
         )
     )
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
+
+    @Volatile
+    private var pendingSaveProfileJson: String? = null
+    private val _importedProfileJsonDraft = MutableStateFlow("")
+    val importedProfileJsonDraft: StateFlow<String> = _importedProfileJsonDraft.asStateFlow()
+
+    fun setPendingSaveProfileJson(json: String?) {
+        pendingSaveProfileJson = json
+    }
+
+    fun consumePendingSaveProfileJson(): String? {
+        val current = pendingSaveProfileJson
+        pendingSaveProfileJson = null
+        return current
+    }
+
+    fun setImportedProfileJsonDraft(draft: String) {
+        _importedProfileJsonDraft.value = draft
+    }
 
     private val updateController = UpdateController(
         updateChecker = updateChecker,
@@ -275,7 +295,10 @@ class MainViewModel(
             _uiState.update { cur ->
                 if (cur.customNotifInput == snapshot.customNotifInput &&
                     cur.installedPackages === snapshot.installedPackages &&
-                    cur.selectedPreset == snapshot.selectedPreset
+                    cur.selectedPreset == snapshot.selectedPreset &&
+                    cur.driver === snapshot.driver &&
+                    cur.featureStatuses === snapshot.featureStatuses &&
+                    cur.tweakStatuses === snapshot.tweakStatuses
                 ) cur.copy(auditReport = report) else cur
             }
         }
@@ -363,15 +386,13 @@ class MainViewModel(
         val curState = _uiState.value
         if (!checkYear2020SafetyGate(curState.device, curState.language)) return
         val valid = connectionController.validatePairingInput(portText, code, _uiState.value.language) ?: return
-        if (_uiState.value.isBusy) return
-        viewModelScope.launch { connectionController.pairAndConnect(valid) }
+        launchExclusiveUserOperation { connectionController.pairAndConnect(valid) }
     }
 
     fun connectWirelessAdb(portText: String = "") {
         val curState = _uiState.value
         if (!checkYear2020SafetyGate(curState.device, curState.language)) return
-        if (curState.isBusy) return
-        viewModelScope.launch { connectionController.connectWirelessAdb(portText) }
+        launchExclusiveUserOperation { connectionController.connectWirelessAdb(portText) }
     }
 
     fun refreshDeviceStatus() {
@@ -385,8 +406,7 @@ class MainViewModel(
         extraNotifPackages: List<String>,
         includeArt: Boolean = false
     ) {
-        if (_uiState.value.isBusy) return
-        viewModelScope.launch { optimizationRunner.applyPreset(preset, extraNotifPackages, includeArt) }
+        launchExclusiveUserOperation { optimizationRunner.applyPreset(preset, extraNotifPackages, includeArt) }
     }
 
     fun applyAuditRecommendations(extraNotifPackages: List<String>) {
@@ -402,23 +422,19 @@ class MainViewModel(
             applyPreset(snapshotState.selectedPreset, extraNotifPackages, snapshotState.includeArtInOneTap)
             return
         }
-        if (snapshotState.isBusy) return
-        viewModelScope.launch { optimizationRunner.applyAuditRecommendations(extraNotifPackages) }
+        launchExclusiveUserOperation { optimizationRunner.applyAuditRecommendations(extraNotifPackages) }
     }
 
     fun debloatAllRecommended() {
-        if (_uiState.value.isBusy) return
-        viewModelScope.launch { optimizationRunner.debloatAllRecommended() }
+        launchExclusiveUserOperation { optimizationRunner.debloatAllRecommended() }
     }
 
     fun restrictAllBatteryHogs() {
-        if (_uiState.value.isBusy) return
-        viewModelScope.launch { optimizationRunner.restrictAllBatteryHogs() }
+        launchExclusiveUserOperation { optimizationRunner.restrictAllBatteryHogs() }
     }
 
     fun restoreAllManagedApps() {
-        if (_uiState.value.isBusy) return
-        viewModelScope.launch { optimizationRunner.restoreAllManagedApps() }
+        launchExclusiveUserOperation { optimizationRunner.restoreAllManagedApps() }
     }
 
     // --- Individual Feature & Package Actions ---
@@ -599,6 +615,7 @@ class MainViewModel(
             if (isVi) "Tự đóng ADB & Kết thúc" else "Close ADB & Finish",
             detail,
             requireYear2020 = false,
+            skipVerificationAfterSuccess = true,
             onSuccessMark = {
                 setBankingSafeLock(true)
                 connectionController.autoConnectAttemptedThisResume = true
@@ -726,8 +743,7 @@ class MainViewModel(
     }
 
     fun rollbackAll() {
-        if (_uiState.value.isBusy) return
-        viewModelScope.launch { optimizationRunner.rollbackAll() }
+        launchExclusiveUserOperation { optimizationRunner.rollbackAll() }
     }
 
     // --- App Updates ---
@@ -759,8 +775,7 @@ class MainViewModel(
                 fixNotifications(validPkgs)
             }
             AppGroupContext.BATTERY_RESTRICT -> {
-                if (_uiState.value.isBusy) return
-                viewModelScope.launch { profileController.applyBatteryRestrictGroup(group, validPkgs, lang) }
+                launchExclusiveUserOperation { profileController.applyBatteryRestrictGroup(group, validPkgs, lang) }
             }
         }
     }
@@ -769,12 +784,23 @@ class MainViewModel(
         profileController.exportConfigProfileJson(profileName)
 
     fun importAndApplyProfile(jsonText: String, applyToDevice: Boolean = true) {
-        if (_uiState.value.isBusy) return
+        if (_uiState.value.isBusy || userOperationInFlight.get()) return
         if (profileController.rejectIfOversized(jsonText, _uiState.value.language)) return
-        viewModelScope.launch { profileController.importAndApplyProfile(jsonText, applyToDevice) }
+        launchExclusiveUserOperation { profileController.importAndApplyProfile(jsonText, applyToDevice) }
     }
 
     // --- Shared Facade Helpers ---
+
+    private fun launchExclusiveUserOperation(block: suspend () -> Unit) {
+        if (_uiState.value.isBusy || !userOperationInFlight.compareAndSet(false, true)) return
+        viewModelScope.launch {
+            try {
+                block()
+            } finally {
+                userOperationInFlight.set(false)
+            }
+        }
+    }
 
     private fun runFeatureAction(
         featureId: FeatureId,
@@ -783,11 +809,12 @@ class MainViewModel(
         targetPhaseOnSuccess: ApplyPhase = ApplyPhase.APPLIED,
         explicitNotifTargets: List<String>? = null,
         requireYear2020: Boolean = true,
+        skipVerificationAfterSuccess: Boolean = false,
         onSuccessMark: (() -> Unit)? = null,
         block: suspend () -> ShellResult
     ) = runSingleTrackedAction(
         featureId, null, label, successDetail, targetPhaseOnSuccess,
-        featureId.name, explicitNotifTargets, requireYear2020, onSuccessMark, block
+        featureId.name, explicitNotifTargets, requireYear2020, skipVerificationAfterSuccess, onSuccessMark, block
     )
 
     private fun runSingleTrackedAction(
@@ -799,14 +826,14 @@ class MainViewModel(
         source: String,
         explicitNotifTargets: List<String>? = null,
         requireYear2020: Boolean = true,
+        skipVerificationAfterSuccess: Boolean = false,
         onSuccessMark: (() -> Unit)? = null,
         block: suspend () -> ShellResult
     ) {
-        if (_uiState.value.isBusy) return
-        viewModelScope.launch {
+        launchExclusiveUserOperation {
             optimizationRunner.runSingleTrackedAction(
                 featureId, tweakId, label, successDetail, targetPhaseOnSuccess,
-                source, explicitNotifTargets, requireYear2020, onSuccessMark, block
+                source, explicitNotifTargets, requireYear2020, skipVerificationAfterSuccess, onSuccessMark, block
             )
         }
     }
@@ -817,8 +844,7 @@ class MainViewModel(
         requireYear2020: Boolean = true,
         block: suspend () -> ShellResult
     ) {
-        if (_uiState.value.isBusy) return
-        viewModelScope.launch {
+        launchExclusiveUserOperation {
             optimizationRunner.runPackageAction(label, refreshInventoryOnSuccess, requireYear2020, block)
         }
     }
