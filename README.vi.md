@@ -119,8 +119,10 @@ Toàn bộ 15 hồ sơ OEM nằm trong [`drivers/manifest.json`](drivers/manifes
 3. Dùng **Ghép đôi qua thông báo** (hoặc nhập Cổng + Mã 6 số thủ công) -> **Ghép đôi & Kết nối**. Những lần sau chỉ cần bấm **Kết nối ADB ngay**.
 4. Chọn chế độ 1 chạm (**Khuyên dùng**, **Tiết kiệm pin**, **Mượt & Game**) -> bấm **Tối ưu**, sau đó bấm **Tự đóng ADB & Kết thúc** và kiểm tra mục **Pre-flight Check** trong Cài đặt trước khi mở app Ngân hàng / VNeID.
 
-> [!NOTE]
-> **Khi nâng cấp từ v1.x (`vn.droidtune.adb`):** Từ bản **v2.0.0**, ứng dụng chuyển sang mã gói riêng `vn.xachandgo.adb`. Nếu máy đang cài `v1.x`, hãy hoàn tác các thay đổi nếu cần, cài bản mới nhất rồi gỡ bản cũ `vn.droidtune.adb` một lần. Từ `v2.0.0` trở đi mọi bản phát hành đều dùng chung `vn.xachandgo.adb` và khóa ký cố định để cập nhật trực tiếp trong app.
+> [!IMPORTANT]
+> **Nâng cấp từ `v2.0.0–v3.0.1` (Đổi khóa ký từ `v3.1.0`):** Do khóa ký cũ đã bị thất lạc, từ bản **`v3.1.0+`** ứng dụng dùng chứng chỉ **RSA-4096** cố định mới (hiệu lực đến năm 2054):
+> - **Cert SHA-256 (`v3.1.0+`):** `93f7ccc922b14e5ec180ab67240ae9e18aeb6d2aeff5728c3b8ac7ae49267422`
+> - **Thao tác 1 lần duy nhất:** Android không cho cài đè khi khác chữ ký. Hãy hoàn tác các thay đổi nếu cần, gỡ bản `v2.0.0–v3.0.1` (hoặc `v1.x` `vn.droidtune.adb`), rồi cài `v3.1.0`. Từ `v3.1.0` trở đi mọi bản phát hành đều dùng chung khóa này để cập nhật mượt qua app, Obtainium và IzzyOnDroid.
 
 ---
 

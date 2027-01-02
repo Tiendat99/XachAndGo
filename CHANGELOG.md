@@ -2,6 +2,19 @@
 
 All notable changes to **Xach & Go** (`vn.xachandgo.adb`) are documented in this file.
 
+## [3.1.0] - 2027-01-02
+
+### Breaking Change — Signing Key Rotation
+- **New Permanent Release Key (`RSA-4096`, `PKCS12`, valid until 2054-05-20)**: Rotated signing key after the legacy keystore was lost.
+  - **New Signing Certificate SHA-256**: `93f7ccc922b14e5ec180ab67240ae9e18aeb6d2aeff5728c3b8ac7ae49267422`
+  - **Previous Certificate SHA-256 (`v2.0.0–v3.0.1`)**: `073dbf5580b99e1d0a124f641157c2c1517c8b285c97be6bbd98d4b5c555ffb9`
+  - **Action required for existing users**: Android blocks in-place upgrades across different signing certificates. Uninstall `v2.0.0–v3.0.1` once (after restoring any tweaks you want to revert), then install `v3.1.0`. All `v3.1.0+` releases share the new certificate for seamless in-app and Obtainium/IzzyOnDroid updates.
+
+### CI/CD & Documentation Cleanup
+- Migrated GitHub Actions signing strictly to `XACHANDGO_KEYSTORE_*` / `XACHANDGO_KEY_*` and removed legacy `DROIDTUNE_KEYSTORE_*` fallbacks from `.github/workflows/release-apk.yml` (`T-20` / `S-07`).
+- Updated `README.md`, `README.vi.md`, `docs/DISTRIBUTION.md`, `PLAN.md`, and `fastlane/metadata/android/{en-US,vi}/changelogs/14.txt` with the new certificate fingerprint and upgrade instructions.
+- Bumped `versionCode = 14`, `versionName = "3.1.0"`.
+
 ## [3.0.1] - 2026-12-30
 
 ### Security, Reliability & Bug Fixes (P0 / P1)

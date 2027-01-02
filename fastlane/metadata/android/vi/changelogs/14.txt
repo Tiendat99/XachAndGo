@@ -1,0 +1,5 @@
+v3.1.0 (versionCode 14) - Đổi khóa ký (cần gỡ cài lại 1 lần)
+- Đổi sang chứng chỉ RSA-4096 cố định mới (hiệu lực đến năm 2054).
+- Cert SHA-256: 93f7ccc922b14e5ec180ab67240ae9e18aeb6d2aeff5728c3b8ac7ae49267422
+- Người dùng v2.0.0-v3.0.1 cần gỡ bản cũ 1 lần rồi mới cài v3.1.0.
+- Gỡ hoàn toàn fallback DROIDTUNE_KEYSTORE_* trong CI; chỉ dùng XACHANDGO_KEYSTORE_*.

@@ -19,7 +19,7 @@ Xach & Go **không** phát hành trên Google Play (ưu tiên kênh mã nguồn 
 Cả hai bản đều tắt `dependenciesInfo` (`includeInApk = false`, `includeInBundle = false`) để loại bỏ khối metadata mã hóa của Google Play.
 
 ### GitHub Releases (kênh chính hiện tại)
-- [ ] Ký APK bản `github` bằng khóa phát hành cố định (`XACHANDGO_KEYSTORE_*`), không bao giờ đổi khóa sau bản `v2.0.0`.
+- [x] Ký APK bản `github` bằng khóa phát hành cố định mới **RSA-4096** (`XACHANDGO_KEYSTORE_*`, Cert SHA-256: `93f7ccc922b14e5ec180ab67240ae9e18aeb6d2aeff5728c3b8ac7ae49267422`, hiệu lực đến 2054-05-20 — **đổi khóa từ `v3.1.0`**, không đổi nữa!). **Bắt buộc sao lưu file `.jks` và mật khẩu ngoài GitHub Secrets** (vì GitHub Secrets chỉ cho ghi, không tải ngược lại được).
 - [ ] Đính kèm đủ 3 tệp: `XachAndGo.apk`, `XachAndGo.apk.sha256`, `latest.json`.
 - [ ] Cập nhật `main/latest.json` (xem Mục 3 bên dưới).
 - [ ] Ghi rõ thay đổi và giới hạn (đặc biệt: tắt ADB & Tùy chọn nhà phát triển **không** bảo đảm vượt mọi kiểm tra của app ngân hàng / VNeID nếu máy bật VPN, Accessibility, Mock Location, mở khóa bootloader hoặc root).
@@ -30,7 +30,7 @@ Cả hai bản đều tắt `dependenciesInfo` (`includeInApk = false`, `include
 
 ### IzzyOnDroid (bước đệm trước F-Droid)
 - [x] APK `< 50 MB`, không chứa thư viện theo dõi/quảng cáo/Firebase (xem [`../PRIVACY.md`](../PRIVACY.md)).
-- [x] Đã tạo `fastlane/metadata/android/{en-US,vi}/` (`title.txt`, `short_description.txt`, `full_description.txt`, `changelogs/12.txt`, `images/icon.png` 512×512).
+- [x] Đã tạo `fastlane/metadata/android/{en-US,vi}/` (`title.txt`, `short_description.txt`, `full_description.txt`, `changelogs/14.txt`, `images/icon.png` 512×512).
 - [ ] **Chờ ảnh chụp màn hình thiết bị thật (S-08)**: chưa tạo thư mục `phoneScreenshots/` giả; cần bổ sung ảnh thật từ máy Android trước khi gửi đề xuất.
 - [ ] Kiểm tra license của toàn bộ dependency (`libadb-android`, `spake2-android`, `bcprov-jdk15to18`, Compose/AndroidX). **Lưu ý license UAD-NG (T-10):** `universal-android-debloater-next-generation` dùng **`GPL-3.0`**, không tương thích với giấy phép **`MIT`** của Xach & Go — **tuyệt đối không** sao chép dữ liệu/mã GPL-3.0 vào repo này.
 

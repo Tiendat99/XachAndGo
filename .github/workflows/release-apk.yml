@@ -78,10 +78,10 @@ jobs:
 
       - name: Decode release keystore (required for tag releases)
         env:
-          KEYSTORE_B64: ${{ secrets.XACHANDGO_KEYSTORE_BASE64 || secrets.DROIDTUNE_KEYSTORE_BASE64 }}
-          KEYSTORE_PASS: ${{ secrets.XACHANDGO_KEYSTORE_PASSWORD || secrets.DROIDTUNE_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.XACHANDGO_KEY_ALIAS || secrets.DROIDTUNE_KEY_ALIAS }}
-          KEY_PASS: ${{ secrets.XACHANDGO_KEY_PASSWORD || secrets.DROIDTUNE_KEY_PASSWORD }}
+          KEYSTORE_B64: ${{ secrets.XACHANDGO_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.XACHANDGO_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.XACHANDGO_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.XACHANDGO_KEY_PASSWORD }}
         run: |
           if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
             printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > release-keystore.jks
@@ -96,9 +96,9 @@ jobs:
 
       - name: Test & Build Release APK
         env:
-          XACHANDGO_KEYSTORE_PASSWORD: ${{ secrets.XACHANDGO_KEYSTORE_PASSWORD || secrets.DROIDTUNE_KEYSTORE_PASSWORD }}
-          XACHANDGO_KEY_ALIAS: ${{ secrets.XACHANDGO_KEY_ALIAS || secrets.DROIDTUNE_KEY_ALIAS }}
-          XACHANDGO_KEY_PASSWORD: ${{ secrets.XACHANDGO_KEY_PASSWORD || secrets.DROIDTUNE_KEY_PASSWORD }}
+          XACHANDGO_KEYSTORE_PASSWORD: ${{ secrets.XACHANDGO_KEYSTORE_PASSWORD }}
+          XACHANDGO_KEY_ALIAS: ${{ secrets.XACHANDGO_KEY_ALIAS }}
+          XACHANDGO_KEY_PASSWORD: ${{ secrets.XACHANDGO_KEY_PASSWORD }}
           XACHANDGO_DRIVER_BASE_URL: ${{ vars.DRIVER_BASE_URL || format('https://raw.githubusercontent.com/{0}/main/drivers/', github.repository) }}
         run: |
           chmod +x gradlew
@@ -127,7 +127,7 @@ jobs:
             echo "- **APK SHA-256**: \`${APK_SHA256}\`"
             echo "- **Signing Certificate SHA-256**: \`${CERT_SHA256}\`"
             echo ""
-            echo "> **Standalone Wireless ADB Optimizer** — Android 10+ (\`first_api_level >= 29\`), minimalist smartphone-check Material 3 UI, fail-closed safety gate, and permanent signing key for seamless \`v2.0.0+\` in-app updates."
+            echo "> **Upgrading from \`v2.0.0–v3.0.1\`?** Signing key was rotated at \`v3.1.0\` (new permanent RSA-4096 cert valid until 2054) after losing the previous keystore. Uninstall the older build once, then install this APK; all \`v3.1.0+\` releases share this certificate for seamless updates."
           } > release-notes-header.md
 
           TAG_NAME="${GITHUB_REF_NAME}"
