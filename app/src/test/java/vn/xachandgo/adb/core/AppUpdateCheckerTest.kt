@@ -145,7 +145,7 @@ class AppUpdateCheckerTest {
                 downloadBytes = apkBytes
             ),
             signingInspector = { _, _ ->
-                GitHubUpdateChecker.ApkSigningComparison(
+                GitHubUpdateChecker.Companion.ApkSigningComparison(
                     matches = true,
                     installedVersionCode = 12L,
                     archiveVersionCode = 13L,
@@ -267,8 +267,8 @@ class AppUpdateCheckerTest {
         val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
         val staleFile = File(updatesDir, "old-1.0.0.apk").apply { writeText("stale") }
 
-        val matchingInspector: (android.content.Context, File) -> GitHubUpdateChecker.ApkSigningComparison = { _, _ ->
-            GitHubUpdateChecker.ApkSigningComparison(
+        val matchingInspector: (android.content.Context, File) -> GitHubUpdateChecker.Companion.ApkSigningComparison = { _, _ ->
+            GitHubUpdateChecker.Companion.ApkSigningComparison(
                 matches = true,
                 installedVersionCode = 12L,
                 archiveVersionCode = 13L,
@@ -315,7 +315,7 @@ class AppUpdateCheckerTest {
                 downloadBytes = apkBytes
             ),
             signingInspector = { _, _ ->
-                GitHubUpdateChecker.ApkSigningComparison(
+                GitHubUpdateChecker.Companion.ApkSigningComparison(
                     matches = false,
                     installedCertSha256 = "certa",
                     downloadedCertSha256 = "evilcert"
