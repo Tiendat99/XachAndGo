@@ -1,0 +1,5 @@
+v3.1.0 (versionCode 14) - BREAKING: Signing Key Rotation
+- Rotated release signing key to a new permanent RSA-4096 cert (valid until 2054).
+- Cert SHA-256: 93f7ccc922b14e5ec180ab67240ae9e18aeb6d2aeff5728c3b8ac7ae49267422
+- Existing v2.0.0-v3.0.1 users must uninstall once before installing v3.1.0.
+- Removed legacy DROIDTUNE_KEYSTORE_* CI fallbacks; strictly uses XACHANDGO_KEYSTORE_*.

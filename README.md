@@ -119,8 +119,10 @@ All 15 OEM driver profiles live in [`drivers/manifest.json`](drivers/manifest.js
 3. Tap **Pair via Notification** (or enter Port + 6-digit code manually) -> **Pair & Connect**. Next time, simply tap **Connect ADB Now**.
 4. Pick a preset (**Balanced**, **Max Battery**, or **Smooth & Gaming**) -> tap **Optimize**, then tap **Close ADB & Finish** and review the **Pre-flight Check** card in Settings before opening Banking / VNeID apps.
 
-> [!NOTE]
-> **Upgrading from v1.x (`vn.droidtune.adb`):** Starting with **v2.0.0**, Xach & Go uses the dedicated package ID `vn.xachandgo.adb`. Restore any tweaks you want to revert on `v1.x`, install the latest release, and uninstall the legacy `vn.droidtune.adb` build once. All `v2.0.0+` releases share both `vn.xachandgo.adb` and the permanent signing certificate for seamless in-app updates.
+> [!IMPORTANT]
+> **Upgrading from `v2.0.0–v3.0.1` (Signing Key Rotation at `v3.1.0`):** Because the previous release keystore was lost, **`v3.1.0+`** uses a new permanent **RSA-4096** signing certificate (valid until 2054):
+> - **Cert SHA-256 (`v3.1.0+`):** `93f7ccc922b14e5ec180ab67240ae9e18aeb6d2aeff5728c3b8ac7ae49267422`
+> - **One-time step:** Android cannot upgrade in-place across different signatures. Restore any tweaks you want to revert, uninstall `v2.0.0–v3.0.1` (or legacy `v1.x` `vn.droidtune.adb`), then install `v3.1.0`. All `v3.1.0+` releases share this certificate for seamless in-app, Obtainium, and IzzyOnDroid updates.
 
 ---
 

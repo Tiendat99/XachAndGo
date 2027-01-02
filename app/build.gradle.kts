@@ -68,8 +68,8 @@ android {
         applicationId = "vn.xachandgo.adb"
         minSdk = 29
         targetSdk = 35
-        versionCode = 13
-        versionName = "3.0.1"
+        versionCode = 14
+        versionName = "3.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // AGP 8.7.2 uses resourceConfigurations (androidResources.localeFilters requires AGP 8.8+).
         resourceConfigurations += listOf("en", "vi")
